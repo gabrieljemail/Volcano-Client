@@ -385,7 +385,9 @@ void GUIController::FreeIcons(bool removeDescriptors)
         if (entry.icon.image != VK_NULL_HANDLE) vmaDestroyImage(vmaAllocator, entry.icon.image, entry.icon.allocation);
     }
     modelIconCache.clear();
+#ifdef _WIN32
     d3dModelIcons.clear();
+#endif
     itemSprites.clear();
     linearIconTextures.clear();
 

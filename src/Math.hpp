@@ -3,6 +3,7 @@
 #define VOLCANO_MATH_H
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -36,11 +37,17 @@ inline bool NonFatalAssert(bool condition, const std::string& message)
  */
 namespace Volcano::Math {
 
-inline bool IsFinite(f32 value) { return std::isfinite(value); }
+// Read from the bits, not with std::isfinite: most of the client builds with -ffast-math, which promises the compiler
+// that no value is ever infinite or NaN, so isfinite can be folded to "true" (and clang warns about it in every file
+// that includes this header). A float is infinite or NaN exactly when its exponent bits are all ones.
+inline bool IsFinite(f32 value)
+{
+	return (std::bit_cast<u32>(value) & 0x7F800000u) != 0x7F800000u;
+}
 
 inline bool IsFinite(const glm::vec3& value)
 {
-	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+	return IsFinite(value.x) && IsFinite(value.y) && IsFinite(value.z);
 }
 
 /**
