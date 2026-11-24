@@ -124,13 +124,31 @@ jobs:
           repository: gabrieljemail/Pincel
           path: Pincel
 
+      # libglm-dev is left out on purpose: glm comes from the Vulkan SDK below, the same copy the Windows build uses.
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build clang lld \
-            libvulkan-dev glslang-tools libglm-dev \
+          sudo apt-get install -y ninja-build \
+            libvulkan-dev glslang-tools \
             libssl-dev zlib1g-dev libasio-dev libopenal-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxkbcommon-dev libwayland-dev wayland-protocols
+
+      # Ubuntu's Vulkan headers are older than the ones the vendored vk-bootstrap was generated against.
+      - name: Vulkan SDK
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.4.357.0
+          install_runtime: true
+          cache: true
+
+      # The client uses C++20 modules next to glm's anonymous-union vectors, which Clang 21 (the runner's) mishandles
+      # ("reference to 'x' is ambiguous"). The author builds with Clang 23, so use it here too.
+      - name: Clang 23
+        run: |
+          wget -qO /tmp/llvm.sh https://apt.llvm.org/llvm.sh
+          chmod +x /tmp/llvm.sh
+          sudo /tmp/llvm.sh 23
+          sudo apt-get install -y clang-tools-23 lld-23
 
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
@@ -144,7 +162,7 @@ jobs:
         run: |
           cmake -S Pincel -B Pincel -G Ninja \
             -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
-            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_C_COMPILER=clang-23 -DCMAKE_CXX_COMPILER=clang++-23 \
             -DPINCEL_BUILD_EXAMPLE=OFF
           cmake --build Pincel --target pincel
 
@@ -152,7 +170,8 @@ jobs:
         run: |
           cmake -S volcano-client -B volcano-client/build -G Ninja \
             -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
-            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_CXX_COMPILER=clang++-23 \
+            -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=/usr/bin/clang-scan-deps-23 \
             -DVOLCANO_LIBS_DIR=
 
       - name: Build the client

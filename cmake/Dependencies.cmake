@@ -122,6 +122,18 @@ if(WIN32 AND _libs AND EXISTS "${_libs}/OpenSSL/lib/VC/x64/MD/libssl.lib")
 else()
     # Never downloaded or built here: use the system's. Windows: install OpenSSL (for example `choco install openssl`,
     # or set OPENSSL_ROOT_DIR). Linux: libssl-dev.
+    if(WIN32)
+        # FindOpenSSL looks in lib/VC/x64/MD only when the compiler is MSVC (cl or clang-cl); clang++ is neither, and the
+        # Windows installers use that folder layout, so name the libraries when the root has it.
+        set(_openssl_root "${OPENSSL_ROOT_DIR}")
+        if(NOT _openssl_root AND DEFINED ENV{OPENSSL_ROOT_DIR})
+            set(_openssl_root "$ENV{OPENSSL_ROOT_DIR}")
+        endif()
+        if(_openssl_root AND EXISTS "${_openssl_root}/lib/VC/x64/MD/libcrypto.lib")
+            set(OPENSSL_CRYPTO_LIBRARY "${_openssl_root}/lib/VC/x64/MD/libcrypto.lib" CACHE FILEPATH "OpenSSL crypto library")
+            set(OPENSSL_SSL_LIBRARY "${_openssl_root}/lib/VC/x64/MD/libssl.lib" CACHE FILEPATH "OpenSSL ssl library")
+        endif()
+    endif()
     find_package(OpenSSL REQUIRED)
     list(APPEND VOLCANO_DEP_LIBS OpenSSL::SSL OpenSSL::Crypto)
 endif()
