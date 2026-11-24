@@ -14,7 +14,9 @@ import Volcano;
 #include "../renderer/gui/GUIController.hpp"
 #include "../renderer/misc/ItemModel.hpp"
 #include "../renderer/misc/ItemRenderer.hpp"
+#ifdef _WIN32
 #include "../renderer/engine/d3d11/D3D11ItemRenderer.hpp"
+#endif
 #include "../renderer/misc/ModelLoader.hpp"
 #include "../renderer/terrain/MeshingThread.hpp"
 #include "../renderer/terrain/models/BlockRegistry.hpp"
@@ -117,7 +119,9 @@ void Reload(Application* state)
 
     Step("ItemRenderer", [&] {
         if (state->itemRenderer != nullptr) state->itemRenderer->ReloadTextures();
+#ifdef _WIN32
         if (state->d3dItemRenderer != nullptr) state->d3dItemRenderer->ReloadTextures();
+#endif
     });
     Step("GUI", [&] { GUIController::ReloadTextures(&textures); });
     SplashScreen::SetProgress(0.88f);

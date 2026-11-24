@@ -53,9 +53,11 @@
 #include "renderer/misc/NonCubicMesher.hpp"
 #include "renderer/misc/ItemModel.hpp"
 #include "renderer/misc/ItemRenderer.hpp"
+#ifdef _WIN32
 #include "renderer/engine/d3d11/D3D11ItemRenderer.hpp"
 #include "renderer/engine/d3d11/D3D11RenderEngine.hpp"
 #undef CreateWindow // windows.h macro, via d3d11.h; GUIController has a CreateWindow of its own.
+#endif
 
 namespace Volcano {
 
@@ -167,6 +169,7 @@ std::unordered_map<uint16_t, GUIController::ModelIcon> GUIController::modelIconC
 std::unordered_map<uint16_t, GUI::Sprite> GUIController::itemSprites;
 
 namespace {
+#ifdef _WIN32
 // Direct3D 11: ImGui's backend draws a shader resource view as the texture id.
 // The views are owned by D3D11ItemRenderer; this just remembers each item's.
 std::unordered_map<uint16_t, ImTextureID> d3dModelIcons;
@@ -175,6 +178,7 @@ ImTextureID D3DTextureId(ID3D11ShaderResourceView* view)
 {
     return static_cast<ImTextureID>(reinterpret_cast<uintptr_t>(view));
 }
+#endif
 } // namespace
 GUIController::StandaloneIcon GUIController::crosshairIcon;
 GUIController::StandaloneIcon GUIController::crosshairEntityIcon;
@@ -392,7 +396,9 @@ void GUIController::FreeIcons(bool removeDescriptors)
             &slotHighlightBackIcon, &slotHighlightFrontIcon, &inventoryBackground, &craftingBackground,
             &furnaceBackground, &genericBackground, &logoIcon, &heartContainerIcon, &heartFullIcon,
             &heartHalfIcon, &foodEmptyIcon, &foodFullIcon, &foodHalfIcon, &experienceBackgroundIcon, &experienceProgressIcon, &armorEmptyIcon, &armorFullIcon, &armorHalfIcon, &saturationOutlineIcon }) {
+#ifdef _WIN32
         if (icon->d3dView != nullptr) static_cast<ID3D11ShaderResourceView*>(icon->d3dView)->Release();
+#endif
         removeSet(icon->descriptorSet);
         if (icon->view != VK_NULL_HANDLE) vkDestroyImageView(GetDevice(), icon->view, nullptr);
         if (icon->image != VK_NULL_HANDLE) vmaDestroyImage(vmaAllocator, icon->image, icon->allocation);
@@ -457,11 +463,13 @@ ImTextureID GUIController::TextureOf(const StandaloneIcon& icon)
 // Vulkan failure
 ImTextureID GUIController::GetItemIcon(uint16_t textureLayer)
 {
+#ifdef _WIN32
     if (d3d11Backend)
     {
         return state != nullptr && state->d3dItemRenderer != nullptr
             ? D3DTextureId(state->d3dItemRenderer->FlatIconView(textureLayer)) : 0;
     }
+#endif
 
     auto cached = itemIconCache.find(textureLayer);
     if (cached != itemIconCache.end()) {
@@ -519,6 +527,7 @@ const GUI::Sprite* GUIController::GetItemSprite(const ItemStack& item)
     {
         GUI::Sprite sprite;
         const ItemRegistry::ItemTypeInfo* info = ItemRegistry::Lookup(item.itemId);
+#ifdef _WIN32
         if (d3d11Backend)
         {
             // The same choice as below, from CPU pixels: the 3D model's icon rendered
@@ -545,7 +554,9 @@ const GUI::Sprite* GUIController::GetItemSprite(const ItemStack& item)
                 }
             }
         }
-        else if (info != nullptr)
+        else
+#endif
+        if (info != nullptr)
         {
             // The same choice IconForItem makes: the 3D model's icon if it has one, else the flat sprite.
             ModelIconForItem(item.itemId, info->name, item.glint);
@@ -567,6 +578,7 @@ const GUI::Sprite* GUIController::GetItemSprite(const ItemStack& item)
 
 ImTextureID GUIController::ModelIconForItem(uint16_t itemId, const std::string& itemName, bool glint)
 {
+#ifdef _WIN32
     if (d3d11Backend)
     {
         if (state == nullptr || state->d3dItemRenderer == nullptr || textureManager == nullptr) return 0;
@@ -582,6 +594,7 @@ ImTextureID GUIController::ModelIconForItem(uint16_t itemId, const std::string& 
         d3dModelIcons[key] = icon;
         return icon;
     }
+#endif
 
     ModelIcon& entry = modelIconCache[static_cast<uint16_t>(itemId | (glint ? 0x8000 : 0))];
     if (!entry.resolved)
@@ -632,6 +645,7 @@ GUIController::StandaloneIcon GUIController::LoadStandaloneIcon(const std::strin
         }
     }
 
+#ifdef _WIN32
     if (d3d11Backend)
     {
         // Direct3D 11: an immutable RGBA texture; ImGui's backend draws the view as the texture id.
@@ -663,6 +677,7 @@ GUIController::StandaloneIcon GUIController::LoadStandaloneIcon(const std::strin
         if (icon.d3dView == nullptr) Log::Error("GUIController: failed to create a Direct3D 11 texture for " + path);
         return icon;
     }
+#endif
 
     // Single 2D image, one layer, no mip chain
     VkImageCreateInfo imageInfo{};

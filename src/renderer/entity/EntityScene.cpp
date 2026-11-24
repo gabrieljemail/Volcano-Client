@@ -11,7 +11,9 @@ import Volcano;
 #include "../../inventory/ItemRegistry.hpp"
 #include "../../network/Uuid.hpp"
 #include "../misc/ItemRenderer.hpp"
+#ifdef _WIN32
 #include "../engine/d3d11/D3D11ItemRenderer.hpp"
+#endif
 #include "../terrain/OcclusionSnapshot.hpp"
 #include "../terrain/models/World.hpp"
 #include "models/BodyRotation.hpp"
@@ -244,8 +246,12 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
             if (entity.itemId != 0 && (state->itemRenderer != nullptr || state->d3dItemRenderer != nullptr))
             {
                 const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(entity.itemId);
+#ifdef _WIN32
                 if (item != nullptr && (state->itemRenderer != nullptr ? state->itemRenderer->HasModel(item->name)
                                                                         : state->d3dItemRenderer->HasModel(item->name))) return;
+#else
+                if (item != nullptr && state->itemRenderer != nullptr && state->itemRenderer->HasModel(item->name)) return;
+#endif
             }
 
             float halfWidth = entity.boundingBox.x * 0.5f;

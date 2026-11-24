@@ -59,7 +59,9 @@ import Volcano;
 #include "audio/AudioManager.hpp"
 #include <filesystem>
 #include <vector>
+#ifdef _WIN32
 #include "renderer/engine/d3d11/D3D11ItemRendererFactory.hpp"
+#endif
 using namespace std;
 
 // Defaults for the connect screen's fields are read from Network.DevServerHost/
@@ -332,7 +334,9 @@ int main(int argc, char** argv)
     }
     // Held items, dropped items and inventory icons on Direct3D 11. Not
     // essential: without it items fall back to their flat sprites/cubes.
+#ifdef _WIN32
     state.d3dItemRenderer = Volcano::Engine::D3D11::CreateItemRenderer(state.renderEngine, &textureManager);
+#endif
     Volcano::SplashScreen::SetProgress(0.97f);
 
     // World (placeholder - see the tick-loop plan) and attributes must exist
@@ -609,10 +613,14 @@ int main(int argc, char** argv)
     meshingThread.Stop();
 
     if (itemRenderer) itemRenderer->Shutdown();
+#ifdef _WIN32
     Volcano::Engine::D3D11::ShutdownItemRenderer(state.d3dItemRenderer);
+#endif
     textureManager.Destroy();
     renderEngine->Shutdown();
+#ifdef _WIN32
     Volcano::Engine::D3D11::DestroyItemRenderer(state.d3dItemRenderer);
+#endif
     state.d3dItemRenderer = nullptr;
 
     Volcano::Log::Shutdown();

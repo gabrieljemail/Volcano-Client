@@ -69,6 +69,9 @@ file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS "src/*.cpp")
 # its sources out of non-Windows builds even though the glob picks them up.
 if(NOT WIN32)
     list(FILTER SOURCES EXCLUDE REGEX "src/renderer/engine/d3d11/")
+    # The two D3D11 files outside that folder.
+    list(FILTER SOURCES EXCLUDE REGEX "src/renderer/models/SlabBufferD3D11\\.cpp$")
+    list(FILTER SOURCES EXCLUDE REGEX "src/renderer/gui/PincelRasterizerD3D11\\.cpp$")
 endif()
 
 list(APPEND SOURCES

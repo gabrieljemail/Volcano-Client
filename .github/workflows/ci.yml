@@ -35,6 +35,12 @@ jobs:
           repository: gabrieljemail/Pincel
           path: Pincel
 
+      # windows-latest ships Clang 20, but its Visual Studio's C++ library (MSVC 14.52) refuses anything older than
+      # Clang 22 (error STL1000). Chocolatey replaces it in place, so the compiler paths below stay the same.
+      - name: LLVM
+        shell: pwsh
+        run: choco upgrade llvm --version=22.1.8 -y --no-progress
+
       # Puts the MSVC headers and import libraries in the environment; clang uses them in MSVC-compatible mode.
       - name: MSVC environment
         uses: ilammy/msvc-dev-cmd@v1
