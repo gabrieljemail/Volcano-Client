@@ -61,11 +61,18 @@ jobs:
           install_runtime: true
           cache: true
 
+      # The installer's folder has changed between OpenSSL versions, so find the headers rather than guess, and list the
+      # libraries so a CMake failure to find them can be read from this log.
       - name: OpenSSL
         shell: pwsh
         run: |
           choco install openssl --no-progress -y
-          "OPENSSL_ROOT_DIR=C:/Program Files/OpenSSL-Win64" | Out-File -FilePath $env:GITHUB_ENV -Append
+          $header = Get-ChildItem -Path 'C:\Program Files\OpenSSL*', 'C:\Program Files (x86)\OpenSSL*', 'C:\OpenSSL*' -Recurse -Filter ssl.h -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $header) { throw 'OpenSSL headers not found after the install' }
+          $root = $header.Directory.Parent.Parent.FullName.Replace('\', '/')
+          Write-Host "OpenSSL root: $root"
+          Get-ChildItem -Path $root -Recurse -Include 'libcrypto*', 'libssl*' | ForEach-Object { Write-Host $_.FullName }
+          "OPENSSL_ROOT_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       # In pwsh a -DNAME=$env:VAR argument isn't expanded (CMake got the text "$env:BUILD_TYPE" as its build type), so the
       # build type is a workflow expression, which is substituted before the shell starts.
@@ -88,8 +95,9 @@ jobs:
             -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe" `
             -DVOLCANO_LIBS_DIR=
 
+      # -k 0 keeps going after an error, so one run lists every one.
       - name: Build the client
-        run: cmake --build volcano-client/build
+        run: cmake --build volcano-client/build -- -k 0
 
       - name: Upload the build
         uses: actions/upload-artifact@v4
@@ -148,4 +156,4 @@ jobs:
             -DVOLCANO_LIBS_DIR=
 
       - name: Build the client
-        run: cmake --build volcano-client/build
+        run: cmake --build volcano-client/build -- -k 0

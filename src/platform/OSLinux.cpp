@@ -375,14 +375,10 @@ bool OS::ShowYesNoDialog(const std::string& title, const std::string& message)
     int answer = RunDialogToolStatus({ "zenity", "--question", "--title=" + title, "--text=" + message });
     if (answer < 0) answer = RunDialogToolStatus({ "kdialog", "--title", title, "--yesno", message });
     if (answer >= 0) return answer == 0;
-    std::fprintf(stderr, "%s
-
-%s
-
-Type \"yes\" to accept, anything else to decline: ", title.c_str(), message.c_str());
-    char answer[16] = {};
-    if (std::fgets(answer, sizeof(answer), stdin) == nullptr) return false;
-    return std::strncmp(answer, "yes", 3) == 0;
+    std::fprintf(stderr, "%s\n\n%s\n\nType \"yes\" to accept, anything else to decline: ", title.c_str(), message.c_str());
+    char reply[16] = {};
+    if (std::fgets(reply, sizeof(reply), stdin) == nullptr) return false;
+    return std::strncmp(reply, "yes", 3) == 0;
 }
 
 bool OS::ShowConsentDialog(const std::string& title, const std::string& message, const std::string& agreeLabel)
