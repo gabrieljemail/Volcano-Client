@@ -170,6 +170,7 @@ jobs:
         run: |
           cmake -S volcano-client -B volcano-client/build -G Ninja \
             -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+            -DCMAKE_C_COMPILER=clang-23 \
             -DCMAKE_CXX_COMPILER=clang++-23 \
             -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=/usr/bin/clang-scan-deps-23 \
             -DVOLCANO_LIBS_DIR=
