@@ -27,7 +27,7 @@ libssl*.so*
 /*.lib
 /*.pdb
 /*.def
-/installer
+/installer/*.exe
 /NetDiag
 /NetDiag.elf
 /NetDiag.exe

@@ -2,11 +2,15 @@ name: Volcano Client CI
 
 # Compiles the client (and Pincel, its UI library) on every push and on pull requests to main. The client can't be run
 # here (it needs a GPU, a window and the game's assets), so a green build means it compiles and links.
+#
+# A version tag (v1.2.3) or a manual run ("Run workflow" on the Actions page) also builds the Windows installer.
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
     branches: ["main"]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -99,13 +103,65 @@ jobs:
       - name: Build the client
         run: cmake --build volcano-client/build -- -k 0
 
+      # The exe loads OpenSSL and OpenAL at run time, so their DLLs go beside it. (CMake copies them itself only for a
+      # prebuilt library folder, and the CI build links OpenAL statically although the game loads OpenAL32.dll by name.)
+      # OpenAL Soft's DLL is checked against a known hash, so a changed download fails the build instead of shipping.
+      - name: Collect the runtime DLLs
+        shell: pwsh
+        run: |
+          $build = 'volcano-client/build'
+          foreach ($name in 'libcrypto-4-x64.dll', 'libssl-4-x64.dll')
+          {
+            Copy-Item (Join-Path $env:OPENSSL_ROOT_DIR "bin/$name") $build
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'openal.zip'
+          $folder = Join-Path $env:RUNNER_TEMP 'openal'
+          Invoke-WebRequest 'https://openal-soft.org/openal-binaries/openal-soft-1.25.2-bin.zip' -OutFile $zip
+          Expand-Archive $zip $folder
+          $dll = Get-ChildItem $folder -Recurse -Filter soft_oal.dll | Where-Object { $_.FullName -match 'Win64' } | Select-Object -First 1
+          $hash = (Get-FileHash $dll.FullName -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne '3963b06e319180700be0bcc0d027336664bb3a4975876b4a5442f10746fab5b4') { throw "OpenAL Soft's DLL changed: $hash" }
+          Copy-Item $dll.FullName "$build/OpenAL32.dll"
+          Copy-Item (Get-ChildItem $folder -Recurse -Filter COPYING | Select-Object -First 1).FullName "$build/OpenAL-Soft-LICENSE.txt"
+          Get-ChildItem $build -File | Where-Object { $_.Extension -in '.exe', '.dll', '.txt' } | ForEach-Object { Write-Host $_.Name }
+
       - name: Upload the build
         uses: actions/upload-artifact@v4
         with:
           name: VolcanoClient-windows
-          path: volcano-client/build/VolcanoClient.exe
+          path: |
+            volcano-client/build/VolcanoClient.exe
+            volcano-client/build/*.dll
+            volcano-client/build/OpenAL-Soft-LICENSE.txt
           if-no-files-found: error
           retention-days: 7
+
+      # The installer is built here, not in another job, because the compiled shaders (resources/shaders/*.spv) are
+      # produced by this build and are not in git. The tag name goes in through env, never pasted into the script.
+      - name: Build the installer
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          choco install nsis -y --no-progress
+          $makensis = 'C:\Program Files (x86)\NSIS\makensis.exe'
+          if (-not (Test-Path $makensis)) { $makensis = (Get-Command makensis).Source }
+          $version = if ($env:REF_TYPE -eq 'tag') { $env:REF_NAME.TrimStart('v') } else { '0.0.0-ci' }
+          $dist = (Resolve-Path 'volcano-client/build').Path + '\'
+          & $makensis "/DVERSION=$version" "/DDIST_DIR=$dist" volcano-client/installer/VolcanoClient.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
+
+      # Signing would go here, between building the installer and uploading it (SignPath).
+      - name: Upload the installer
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: VolcanoClient-installer
+          path: volcano-client/installer/Volcano-Client-Install-Win64.exe
+          if-no-files-found: error
+          retention-days: 30
 
   # Not yet checked on a real Linux machine (the Alpine test is still to do), so a failure here doesn't fail the run.
   linux:
