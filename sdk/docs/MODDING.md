@@ -31,6 +31,8 @@ Anything a mod hands to the client (event handlers, HUD elements, listeners, ren
 | `KEY_PRESSED` | render | `a`: GLFW key code |
 | `BLOCK_CHANGED` | meshing | `a`,`b`,`c`: block position, `d`: new visual id |
 | `HUD_RENDER` | render, inside the ImGui frame | none |
+| `DIALOG_SHOWN` | render | `text`: the dialog's title, `a`: 0 for a server's dialog, 1 for a mod's (API 3.1) |
+| `DIALOG_ACTION` | render | `text`: the custom action's id, or the command, URL or text of other actions; `a`: the action kind (`Volcano::Dialogs::ActionKind`), `b`: source as above (API 3.1) |
 
 Things exist only after their event: `renderEngine` after `SPLASH_SCREEN`, `input` after `TEXTURES_LOADED`, `audioManager` after `AUDIO_LOADED`. Register in `VC_InitMod`; do the work in the handler.
 
@@ -45,6 +47,25 @@ Handlers run on the thread in the table. Do not call ImGui or Vulkan from a non-
 - Standard controls, all the main menu's height and look, with no layout math at the call site: `DrawButton(label, width)`, `DrawMenuButton(label)` (centered, menu width), `DrawInput(id, text, width, hint)` (returns true on Enter) and `DrawDropdown(id, options, selected, width)`. `GetControlHeight()`, `CenterNextControl()` and `AlignTextToControl()` (for a caption beside a control) cover the rest. Use these instead of raw `ImGui::Button`/`InputText`, which are shorter and look different.
 - `SetDebugDisplay(...)`: lines in the F3 overlay.
 - `InventoryManager::TakeSnapshot()` (`Application::inventory`): a lock-free copy of the hotbar, main inventory, armor, offhand and carried item. Read this instead of locking `inventory.mutex` yourself.
+
+## Dialogs (`src/dialog/`, API 3.1)
+
+The client shows vanilla's server dialogs (Show Dialog, the `minecraft:dialog` registry, notice, confirmation, multi action and dialog list types, with text, boolean, number range and single option inputs) and runs their actions: run and suggest command, open URL (after a prompt), copy to clipboard, show another dialog, and custom actions, which go to the server as Custom Click Action.
+
+A mod opens its own dialog with the same JSON that vanilla's data packs use:
+
+```cpp
+const char* json = R"({"type":"minecraft:notice","title":"Hello","body":[{"type":"minecraft:plain_message","contents":"Pick one"}],
+  "inputs":[{"type":"minecraft:text","key":"name","label":"Name"}],
+  "action":{"label":"Send","action":{"type":"minecraft:dynamic/custom","id":"mymod:send"}}})";
+VC_ShowDialog(json, [](const char* id, const char* payload, void*) { /* payload: {"name":"..."} */ }, nullptr);
+```
+
+- `VC_ShowDialog(json, callback, userData)`: thread safe; the screen opens next frame. `custom` and `dynamic/custom` actions of this dialog (and of dialogs it opens) call `callback` on the render thread instead of going to the server. `dynamic/custom` payloads hold its `additions` plus one field per input, named by its `key`. False when the JSON is not a dialog.
+- `VC_ClearDialog()`: closes the dialog and forgets the callback. Call it in `VC_ShutdownMod` if you showed one.
+- `DIALOG_SHOWN` / `DIALOG_ACTION` fire for server dialogs as well, so a mod can watch or react to them.
+
+Not drawn yet: item bodies show their text only, `server_links` dialogs have no links to list (the Server Links packet is not read), buttons are one per row whatever `columns` says, and `pause` is ignored.
 
 ## Packets (`src/network/models/PacketEvent.hpp`)
 

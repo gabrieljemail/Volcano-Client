@@ -73,6 +73,15 @@ endif()
 if(WIN32 AND _libs AND EXISTS "${_libs}/OpenAL/libs/Win64/OpenAL32.lib")
     list(APPEND VOLCANO_DEP_INCLUDES "${_libs}/OpenAL/include")
     list(APPEND VOLCANO_DEP_LIBS "${_libs}/OpenAL/libs/Win64/OpenAL32.lib")
+    # AudioManager loads OpenAL32.dll at run time, and a copy beside the exe is found before the old Creative OpenAL in
+    # System32 (its wrap_oal.dll aborted the client). Put OpenAL Soft's Win64 soft_oal.dll in bin/Win64 under the
+    # name OpenAL32.dll (OpenAL Soft 1.25.2, https://openal-soft.org/openal-binaries/), with its COPYING as
+    # OpenAL-Soft-LICENSE.txt (LGPL-2.0, so the installer ships it).
+    if(EXISTS "${_libs}/OpenAL/bin/Win64/OpenAL32.dll")
+        list(APPEND VOLCANO_RUNTIME_DLLS
+            "${_libs}/OpenAL/bin/Win64/OpenAL32.dll"
+            "${_libs}/OpenAL/bin/Win64/OpenAL-Soft-LICENSE.txt")
+    endif()
 else()
     find_package(OpenAL QUIET)
     if(OPENAL_FOUND)

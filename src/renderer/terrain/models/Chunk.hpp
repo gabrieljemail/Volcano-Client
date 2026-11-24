@@ -115,6 +115,30 @@ public:
         return InBounds(bx, by, bz) && blockEntities.count(Index(bx, by, bz)) != 0;
     }
 
+    // Biome ids, one per 4x4x4 block cell (the way the server sends them), as indices into the server's biome
+    // registry (BiomeRegistry). `ids` is the section's 64 cells, x fastest then z then y; a section whose cells all
+    // agree stores just the one id.
+    void setSectionBiomes(int sectionY, const std::vector<int64_t>& ids) {
+        if (sectionY < 0 || sectionY >= SECTION_COUNT || ids.size() != BIOME_CELLS) return;
+        Section& section = sections[sectionY];
+        bool uniform = true;
+        for (size_t i = 1; i < BIOME_CELLS; i++) {
+            if (ids[i] != ids[0]) { uniform = false; break; }
+        }
+        section.biomeSingle = static_cast<uint16_t>(ids[0]);
+        if (uniform) { section.biomes.clear(); return; }
+        section.biomes.resize(BIOME_CELLS);
+        for (size_t i = 0; i < BIOME_CELLS; i++) section.biomes[i] = static_cast<uint16_t>(ids[i]);
+    }
+
+    // The biome id at a block. Out of range reads as the first biome.
+    uint16_t getBiome(int bx, int by, int bz) const {
+        if (!InBounds(bx, by, bz)) return 0;
+        const Section& section = sections[by >> 4];
+        if (section.biomes.empty()) return section.biomeSingle;
+        return section.biomes[static_cast<size_t>((bx >> 2) + (bz >> 2) * 4 + ((by & 15) >> 2) * 16)];
+    }
+
     // 0-15 each, kept separate
     uint8_t getSkyLight(int bx, int by, int bz) const {
         if (!InBounds(bx, by, bz)) return 15; // Out-of-bounds reads as full-bright, matching the default.
@@ -170,6 +194,7 @@ public:
             bytes += section.palette.capacity() * sizeof(Block);
             bytes += section.cells.capacity() * sizeof(uint16_t);
             bytes += section.skyLight.capacity() + section.blockLight.capacity();
+            bytes += section.biomes.capacity() * sizeof(uint16_t);
         }
         return bytes;
     }
@@ -178,6 +203,7 @@ private:
     static constexpr int SECTION_COUNT = CHUNK_SIZE_Y / 16;
     static constexpr size_t SECTION_CELLS = 16 * 16 * 16;
     static constexpr size_t LIGHT_BYTES = SECTION_CELLS / 2;
+    static constexpr size_t BIOME_CELLS = 4 * 4 * 4;
 
     // Empty cells means the whole section is air; empty light means the
     // default for that channel.
@@ -187,6 +213,8 @@ private:
         std::vector<uint8_t> skyLight;
         std::vector<uint8_t> blockLight;
         uint16_t lastIndex = 0; // Runs of one block hit this before the palette search.
+        std::vector<uint16_t> biomes; // 64 cells, or empty when the whole section is biomeSingle.
+        uint16_t biomeSingle = 0;
     };
 
     int x, z; // Chunk coordinates

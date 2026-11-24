@@ -11,6 +11,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "ItemStack.hpp"
 #include "SlotGroup.hpp"
 
 namespace Volcano {
@@ -171,6 +172,19 @@ struct InventoryManager {
         closeWindowPending = true;
         openWindowPending = false;
     }
+
+    // What PredictClick did, for the packet that tells the server: every slot the click changed with its new
+    // contents, and the carried stack afterwards.
+    struct PredictedClick {
+        bool predicted = false;
+        std::vector<std::pair<int32_t, ItemStack>> changed;
+        ItemStack carried;
+    };
+
+    // Applies a click to the open window the way vanilla's client does before the server answers (see
+    // ClickPredictor.hpp), for the protocol click `mode` (0 pickup, 1 quick move, 2 swap, 4 throw, 6 pickup all).
+    // Takes the lock itself. When `predicted` is false nothing changed and the server will do all the work.
+    PredictedClick PredictClick(int32_t protocolIndex, uint8_t button, int32_t mode);
 
     void HandleSlotClick(int32_t protocolIndex, uint8_t button /* 0 = Left, 1 = Right */)
     {

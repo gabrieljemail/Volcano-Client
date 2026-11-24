@@ -42,6 +42,10 @@ public:
     // TakeCompleted(), cut down to the 8x8 face with the hat layer over it (RGBA). False until it has downloaded.
     bool TryGetHead(const std::string& key, std::vector<uint8_t>& rgba);
 
+    // A copy of a finished (non-head) skin, kept for CPU drawing such as the inventory's player preview. False until it
+    // has downloaded.
+    bool TryGetSkin(const std::string& key, SkinImage& image);
+
     // Reads the url and model out of a "textures" profile property (base64 JSON). False when it has no skin.
     static bool ParseTexturesProperty(const std::string& base64Value, std::string& url, bool& slim);
 
@@ -64,6 +68,7 @@ private:
     std::unordered_set<std::string> requested;
     std::vector<SkinImage> completed;
     std::unordered_map<std::string, std::vector<uint8_t>> heads;
+    std::unordered_map<std::string, SkinImage> skins;
     std::jthread worker;
 };
 

@@ -1,6 +1,7 @@
 #include "InventoryScreen.hpp"
 #include <algorithm>
 #include <array>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -11,6 +12,7 @@
 #include "../ControlRenderer.hpp"
 #include "../GUIController.hpp"
 #include "../ItemSlotView.hpp"
+#include "../PlayerPreview.hpp"
 #include "../PincelSprite.hpp"
 #include "../Theme.hpp"
 #include "DropKey.hpp"
@@ -18,13 +20,13 @@
 #include "ItemTooltip.hpp"
 #include "inventory/ItemRegistry.hpp"
 #include "inventory/ToolStats.hpp"
+#include "network/SkinFetcher.hpp"
 
 // The network side, declared here rather than including NetworkClient.hpp (see GUIController.cpp for why).
 namespace Volcano {
-void SendInventoryClick(Application* state, int32_t windowId, int32_t stateId, int32_t slot,
-                        uint8_t button, const ItemStack& slotItem, const ItemStack& carriedItem);
-void SendInventoryAction(Application* state, int32_t windowId, int32_t stateId, int32_t slot,
-                         uint8_t button, int32_t mode, const ItemStack& carriedItem);
+void SendContainerClick(Application* state, int32_t windowId, int32_t stateId, int32_t slot, uint8_t button,
+                        int32_t mode, const std::vector<std::pair<int32_t, ItemStack>>& changed,
+                        const ItemStack& carriedItem);
 }
 
 namespace Volcano::GUI {
@@ -159,6 +161,16 @@ struct InventoryView {
     int32_t tooltipItem = -1;
     int32_t tooltipDamage = -1;
     DropKeyTracker dropKey;
+    Element player;          // The player model beside the armor slots (the player's own window only).
+    int playerWidth = 0;
+    int playerHeight = 0;
+    int playerLookX = INT_MIN; // What the picture was last drawn for, in quarter GUI units; see UpdatePlayerPreview.
+    int playerLookY = INT_MIN;
+    int playerArt = 0;
+    bool playerRealSkin = false;
+    std::vector<uint8_t> playerPixels;
+    int32_t lastClickSlot = INT_MIN; // For double clicks: the slot of the last left click and when it happened.
+    double lastClickTime = -1.0;
 };
 
 Element AddArt(Element parent, const Sprite& sprite, int left, int top)
@@ -197,6 +209,21 @@ void BuildInventory(ControlRenderer& ui, Application* state, Screen& screen, Inv
     else
     {
         AddArt(panel, background.Region(logical, logical, 0, 0, 176, static_cast<int>(layout.panelHeight), art), 0, 0);
+    }
+
+    // The player's own window has the player in the frame left of the crafting grid (vanilla's 26,8 to 75,78).
+    view.player = Element();
+    if (layout.windowId == 0)
+    {
+        view.playerWidth = pixels(49.0f);
+        view.playerHeight = pixels(70.0f);
+        Sprite blank;
+        blank.width = view.playerWidth;
+        blank.height = view.playerHeight;
+        blank.rgba.assign(static_cast<size_t>(blank.width) * static_cast<size_t>(blank.height) * 4, 0);
+        view.player = AddArt(panel, blank, pixels(26.0f), pixels(8.0f));
+        view.playerLookX = INT_MIN;
+        view.playerLookY = INT_MIN;
     }
 
     // The container's own name and "Inventory" over the player's part.
@@ -249,6 +276,74 @@ void BuildInventory(ControlRenderer& ui, Application* state, Screen& screen, Inv
     view.tooltipDamage = -1;
 }
 
+// Redraws the player to look at the mouse, like vanilla: the head and body follow the cursor by an angle that grows
+// with its distance from the middle of the frame. Only when the look (in quarter GUI units), the skin or the scale
+// changed, so a still mouse costs nothing.
+void UpdatePlayerPreview(ControlRenderer& ui, Application* state, InventoryView& view, int art)
+{
+    Element::Rect rect = view.player.GetRect();
+    const Pincel::MouseInput& mouse = ui.Mouse();
+    float scale = static_cast<float>(art);
+    float dx = 0.0f;
+    float dy = 0.0f;
+    if (!std::isnan(mouse.x))
+    {
+        dx = (static_cast<float>(mouse.x) - (static_cast<float>(rect.x) + static_cast<float>(rect.w) * 0.5f)) / scale;
+        dy = (static_cast<float>(mouse.y) - (static_cast<float>(rect.y) + static_cast<float>(rect.h) * 0.5f)) / scale;
+    }
+
+    // The local player's own skin, once downloaded; Steve until then.
+    SkinImage skin;
+    bool real = false;
+    if (state->skinFetcher != nullptr)
+    {
+        real = state->skinFetcher->TryGetSkin("local", skin);
+        if (!real)
+        {
+            Application::SkinSource source;
+            bool known = false;
+            {
+                std::lock_guard<std::mutex> lock(state->skinSourcesMutex);
+                auto found = state->skinSources.find("local");
+                if (found != state->skinSources.end())
+                {
+                    source = found->second;
+                    known = true;
+                }
+            }
+            if (known) state->skinFetcher->Request("local", source.url, source.slim);
+        }
+    }
+
+    int lookX = static_cast<int>(std::lround(dx * 4.0f));
+    int lookY = static_cast<int>(std::lround(dy * 4.0f));
+    if (lookX == view.playerLookX && lookY == view.playerLookY && art == view.playerArt && real == view.playerRealSkin) return;
+
+    const uint8_t* pixels = nullptr;
+    bool slim = false;
+    if (real)
+    {
+        pixels = skin.pixels.data();
+        slim = skin.slim;
+    }
+    else
+    {
+        const Sprite& steve = Sprite::Cached("assets/minecraft/textures/entity/player/wide/steve.png");
+        if (steve.width == 64 && steve.height == 64) pixels = steve.rgba.data();
+    }
+    if (pixels == nullptr) return;
+
+    PlayerPreview::Look look;
+    look.mouseDx = static_cast<float>(lookX) * 0.25f;
+    look.mouseDy = static_cast<float>(lookY) * 0.25f;
+    if (!PlayerPreview::Render(pixels, slim, view.playerWidth, view.playerHeight, scale, look, view.playerPixels)) return;
+    view.player.SetImage(view.playerPixels.data(), static_cast<uint32_t>(view.playerWidth), static_cast<uint32_t>(view.playerHeight));
+    view.playerLookX = lookX;
+    view.playerLookY = lookY;
+    view.playerArt = art;
+    view.playerRealSkin = real;
+}
+
 void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, InventoryView& view)
 {
     // A different window (the player's, a chest, a furnace...) has different slots.
@@ -259,6 +354,8 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
     }
     int art = ui.Units(1.0f) + 1;
     auto pixels = [art](float texels) { return static_cast<int>(std::lround(texels * static_cast<float>(art))); };
+
+    if (view.player.IsValid()) UpdatePlayerPreview(ui, state, view, art);
 
     std::array<ItemStack, InventoryManager::ARMOR_SIZE> armorItems;
     std::array<ItemStack, 5> craftingItems; // 0 = result, 1-4 = 2x2 grid.
@@ -313,30 +410,21 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
         stateId = windowId == 0 ? state->inventory.playerStateId : state->inventory.activeWindowStateId;
     };
 
-    // A plain click: predicted here, then told to the server.
-    auto slotClick = [&](int32_t protocolIndex, uint8_t button)
+    // A click: predicted here the way vanilla's client does (InventoryManager::PredictClick), then told to the server
+    // together with what it changed. The server's answer replaces the prediction, so a refused click rolls back. Clicks
+    // the prediction can't resolve (a crafting result, armor, furnace slots) leave everything to the server.
+    auto click = [&](int32_t protocolIndex, uint8_t button, int32_t mode)
     {
         int32_t windowId, stateId;
         windowAndState(windowId, stateId);
-        state->inventory.HandleSlotClick(protocolIndex, button);
-
-        ItemStack slotItem;
-        ItemStack cursorItem;
+        InventoryManager::PredictedClick predicted = state->inventory.PredictClick(protocolIndex, button, mode);
+        ItemStack cursorItem = predicted.carried;
+        if (!predicted.predicted)
         {
             std::lock_guard<std::mutex> lock(state->inventory.mutex);
-            ItemStack* slot = state->inventory.GetWindowSlot(protocolIndex);
-            if (slot != nullptr) slotItem = *slot;
             cursorItem = state->inventory.carriedItem;
         }
-        SendInventoryClick(state, windowId, stateId, protocolIndex, button, slotItem, cursorItem);
-    };
-
-    // Other click modes are left to the server: nothing is predicted, and the slots update when it answers.
-    auto sendAction = [&](int32_t protocolIndex, uint8_t button, int32_t mode)
-    {
-        int32_t windowId, stateId;
-        windowAndState(windowId, stateId);
-        SendInventoryAction(state, windowId, stateId, protocolIndex, button, mode, carriedItem);
+        SendContainerClick(state, windowId, stateId, protocolIndex, button, mode, predicted.changed, cursorItem);
     };
 
     // Which slot is under the mouse, and which was clicked, with which button.
@@ -354,8 +442,14 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
             slotClicked = true;
             uint8_t protocolButton = button == Pincel::MouseButton::Right ? 1 : 0;
             int32_t index = defs[i].index;
-            if (shiftHeld && carriedItem.IsEmpty() && !itemAt(index).IsEmpty()) sendAction(index, protocolButton, 1); // Quick move.
-            else slotClick(index, protocolButton);
+            double now = ImGui::GetTime();
+            bool doubleClick = protocolButton == 0 && !carriedItem.IsEmpty() && view.lastClickSlot == index
+                && now - view.lastClickTime < 0.25;
+            if (shiftHeld && carriedItem.IsEmpty() && !itemAt(index).IsEmpty()) click(index, protocolButton, 1); // Quick move.
+            else if (doubleClick) click(index, 0, 6); // Gathers the matching stacks onto the cursor.
+            else click(index, protocolButton, 0);
+            view.lastClickSlot = doubleClick ? INT_MIN : (protocolButton == 0 ? index : INT_MIN);
+            view.lastClickTime = now;
         }
     }
 
@@ -367,15 +461,7 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
         slotClicked = true;
         uint8_t protocolButton = button == Pincel::MouseButton::Right ? 1 : 0;
 
-        int32_t windowId, stateId;
-        windowAndState(windowId, stateId);
-        state->inventory.HandleSlotClick(-999, protocolButton);
-        ItemStack cursorItem;
-        {
-            std::lock_guard<std::mutex> lock(state->inventory.mutex);
-            cursorItem = state->inventory.carriedItem;
-        }
-        SendInventoryClick(state, windowId, stateId, -999, protocolButton, ItemStack{}, cursorItem);
+        click(-999, protocolButton, 0);
     }
 
     // The hotbar keys swap the hovered slot with that hotbar slot, and the drop key (tap one, hold or Ctrl the
@@ -389,13 +475,13 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
         {
             if (state->input->WasActivated("Hotbar." + std::to_string(hotbarSlot)))
             {
-                sendAction(index, static_cast<uint8_t>(hotbarSlot), 2);
+                click(index, static_cast<uint8_t>(hotbarSlot), 2);
                 break;
             }
         }
         if (drop != DropKeyTracker::Result::NONE && !itemAt(index).IsEmpty())
         {
-            sendAction(index, drop == DropKeyTracker::Result::STACK ? 1 : 0, 4);
+            click(index, drop == DropKeyTracker::Result::STACK ? 1 : 0, 4);
         }
     }
 

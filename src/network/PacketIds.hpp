@@ -17,6 +17,7 @@ namespace ConfigC2S { // Configuration state, serverbound (client -> server)
     constexpr int32_t Pong = 0x05;
     constexpr int32_t ResourcePackResponse = 0x06;
     constexpr int32_t KnownPacks = 0x07;
+    constexpr int32_t CustomClickAction = 0x08; // A dialog button with a custom action.
 }
 
 namespace ConfigS2C { // Configuration state, clientbound (server -> client)
@@ -35,10 +36,13 @@ namespace ConfigS2C { // Configuration state, clientbound (server -> client)
     constexpr int32_t FeatureFlags = 0x0C;
     constexpr int32_t UpdateTags = 0x0D;
     constexpr int32_t KnownPacks = 0x0E;
+    constexpr int32_t ClearDialog = 0x11;
+    constexpr int32_t ShowDialog = 0x12;
 }
 
 namespace PlayC2S { // Play state, serverbound (client -> server)
     constexpr int32_t ConfirmTeleportation = 0x00;
+    constexpr int32_t CustomClickAction = 0x44; // A dialog button with a custom action.
     constexpr int32_t KeepAlive = 0x1C;
     constexpr int32_t SetPlayerPosition = 0x1E;
 
@@ -174,6 +178,19 @@ namespace PlayC2S { // Play state, serverbound (client -> server)
 }
 
 namespace PlayS2C { // Play state, clientbound (server -> client)
+    constexpr int32_t EntityEffect = 0x84;         // Mob effect applied to an entity.
+    constexpr int32_t RemoveEntityEffect = 0x4E;
+    constexpr int32_t ClearTitles = 0x0E;          // bool reset.
+    constexpr int32_t ResetScore = 0x4F;           // string owner, optional string objective.
+    constexpr int32_t SetActionBarText = 0x57;     // Text component.
+    constexpr int32_t DisplayObjective = 0x62;     // varint slot, string objective ("" clears it).
+    constexpr int32_t UpdateObjective = 0x6A;      // string name, i8 action (0 add, 1 remove, 2 change), then for 0 and 2 the title, render type and number format.
+    constexpr int32_t UpdateScore = 0x6E;          // string owner, string objective, varint score, optional name, optional number format.
+    constexpr int32_t SetSubtitleText = 0x70;
+    constexpr int32_t SetTitleText = 0x72;
+    constexpr int32_t SetTitlesAnimation = 0x73;   // i32 fade in, stay, fade out (ticks).
+    constexpr int32_t ClearDialog = 0x8B;
+    constexpr int32_t ShowDialog = 0x8C;           // Inline dialog NBT, or a minecraft:dialog registry id + 1.
     constexpr int32_t LoginPlay = 0x31;                // LOGIN
     constexpr int32_t KeepAlive = 0x2C;                // KEEP_ALIVE
     constexpr int32_t ChunkDataAndUpdateLight = 0x2D;  // LEVEL_CHUNK_WITH_LIGHT

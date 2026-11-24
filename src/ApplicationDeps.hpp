@@ -34,6 +34,7 @@
 #include "Config.hpp"
 #include "SystemInfo.hpp"
 #include "inventory/InventoryManager.hpp"
+#include "interaction/SwingTracker.hpp"
 #include "network/CommandTree.hpp"
 #include "network/TextComponent.hpp"
 

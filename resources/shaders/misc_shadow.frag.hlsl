@@ -33,6 +33,7 @@ static float fragSkyLight;
 static float2 fragUV;
 static uint fragLayer;
 static uint fragBiomeTint;
+static float3 fragTint;
 static float3 fragViewOffset;
 static float fragBlockLight;
 static float fragFoliageHeight;
@@ -49,6 +50,7 @@ struct SPIRV_Cross_Input
     float3 fragViewOffset : TEXCOORD5;
     float fragChunkFade : TEXCOORD6;
     float fragFoliageHeight : TEXCOORD7;
+    float3 fragTint : TEXCOORD8;
 };
 
 struct SPIRV_Cross_Output
@@ -146,49 +148,8 @@ void frag_main()
     {
         discard;
     }
-    float3 tint = 1.0f.xxx;
-    bool _520 = fragBiomeTint == 1u;
-    bool _526;
-    if (!_520)
-    {
-        _526 = fragBiomeTint == 3u;
-    }
-    else
-    {
-        _526 = _520;
-    }
-    if (_526)
-    {
-        tint = float3(0.56862747669219970703125f, 0.74117648601531982421875f, 0.3490196168422698974609375f);
-    }
-    else
-    {
-        if (fragBiomeTint == 2u)
-        {
-            tint = float3(0.24705882370471954345703125f, 0.4627451002597808837890625f, 0.894117653369903564453125f);
-        }
-        else
-        {
-            if (fragBiomeTint == 4u)
-            {
-                tint = float3(0.3803921639919281005859375f, 0.60000002384185791015625f, 0.3803921639919281005859375f);
-            }
-            else
-            {
-                if (fragBiomeTint == 5u)
-                {
-                    tint = float3(0.501960813999176025390625f, 0.654901981353759765625f, 0.3333333432674407958984375f);
-                }
-                else
-                {
-                    if (fragBiomeTint == 6u)
-                    {
-                        tint = float3(0.12549020349979400634765625f, 0.501960813999176025390625f, 0.18823529779911041259765625f);
-                    }
-                }
-            }
-        }
-    }
+    bool3 _525 = (fragBiomeTint != 0u).xxx;
+    float3 tint = float3(_525.x ? fragTint.x : 1.0f.xxx.x, _525.y ? fragTint.y : 1.0f.xxx.y, _525.z ? fragTint.z : 1.0f.xxx.z);
     float skyLevel = fragSkyLight;
     float3 param = fragViewOffset;
     float3 param_1 = 0.0f.xxx;
@@ -202,27 +163,27 @@ void frag_main()
     float blockBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param_5, param_6));
     float ambient = min(skyBrightness, 0.85000002384185791015625f);
     float light = max(ambient, blockBrightness);
-    float _619;
+    float _575;
     if (camera_lightingEnabled > 0.5f)
     {
         float param_7 = light;
-        _619 = lerp(light, NotGamma(param_7), camera_brightnessFactor);
+        _575 = lerp(light, NotGamma(param_7), camera_brightnessFactor);
     }
     else
     {
-        _619 = 1.0f;
+        _575 = 1.0f;
     }
-    light = _619;
-    float _635;
+    light = _575;
+    float _591;
     if (fragBiomeTint == 3u)
     {
-        _635 = lerp(0.550000011920928955078125f, 1.0f, smoothstep(0.0f, 1.0f, fragFoliageHeight));
+        _591 = lerp(0.550000011920928955078125f, 1.0f, smoothstep(0.0f, 1.0f, fragFoliageHeight));
     }
     else
     {
-        _635 = 1.0f;
+        _591 = 1.0f;
     }
-    float foliageShade = _635;
+    float foliageShade = _591;
     float3 color = ((texColor.xyz * tint) * light) * foliageShade;
     float alpha = texColor.w;
     if (fragBiomeTint == 2u)
@@ -230,10 +191,10 @@ void frag_main()
         float3 param_8 = fragViewOffset;
         float param_9 = alpha;
         float param_10;
-        float3 _668 = WaterSurface(param_8, param_9, param_10);
+        float3 _624 = WaterSurface(param_8, param_9, param_10);
         alpha = param_9;
         float reflection = param_10;
-        float3 glint = _668;
+        float3 glint = _624;
         color = lerp(color, camera_fogColor.xyz, (reflection * 0.60000002384185791015625f).xxx) + glint;
     }
     float3 param_11 = fragViewOffset;
@@ -247,6 +208,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     fragUV = stage_input.fragUV;
     fragLayer = stage_input.fragLayer;
     fragBiomeTint = stage_input.fragBiomeTint;
+    fragTint = stage_input.fragTint;
     fragViewOffset = stage_input.fragViewOffset;
     fragBlockLight = stage_input.fragBlockLight;
     fragFoliageHeight = stage_input.fragFoliageHeight;

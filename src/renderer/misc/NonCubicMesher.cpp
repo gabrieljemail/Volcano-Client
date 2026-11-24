@@ -4,6 +4,9 @@
 #include "../terrain/models/ChunkSection.hpp"
 #include "../models/SlabBuffer.hpp"
 #include "../BiomeColors.hpp"
+#include "../BiomeRegistry.hpp"
+#include "../BiomeTintGrid.hpp"
+#include "../models/PackedVertex.hpp"
 #include "../../Logger.hpp"
 #include "../../Config.hpp"
 #include <glm/ext/matrix_transform.hpp>
@@ -11,6 +14,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <memory>
+#include <optional>
 
 namespace Volcano {
 
@@ -163,11 +168,49 @@ static std::array<glm::vec3, 4> FaceCorners(const glm::vec3& min, const glm::vec
     }
 }
 
+// What a quad's vertices carry for tinting: the shader kind (BiomeColors.hpp's BiomeTint) and the baked RGB565 color.
+struct MiscTint {
+    uint8_t kind = 0;
+    uint32_t color = 0;
+};
+
+// The biome colors of the section being meshed, shared by every quad it emits (MeshChunkSection sets it up; the
+// grid is only built once a tinted quad asks for it).
+struct TintScope {
+    const Chunk& chunk;
+    const World& world;
+    int sectionY;
+    int blendRadius;
+    std::shared_ptr<const BiomeRegistry::Snapshot> biomes = BiomeRegistry::Get();
+    std::optional<BiomeTintGrid> grid;
+};
+static thread_local TintScope* g_tintScope = nullptr;
+
+// The tint of a face with this texture on the block at chunk-local (bx, by, bz).
+static MiscTint TintFor(const std::string& textureName, int bx, int by, int bz) {
+    TextureTint tint = ClassifyTint(textureName);
+    if (tint.source == TintSource::None || g_tintScope == nullptr) return {};
+
+    uint32_t rgb = tint.constant;
+    if (tint.source != TintSource::Constant) {
+        TintScope& scope = *g_tintScope;
+        if (!scope.grid) {
+            scope.grid.emplace(*scope.biomes, scope.blendRadius, scope.sectionY, [&scope](int x, int y, int z) -> int {
+                if (x >= 0 && x < CHUNK_SIZE_X && z >= 0 && z < CHUNK_SIZE_Z) return scope.chunk.getBiome(x, y, z);
+                return scope.world.GetBiome(scope.chunk.getX() * CHUNK_SIZE_X + x, y + WORLD_MIN_Y,
+                    scope.chunk.getZ() * CHUNK_SIZE_Z + z);
+            });
+        }
+        rgb = scope.grid->Color(tint.source, bx, by, bz);
+    }
+    return { static_cast<uint8_t>(ShaderKind(tint.source)), PackedVertex::PackColor565(rgb) };
+}
+
 // uvRect is (u1,v1,u2,v2) in 0..16 model-space texture units (matching the
 // model JSON's own "uv"
 static void EmitQuad(std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices,
         const std::array<glm::vec3, 4>& corners, const glm::vec4& uvRect,
-        uint16_t textureLayer, BiomeTint tint, LightSample light, bool verticalFace) {
+        uint16_t textureLayer, const MiscTint& tint, LightSample light, bool verticalFace) {
     glm::vec2 uvMin = glm::vec2(uvRect.x, uvRect.y) / 16.0f;
     glm::vec2 uvMax = glm::vec2(uvRect.z, uvRect.w) / 16.0f;
     float vBottom = verticalFace ? uvMax.y : uvMin.y;
@@ -178,10 +221,10 @@ static void EmitQuad(std::vector<MiscVertex>& vertices, std::vector<uint32_t>& i
     };
 
     uint32_t base = static_cast<uint32_t>(vertices.size());
-    uint32_t packed = MiscVertex::Pack(textureLayer, light.sky, light.block, static_cast<uint8_t>(tint));
+    uint32_t packed = MiscVertex::Pack(textureLayer, light.sky, light.block, tint.kind);
 
     for (int i = 0; i < 4; i++) {
-        vertices.push_back(MiscVertex{ corners[static_cast<size_t>(i)], uvs[static_cast<size_t>(i)], packed });
+        vertices.push_back(MiscVertex{ corners[static_cast<size_t>(i)], uvs[static_cast<size_t>(i)], packed, tint.color });
     }
 
     indices.insert(indices.end(), { base, base + 1, base + 2, base + 2, base + 3, base });
@@ -222,7 +265,7 @@ static void MeshElementFaces(const BlockRegistry::NonCubeElement& element, const
         uint16_t layer = textureManager.GetLayerIndex(textureName);
         LightSample light = GetLightAcrossChunks(chunk, world, bx + FACE_DX[f], by + FACE_DY[f], bz + FACE_DZ[f]);
         EmitQuad(vertices, indices, FaceCorners(boxMin, boxMax, f), element.faceUVs[static_cast<size_t>(f)],
-            layer, GetMiscTint(textureName), light, f >= 2);
+            layer, TintFor(textureName, bx, by, bz), light, f >= 2);
     }
 }
 
@@ -248,7 +291,7 @@ static void MeshTransparentCube(const BlockRegistry::NonCubeElement& element, ui
         uint16_t layer = textureManager.GetLayerIndex(textureName);
         LightSample light = GetLightAcrossChunks(chunk, world, bx + FACE_DX[f], by + FACE_DY[f], bz + FACE_DZ[f]);
         EmitQuad(vertices, indices, FaceCorners(boxMin, boxMax, f), element.faceUVs[static_cast<size_t>(f)],
-            layer, GetMiscTint(textureName), light, f >= 2);
+            layer, TintFor(textureName, bx, by, bz), light, f >= 2);
     }
 }
 
@@ -312,7 +355,7 @@ static void MeshFluid(const BlockRegistry::NonCubeVisual& visual, const Chunk& c
     const uint8_t kind = visual.fluidKind;
     const bool lava = kind == 2;
     uint16_t layer = textureManager.GetLayerIndex(lava ? "lava_still" : "water_still");
-    BiomeTint tint = lava ? BiomeTint::None : BiomeTint::Water;
+    MiscTint tint = lava ? MiscTint{} : TintFor("water_still", bx, by, bz);
     auto lightAt = [&](int x, int y, int z) {
         if (lava) return LightSample{ 15, 15 }; // Lava glows at full brightness.
         return GetLightAcrossChunks(chunk, world, x, y, z);
@@ -380,7 +423,7 @@ static void MeshCross(const BlockRegistry::NonCubeVisual& visual, const Chunk& c
         int bx, int by, int bz, const glm::vec3& blockOrigin, const TextureManager& textureManager,
         std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices) {
     uint16_t layer = textureManager.GetLayerIndex(visual.crossTexture);
-    BiomeTint tint = GetMiscTint(visual.crossTexture);
+    MiscTint tint = TintFor(visual.crossTexture, bx, by, bz);
     // Flat - a billboard has no single well-defined face normal to sample a neighbor by; use the block's own light.
     LightSample light = chunk.getLightSample(bx, by, bz);
 
@@ -453,6 +496,15 @@ NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk,
 
     int yMin = sectionY * SECTION_SIZE_Y;
     int yMax = yMin + SECTION_SIZE_Y;
+
+    Config* config = Config::Active();
+    int blendRadius = config ? static_cast<int>(std::get<uint32_t>(config->Get("Graphics.BiomeBlend", uint32_t{2}))) : 2;
+    TintScope tintScope{ chunk, world, sectionY, blendRadius };
+    struct ScopeGuard {
+        explicit ScopeGuard(TintScope* scope) { g_tintScope = scope; }
+        ~ScopeGuard() { g_tintScope = nullptr; }
+    } scopeGuard(&tintScope);
+
     for (int y = yMin; y < yMax; y++) {
         for (int z = 0; z < CHUNK_SIZE_Z; z++) {
             for (int x = 0; x < CHUNK_SIZE_X; x++) {

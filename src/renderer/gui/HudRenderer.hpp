@@ -16,6 +16,7 @@
 #include "ImGuiInput.hpp"
 #include "ItemSlotView.hpp"
 #include "PincelRasterizer.hpp"
+#include "hud/WidgetManager.hpp"
 
 namespace Volcano {
 struct Application;
@@ -53,9 +54,11 @@ public:
     // Rebuilds from the art again (after a resource reload).
     void ReloadResources();
 
+    // The HUD's widgets, for a layout editor or a mod to move, hide or add to.
+    WidgetManager& Widgets() { return widgets; }
+
 private:
     static constexpr int HOTBAR_SLOTS = 9;
-    static constexpr int ARMOR_SLOTS = 4;
     static constexpr int ICONS_PER_ROW = 10;
 
     struct HeartIcon { Pincel::Element full; Pincel::Element half; };
@@ -66,7 +69,7 @@ private:
     void BuildStatus(Pincel::Element parent, int art);
     void Refresh();
     void RefreshStatus();
-    void RefreshMovement();
+    void BuildChat(Pincel::Element host, const HudMetrics& metrics);
     void RefreshChat(const ChatBox& chat);
     void RefreshChatNavigation();
     void RememberChat(const std::string& text);
@@ -127,7 +130,6 @@ private:
     std::string cycleApplied;
 
     std::array<ItemSlotView, HOTBAR_SLOTS> hotbarSlots;
-    std::array<ItemSlotView, ARMOR_SLOTS> armorSlots;
     Pincel::Element selection;
     std::vector<HeartIcon> hearts;
     std::array<FoodIcon, ICONS_PER_ROW> food;
@@ -135,7 +137,6 @@ private:
     Pincel::Element armorRow;
     Pincel::Element experienceFill;
     Pincel::Element levelText;
-    Pincel::Element movementText;
     Pincel::Element chatLog;
     Pincel::Element chatBox;
     Pincel::Element chatTyping;
@@ -148,6 +149,8 @@ private:
     int shownLevel = -1;
 
     AnimationSet<float> animations;
+    WidgetManager widgets;
+    float chatFactor = 1.0f; // The chat widget's own scale, which Units() applies.
 };
 
 } // namespace Volcano::GUI

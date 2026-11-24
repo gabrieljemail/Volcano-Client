@@ -97,7 +97,8 @@ private:
     VkPipeline glintPipeline = VK_NULL_HANDLE; // The enchantment overlay, drawn over worldPipeline's depth.
     VkPipelineLayout glintPipelineLayout = VK_NULL_HANDLE;
     VkPipeline iconGlintPipeline = VK_NULL_HANDLE; // Glint for the icon render pass, built on first use.
-    const Engine::ShaderLibrary* shaderLibrary = nullptr;
+    // A copy, not a pointer: the glint pipeline is built on first use, long after Init's caller let go of its library.
+    Engine::ShaderLibrary shaderLibrary;
 
     // Shared depth buffer for the icon passes (each pass clears it).
     VkImage depthImage = VK_NULL_HANDLE;

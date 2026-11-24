@@ -5,6 +5,7 @@
 #include <dbghelp.h>
 #include <timeapi.h>
 #include <winhttp.h>
+#include <shellapi.h>
 #include <intrin.h>
 #include <cstdio>
 #include <cstdlib>
@@ -449,6 +450,12 @@ bool OS::HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string
         return false;
     }
     return true;
+}
+
+bool OS::OpenUrl(const std::string& url)
+{
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return false;
+    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", ToWide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
 bool OS::ShowYesNoDialog(const std::string& title, const std::string& message)

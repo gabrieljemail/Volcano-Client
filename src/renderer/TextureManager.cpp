@@ -10,6 +10,7 @@
 #include "VulkanInit.hpp"
 #include "Logger.hpp"
 #include "resources/ResourceManager.hpp"
+#include "BiomeColors.hpp"
 
 namespace Volcano {
 
@@ -248,9 +249,94 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
         if (onProgress) onProgress(static_cast<float>(layer) / static_cast<float>(textures.size()));
     }
 
-    double megabytes = static_cast<double>(layerSize) * layerSize * 4 * layer * 4.0 / 3.0 / (1024.0 * 1024.0);
-    Log::Info("Decoded " + std::to_string(layer) + " textures into CPU array ("
+    AddGrassSideLayer(layerBytes);
+    AddItemTintLayers(layerBytes);
+
+    double megabytes = static_cast<double>(layerSize) * layerSize * 4 * array.layerCount * 4.0 / 3.0 / (1024.0 * 1024.0);
+    Log::Info("Decoded " + std::to_string(array.layerCount) + " textures into CPU array ("
         + std::to_string(layerSize) + "px, ~" + std::to_string(static_cast<int>(megabytes)) + " MB).");
+}
+
+// Vanilla draws the grass block's side as two quads: grass_block_side, then grass_block_side_overlay over it with the
+// biome tint. The terrain mesher draws one face per block, so the two are merged here into one extra layer,
+// "grass_block_side_tinted": where the overlay has a pixel it replaces the side's pixel, and the layer's alpha says
+// which is which - 255 for overlay (to be tinted), 128 for the untinted rest. terrain.frag turns that alpha into a
+// mask (and the face is opaque anyway). Smooth mipmaps blend the two alphas into a soft mask.
+void TextureManager::AddGrassSideLayer(size_t layerBytes)
+{
+    constexpr uint32_t maxLayers = 2048;
+    auto side = layerLookup.find("grass_block_side");
+    auto overlay = layerLookup.find("grass_block_side_overlay");
+    if (side == layerLookup.end() || overlay == layerLookup.end() || array.layerCount >= maxLayers) return;
+
+    uint32_t newLayer = array.layerCount;
+    array.rgbaPixels.resize(layerBytes * (newLayer + 1));
+    const uint8_t* base = array.rgbaPixels.data() + static_cast<size_t>(side->second) * layerBytes;
+    const uint8_t* over = array.rgbaPixels.data() + static_cast<size_t>(overlay->second) * layerBytes;
+    uint8_t* out = array.rgbaPixels.data() + static_cast<size_t>(newLayer) * layerBytes;
+    for (size_t i = 0; i < layerBytes; i += 4)
+    {
+        float coverage = static_cast<float>(over[i + 3]) / 255.0f;
+        for (int c = 0; c < 3; c++)
+        {
+            out[i + c] = static_cast<uint8_t>(static_cast<float>(base[i + c]) * (1.0f - coverage)
+                + static_cast<float>(over[i + c]) * coverage + 0.5f);
+        }
+        out[i + 3] = static_cast<uint8_t>(128.0f + coverage * 127.0f + 0.5f);
+    }
+    array.layerCount = newLayer + 1;
+    layerLookup["grass_block_side_tinted"] = static_cast<uint16_t>(newLayer);
+}
+
+// Items have no biome to read, so vanilla tints them with one fixed color (items/<name>.json: the grass colormap at
+// temperature 0.5, downfall 1.0). Item meshes carry no tint of their own, so each grass-tinted texture gets a copy
+// with that color multiplied in, "<name>_item", which ItemModel picks instead of the plain layer. That covers
+// inventory icons, the hand and dropped items on both backends without touching a shader. For the grass block this
+// tints the overlay quad that draws over the side.
+void TextureManager::AddItemTintLayers(size_t layerBytes)
+{
+    constexpr uint32_t maxLayers = 2048;
+
+    int mapWidth = 0, mapHeight = 0;
+    stbi_uc* colormap = nullptr;
+    if (auto bytes = ResourceManager::Instance().ReadBytes("assets/minecraft/textures/colormap/grass.png"))
+    {
+        int channels = 0;
+        colormap = stbi_load_from_memory(bytes->data(), static_cast<int>(bytes->size()), &mapWidth, &mapHeight, &channels, STBI_rgb_alpha);
+    }
+    uint32_t color = 0x91BD59; // Plains, if the colormap is missing.
+    if (colormap != nullptr && mapWidth > 0 && mapHeight > 0)
+    {
+        // Vanilla's ColorMapColor with temperature 0.5, downfall 1.0.
+        int x = std::clamp(static_cast<int>(0.5f * static_cast<float>(mapWidth - 1)), 0, mapWidth - 1);
+        int y = std::clamp(static_cast<int>(0.5f * static_cast<float>(mapHeight - 1)), 0, mapHeight - 1);
+        const stbi_uc* p = colormap + (static_cast<size_t>(y) * static_cast<size_t>(mapWidth) + static_cast<size_t>(x)) * 4;
+        color = (static_cast<uint32_t>(p[0]) << 16) | (static_cast<uint32_t>(p[1]) << 8) | p[2];
+    }
+    if (colormap != nullptr) stbi_image_free(colormap);
+
+    std::vector<std::pair<std::string, uint16_t>> tinted;
+    for (const auto& [name, layer] : layerLookup)
+    {
+        if (ClassifyTint(name).source == TintSource::Grass) tinted.emplace_back(name, layer);
+    }
+
+    const uint32_t channels[3] = { (color >> 16) & 0xFFu, (color >> 8) & 0xFFu, color & 0xFFu };
+    for (const auto& [name, layer] : tinted)
+    {
+        if (array.layerCount >= maxLayers) break;
+        uint32_t newLayer = array.layerCount;
+        array.rgbaPixels.resize(layerBytes * (newLayer + 1));
+        const uint8_t* from = array.rgbaPixels.data() + static_cast<size_t>(layer) * layerBytes;
+        uint8_t* out = array.rgbaPixels.data() + static_cast<size_t>(newLayer) * layerBytes;
+        for (size_t i = 0; i < layerBytes; i += 4)
+        {
+            for (int c = 0; c < 3; c++) out[i + c] = static_cast<uint8_t>((from[i + c] * channels[c] + 127u) / 255u);
+            out[i + 3] = from[i + 3];
+        }
+        array.layerCount = newLayer + 1;
+        layerLookup[name + "_item"] = static_cast<uint16_t>(newLayer);
+    }
 }
 
 uint16_t TextureManager::GetLayerIndex(const std::string& textureName) const

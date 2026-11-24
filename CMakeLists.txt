@@ -140,6 +140,9 @@ endif()
 target_compile_definitions(${PROJECT_NAME} PRIVATE "ImDrawIdx=unsigned int")
 # Marks the client side of the mod API (VC_API / VC_HOST_API export, not import).
 target_compile_definitions(${PROJECT_NAME} PRIVATE VOLCANO_CLIENT_BUILD)
+# The client draws with Vulkan and Direct3D 11 only: keep GLFW's header from including OpenGL's (GL/gl.h), which a
+# Linux machine without the GL development package (a CI runner, say) doesn't have.
+target_compile_definitions(${PROJECT_NAME} PRIVATE GLFW_INCLUDE_NONE)
 
 # Precompiled headers: vulkan.h and glm.hpp are both large, near-universally
 # included across src/renderer, and stable (no per-TU #define gates the way
@@ -479,7 +482,7 @@ if(VOLCANO_BUILD_CORE)
     # What a program that includes Volcano's headers needs too, so these are PUBLIC.
     # VOLCANO_CLIENT_BUILD makes VC_API mean "export" instead of "import": without it, linking this library
     # statically into another program looks for __imp_ symbols that don't exist.
-    target_compile_definitions(volcano_core PUBLIC VOLCANO_CLIENT_BUILD "ImDrawIdx=unsigned int")
+    target_compile_definitions(volcano_core PUBLIC VOLCANO_CLIENT_BUILD "ImDrawIdx=unsigned int" GLFW_INCLUDE_NONE)
     if(WIN32)
         target_compile_definitions(volcano_core PUBLIC
             _ALLOW_COMPILER_AND_STL_VERSION_MISMATCH _HAS_VERBOSE_TRAP=0 _ENABLE_EXTENDED_ALIGNED_STORAGE)

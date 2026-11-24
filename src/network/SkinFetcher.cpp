@@ -166,6 +166,15 @@ bool SkinFetcher::TryGetHead(const std::string& key, std::vector<uint8_t>& rgba)
     return true;
 }
 
+bool SkinFetcher::TryGetSkin(const std::string& key, SkinImage& image)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    auto found = skins.find(key);
+    if (found == skins.end()) return false;
+    image = found->second;
+    return true;
+}
+
 std::vector<SkinImage> SkinFetcher::TakeCompleted()
 {
     std::lock_guard<std::mutex> lock(mutex);
@@ -265,6 +274,8 @@ void SkinFetcher::Run(std::stop_token stopToken)
             }
             else
             {
+                constexpr size_t MAX_KEPT_SKINS = 64; // 16 KB each.
+                if (skins.size() < MAX_KEPT_SKINS || skins.find(image.key) != skins.end()) skins[image.key] = image;
                 completed.push_back(std::move(image));
             }
         }

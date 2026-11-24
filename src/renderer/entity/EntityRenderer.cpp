@@ -2306,7 +2306,8 @@ void EntityRenderer::RecordShadowCasters(VkCommandBuffer cmd, VkPipelineLayout l
         if (entity != nullptr && entity->lastSwingTime != std::chrono::steady_clock::time_point{})
         {
             float sinceSwing = std::chrono::duration<float>(now - entity->lastSwingTime).count();
-            if (sinceSwing < EntityAnimation::SWING_SECONDS) anim.attackTime = sinceSwing / EntityAnimation::SWING_SECONDS;
+            anim.attackTime = EntityAnimation::RemoteSwingProgress(sinceSwing);
+            anim.attackLeft = entity->lastSwingOffHand;
         }
         return anim;
     };

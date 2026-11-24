@@ -525,6 +525,9 @@ void InteractionManager::ContinueMining()
         state->blockSounds->PlayHit(state->world->GetBlock(mining->position.x, mining->position.y, mining->position.z));
     }
 
+    // Vanilla swings again on every tick of the dig; the swing itself refuses until the last one is half done.
+    if (state->localSwing.CanSwing(state->GetSwingDuration())) SendArmAnimation(state, Hand::Main);
+
     double elapsedTicks = std::chrono::duration<double>(std::chrono::steady_clock::now() - mining->startTime).count() * 20.0;
     if (elapsedTicks < static_cast<double>(mining->ticksRequired)) return;
 

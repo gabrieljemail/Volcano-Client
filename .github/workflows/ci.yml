@@ -61,11 +61,13 @@ jobs:
           choco install openssl --no-progress -y
           "OPENSSL_ROOT_DIR=C:/Program Files/OpenSSL-Win64" | Out-File -FilePath $env:GITHUB_ENV -Append
 
+      # In pwsh a -DNAME=$env:VAR argument isn't expanded (CMake got the text "$env:BUILD_TYPE" as its build type), so the
+      # build type is a workflow expression, which is substituted before the shell starts.
       - name: Build Pincel
         shell: pwsh
         run: |
           cmake -S Pincel -B Pincel -G Ninja `
-            -DCMAKE_BUILD_TYPE=$env:BUILD_TYPE `
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} `
             -DCMAKE_C_COMPILER="C:/Program Files/LLVM/bin/clang.exe" `
             -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe" `
             -DPINCEL_BUILD_EXAMPLE=OFF
@@ -76,7 +78,7 @@ jobs:
         shell: pwsh
         run: |
           cmake -S volcano-client -B volcano-client/build -G Ninja `
-            -DCMAKE_BUILD_TYPE=$env:BUILD_TYPE `
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} `
             -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe" `
             -DVOLCANO_LIBS_DIR=
 

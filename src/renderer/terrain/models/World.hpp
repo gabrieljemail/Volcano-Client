@@ -124,6 +124,20 @@ public:
         return it->second.getLightSample(localX, worldY - WORLD_MIN_Y, localZ);
     }
 
+    // Biome id at a block, for the meshers' cross-chunk tint blending. Reads as the first biome where no chunk is
+    // loaded (the caller's own chunk is always loaded; the neighbors may not be yet).
+    int GetBiome(int worldX, int worldY, int worldZ) const
+    {
+        int chunkX = FloorDiv(worldX, CHUNK_SIZE_X);
+        int chunkZ = FloorDiv(worldZ, CHUNK_SIZE_Z);
+
+        std::shared_lock lock(mutex);
+        auto it = chunks.find(ChunkKey(chunkX, chunkZ));
+        if (it == chunks.end()) return -1;
+
+        return it->second.getBiome(worldX - chunkX * CHUNK_SIZE_X, worldY - WORLD_MIN_Y, worldZ - chunkZ * CHUNK_SIZE_Z);
+    }
+
     // Calls fn(worldPosition, block) for every block with a block-entity kind
     // inside the inclusive box. Holds the shared lock for the whole scan.
     template<typename Fn>

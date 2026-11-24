@@ -13,6 +13,7 @@ import Volcano;
 #include "PincelSprite.hpp"
 #include "Theme.hpp"
 #include "models/Chat.hpp"
+#include "hud/HudWidgets.hpp"
 #include "../VulkanInit.hpp"
 
 namespace Volcano::GUI {
@@ -70,8 +71,6 @@ constexpr float EXPERIENCE_HEIGHT = 5.0f;
 constexpr float EXPERIENCE_OFFSET = 7.0f;
 
 // In UI units, which Units() scales.
-constexpr float PANEL_GAP = 10.0f;
-constexpr float MOVEMENT_WIDTH = 140.0f;
 constexpr float CHAT_WIDTH = 480.0f;
 constexpr float CHAT_HEIGHT = 220.0f;
 constexpr float CHAT_MARGIN = 8.0f;
@@ -125,7 +124,7 @@ int HudRenderer::FontPixels(float pixels) const
 
 int HudRenderer::Units(float units) const
 {
-    return static_cast<int>(std::lround(units * static_cast<float>(scale)));
+    return static_cast<int>(std::lround(units * static_cast<float>(scale) * chatFactor)); // Only the chat uses UI units now.
 }
 
 bool HudRenderer::Init(Engine::RenderEngine& engine)
@@ -155,6 +154,21 @@ bool HudRenderer::Init(Engine::RenderEngine& engine)
         Pincel::SetFontFallback(Pincel::FontFamily::Mono, uiFont);
     }
 
+    // The HUD's pieces are widgets, so a layout (hud.json) can move, scale or hide each. The chat goes last: its popup
+    // is made while it builds, and has to end up over the others.
+    widgets.LoadLayouts("hud.json");
+    RegisterBuiltInWidgets(widgets, state);
+    HostedWidget::Description chat;
+    chat.id = "volcano:chat";
+    chat.name = "Chat";
+    chat.layout = WidgetLayout::At(Anchor::TopLeft, CHAT_MARGIN, CHAT_MARGIN);
+    chat.build = [this](Element box, const HudMetrics& metrics) { BuildChat(box, metrics); };
+    chat.preferredSize = [](const HudMetrics& metrics)
+    {
+        return std::pair<int, int>{ metrics.Units(CHAT_WIDTH), metrics.Units(CHAT_HEIGHT) };
+    };
+    widgets.Register(std::make_unique<HostedWidget>(std::move(chat)));
+
     ready = true;
     return true;
 }
@@ -162,6 +176,7 @@ bool HudRenderer::Init(Engine::RenderEngine& engine)
 void HudRenderer::Shutdown()
 {
     ready = false;
+    widgets.Clear();
     canvas.reset();
     if (rasterizer != nullptr)
     {
@@ -233,25 +248,6 @@ void HudRenderer::Build()
     }
     selection = AddSprite(hotbar, "hotbar_selection.png", 24, 23, Art(-1.0f), Art(-1.0f), art);
 
-    // Armor: the hotbar art cut down to four slots (its first 81 columns and the 1 column border).
-    int armorWidth = ARMOR_SLOTS * static_cast<int>(HOTBAR_SLOT_STRIDE) + 2;
-    Element armor = Place(hotbarLeft - Units(PANEL_GAP) - Art(static_cast<float>(armorWidth)), hotbarTop,
-        Art(static_cast<float>(armorWidth)), Art(HOTBAR_HEIGHT));
-    Sprite hotbarSprite = Sprite::Cached(std::string(HUD_ART) + "hotbar.png");
-    if (auto body = hotbarSprite.Region(182, 22, 0, 0, armorWidth - 1, 22, art).AddTo(armor))
-    {
-        Corner(*body, 0, 0);
-    }
-    if (auto edge = hotbarSprite.Region(182, 22, 181, 0, 1, 22, art).AddTo(armor))
-    {
-        Corner(*edge, Art(static_cast<float>(armorWidth - 1)), 0);
-    }
-    for (int i = 0; i < ARMOR_SLOTS; i++)
-    {
-        armorSlots[static_cast<size_t>(i)] = ItemSlotView::Add(armor,
-            Art(3.0f + static_cast<float>(i) * HOTBAR_SLOT_STRIDE), Art(3.0f), Art(ITEM_SIZE), fontPixels);
-    }
-
     // Hearts, hunger and armor above the hotbar.
     Element status = Place(hotbarLeft, hotbarTop, Art(HOTBAR_WIDTH), Art(HOTBAR_HEIGHT));
     BuildStatus(status, art);
@@ -272,24 +268,26 @@ void HudRenderer::Build()
         .SetVisible(false);
     shownLevel = -1;
 
-    // The movement state, right of the hotbar.
-    Element movement = Place(hotbarLeft + Art(HOTBAR_WIDTH) + Units(PANEL_GAP), hotbarTop, Units(MOVEMENT_WIDTH), Art(HOTBAR_HEIGHT));
-    movement.SetAlign(Pincel::Align::Center, Pincel::Align::Center)
-        .SetBackground(Color{ PANEL_DARK.r, PANEL_DARK.g, PANEL_DARK.b, 0.96f })
-        .SetBorder(static_cast<uint16_t>(Units(FRAME_BORDER_SIZE)), PANEL_LIGHT)
-        .SetCornerRadius(static_cast<uint16_t>(Units(FRAME_RADIUS)));
-    movementText = movement.AddText("Idle");
-    movementText.SetForeground(Color{ 89, 235, 255 });
 
-    // Chat: the log at the top left, and under it the box while typing, with its popup anchored to the word.
+    // The armor, movement state, scoreboard, effects, titles and chat are widgets, placed by their layouts.
+    widgets.Build(*canvas, scale, static_cast<int>(width), static_cast<int>(height));
+}
+
+// The chat widget: the log, and under it the box while typing and the lines set aside, in `host`. The popup is its own
+// piece of the canvas, so it can sit anywhere under the word being typed.
+void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
+{
+    chatFactor = metrics.factor;
     uint16_t border = static_cast<uint16_t>(Units(FRAME_BORDER_SIZE));
     uint16_t padding = static_cast<uint16_t>(Units(FIELD_PADDING));
     uint16_t radius = static_cast<uint16_t>(Units(FRAME_RADIUS));
     uint16_t chatText = static_cast<uint16_t>(Units(CHAT_TEXT_SIZE));
     Color noShadow{ 0, 0, 0, 0.0f };
 
-    chatBox = Place(Units(CHAT_MARGIN), Units(CHAT_MARGIN), Units(CHAT_WIDTH), Units(CHAT_HEIGHT));
-    chatBox.SetFontFamily(Pincel::FontFamily::Sans)
+    chatBox = host.AddStack(Orientation::Vertical);
+    chatBox.SetSize(static_cast<uint16_t>(Units(CHAT_WIDTH)), static_cast<uint16_t>(Units(CHAT_HEIGHT)))
+        .SetPointerEvents(PointerEvents::None)
+        .SetFontFamily(Pincel::FontFamily::Sans)
         .SetFontSize(chatText)
         .SetTextShadow(noShadow, 0, 0)
         .SetBackground(CHAT_LOG_FILL)
@@ -302,8 +300,11 @@ void HudRenderer::Build()
     chatRevision = ~0ull;
 
     // The box grows with the command, so it and the queued lines under it are stacked in a column.
-    chatColumn = Place(Units(CHAT_MARGIN), Units(CHAT_MARGIN + CHAT_HEIGHT + CHAT_GAP), Units(CHAT_WIDTH), 0);
-    chatColumn.SetGap(static_cast<uint16_t>(Units(CHAT_GAP)));
+    host.SetGap(static_cast<uint16_t>(Units(CHAT_GAP)));
+    chatColumn = host.AddStack(Orientation::Vertical);
+    chatColumn.SetSize(static_cast<uint16_t>(Units(CHAT_WIDTH)), 0)
+        .SetPointerEvents(PointerEvents::None)
+        .SetGap(static_cast<uint16_t>(Units(CHAT_GAP)));
     Element typing = chatColumn.AddStack(Orientation::Vertical);
     typing.SetSize(static_cast<uint16_t>(Units(CHAT_WIDTH)), 0)
         .SetFontFamily(Pincel::FontFamily::Mono)
@@ -687,24 +688,6 @@ void HudRenderer::RefreshStatus()
 }
 
 // Priority Flying > Swimming > Sneaking > Sprinting > Walking, showing the highest that applies.
-void HudRenderer::RefreshMovement()
-{
-    TickLoop::MovementSnapshot movement = state->tickLoop->GetMovementSnapshot();
-    bool flying = movement.mode == MoveMode::Fly;
-    bool swimming = movement.mode == MoveMode::Swim || movement.mode == MoveMode::SwimSprint;
-    bool sneaking = state->input->IsActive("Sneak");
-    bool moving = std::fabs(state->input->GetAxis("Move.Forward")) > 0.01f
-        || std::fabs(state->input->GetAxis("Move.Right")) > 0.01f;
-
-    const char* label = "Idle";
-    if (flying) label = "Flying";
-    else if (swimming) label = "Swimming";
-    else if (sneaking) label = "Sneaking";
-    else if (movement.sprinting) label = "Sprinting";
-    else if (moving) label = "Walking";
-    movementText.SetText(label);
-}
-
 void HudRenderer::RefreshChat(const ChatBox& chat)
 {
     uint64_t revision = Chat::GetRevision();
@@ -800,15 +783,12 @@ void HudRenderer::Refresh()
 {
     int32_t selected;
     std::array<ItemStack, HOTBAR_SLOTS> hotbarItems;
-    std::array<ItemStack, ARMOR_SLOTS> armorItems;
     {
         std::lock_guard<std::mutex> lock(state->inventory.mutex);
         selected = state->inventory.selectedHotbarSlot;
         for (size_t i = 0; i < hotbarItems.size(); i++) hotbarItems[i] = state->inventory.hotbar.Get(i);
-        for (size_t i = 0; i < armorItems.size(); i++) armorItems[i] = state->inventory.armor.Get(i);
     }
     for (size_t i = 0; i < hotbarItems.size(); i++) hotbarSlots[i].Set(hotbarItems[i]);
-    for (size_t i = 0; i < armorItems.size(); i++) armorSlots[i].Set(armorItems[i]);
 
     // The frame slides to the held slot.
     float slot = animations.Track("hotbar.selection", static_cast<float>(selected), static_cast<float>(ImGui::GetTime()),
@@ -819,7 +799,7 @@ void HudRenderer::Refresh()
     selection.SetInsets(at);
 
     RefreshStatus();
-    RefreshMovement();
+    widgets.Update(scale, static_cast<int>(width), static_cast<int>(height));
 }
 
 std::optional<std::string> HudRenderer::Update(float guiScale, const ChatBox& chat,

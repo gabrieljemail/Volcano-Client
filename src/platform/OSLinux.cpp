@@ -363,6 +363,12 @@ bool OS::HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string
     return true;
 }
 
+bool OS::OpenUrl(const std::string& url)
+{
+    if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return false;
+    return RunDialogToolStatus({ "xdg-open", url }) == 0;
+}
+
 bool OS::ShowYesNoDialog(const std::string& title, const std::string& message)
 {
     // Desktop tools first (exit code 0 is Yes), then the terminal.

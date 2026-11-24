@@ -35,6 +35,7 @@ layout(location = 4) in float fragBlockLight;
 layout(location = 5) in vec3 fragViewOffset;
 layout(location = 6) in float fragChunkFade;
 layout(location = 7) in float fragFoliageHeight;
+layout(location = 8) in vec3 fragTint;
 #ifdef SHADOWS
 layout(set = 2, binding = 0) uniform sampler2DArrayShadow shadowMap;
 
@@ -74,13 +75,6 @@ float ShadowFactor(vec3 viewOffset, vec3 normal, float facing) {
 #endif
 
 layout(location = 0) out vec4 outColor;
-
-// Same placeholder biome tint as terrain.frag — see its own comment — plus a
-// second placeholder for water (BiomeColors.hpp's BiomeTint::Water): water's
-// own texture is grayscale and relies entirely on this multiply to read as
-// blue, same reason grass/foliage need BIOME_COLOR_PLAINS.
-const vec3 BIOME_COLOR_PLAINS = vec3(145.0 / 255.0, 189.0 / 255.0, 89.0 / 255.0);
-const vec3 BIOME_COLOR_WATER = vec3(0x3F / 255.0, 0x76 / 255.0, 0xE4 / 255.0);
 
 // Same curve/constants/fog as terrain.frag — duplicated, no GLSL include mechanism.
 float LightCurve(float level, float falloff) {
@@ -147,12 +141,9 @@ void main() {
     // no near-zero-alpha texels to begin with.
     if (texColor.a < 0.01) discard;
 
-    vec3 tint = vec3(1.0);
-    if (fragBiomeTint == 1u || fragBiomeTint == 3u) tint = BIOME_COLOR_PLAINS;
-    else if (fragBiomeTint == 2u) tint = BIOME_COLOR_WATER;
-    else if (fragBiomeTint == 4u) tint = vec3(0x61, 0x99, 0x61) / 255.0; // Spruce.
-    else if (fragBiomeTint == 5u) tint = vec3(0x80, 0xA7, 0x55) / 255.0; // Birch.
-    else if (fragBiomeTint == 6u) tint = vec3(0x20, 0x80, 0x30) / 255.0; // Lily pad.
+    // Any tinted face multiplies by the biome color the mesher baked into the vertex (water's own texture is
+    // grayscale and relies on this multiply to read as blue, the same way grass and foliage do).
+    vec3 tint = fragBiomeTint != 0u ? fragTint : vec3(1.0);
 
     // Same skyLightFactor/gamma treatment as terrain.frag.
     float skyLevel = fragSkyLight;

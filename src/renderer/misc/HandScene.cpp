@@ -131,7 +131,11 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
         offhand = state->inventory.offhand.Get(0);
     }
 
-    float attack = state->GetLocalSwingProgress(); // 0..1 through the swing, or 0 when idle (mining repeats it).
+    float swingPartial = state->tickLoop != nullptr ? state->tickLoop->GetPartialTick() : 0.0f;
+    float attack = state->GetLocalSwingProgress(swingPartial); // 0..1 through the swing, or 0 when idle (mining repeats it).
+    // An off hand swing moves only that hand; the main hand's height logic below sees no swing.
+    float offhandAttack = state->localSwing.OffHand() ? attack : 0.0f;
+    if (state->localSwing.OffHand()) attack = 0.0f;
 
     // Vanilla's mainHandHeight: the main hand drops after a swing and rises
     // as the attack indicator fills, moving at most 0.4 per tick.
@@ -271,7 +275,7 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
         const ItemStack& stack = isMain ? mainhand : offhand;
         bool rightArm = isMain != leftHanded;
         float invert = rightArm ? 1.0f : -1.0f;
-        float handAttack = isMain ? shownAttack : 0.0f;
+        float handAttack = isMain ? shownAttack : offhandAttack;
         float handHeight = isMain ? mainHandHeight : 1.0f;
 
         if (stack.IsEmpty())

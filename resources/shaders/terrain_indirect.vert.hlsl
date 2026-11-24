@@ -23,6 +23,7 @@ cbuffer CameraUBO : register(b0)
 static float4 gl_Position;
 static uint3 packedData;
 static uint fragBiomeTinted;
+static float3 fragTint;
 static float fragFaceShade;
 static float4 fragSpecular;
 static float fragAOMultiplier;
@@ -52,6 +53,7 @@ struct SPIRV_Cross_Output
     float3 fragViewOffset : TEXCOORD7;
     float fragChunkFade : TEXCOORD8;
     nointerpolation float4 fragSpecular : TEXCOORD9;
+    float3 fragTint : TEXCOORD10;
     float4 gl_Position : SV_Position;
 };
 
@@ -161,7 +163,9 @@ void vert_main()
     float x = float(spvBitfieldUExtract(word0, 0, 6));
     float z = float(spvBitfieldUExtract(word0, 6, 6));
     float y = float(spvBitfieldUExtract(word0, 12, 9));
-    fragBiomeTinted = spvBitfieldUExtract(word0, 26, 1);
+    fragBiomeTinted = spvBitfieldUExtract(word0, 26, 3);
+    uint tint565 = spvBitfieldUExtract(word2, 16, 16);
+    fragTint = float3(float(spvBitfieldUExtract(tint565, 11, 5)) / 31.0f, float(spvBitfieldUExtract(tint565, 5, 6)) / 63.0f, float(spvBitfieldUExtract(tint565, 0, 5)) / 31.0f);
     uint normalIndex = spvBitfieldUExtract(word0, 21, 3);
     uint param = normalIndex;
     fragFaceShade = FaceShade(param);
@@ -193,6 +197,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     SPIRV_Cross_Output stage_output;
     stage_output.gl_Position = gl_Position;
     stage_output.fragBiomeTinted = fragBiomeTinted;
+    stage_output.fragTint = fragTint;
     stage_output.fragFaceShade = fragFaceShade;
     stage_output.fragSpecular = fragSpecular;
     stage_output.fragAOMultiplier = fragAOMultiplier;

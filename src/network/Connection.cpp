@@ -119,23 +119,33 @@ void Connection::QueuePacket(int32_t packetId, std::vector<uint8_t> payload)
     if (!PacketEvents::Dispatch(event)) return;
 
     std::lock_guard<std::mutex> lock(outboundMutex);
-    outbound.emplace_back(packetId, std::move(payload));
+    outbound.push_back({ packetId, std::move(payload), false });
 }
 
-void Connection::FlushOutbound()
+void Connection::QueueConfigurationPacket(int32_t packetId, std::vector<uint8_t> payload)
+{
+    PacketEvent event{ PacketEvent::Direction::SERVERBOUND, packetId, payload };
+    if (!PacketEvents::Dispatch(event)) return;
+
+    std::lock_guard<std::mutex> lock(outboundMutex);
+    outbound.push_back({ packetId, std::move(payload), true });
+}
+
+void Connection::FlushOutbound(bool configuration)
 {
     // Swap the queue out under the lock and write outside it, so a
     // cross-thread QueuePacket() never blocks behind a socket write
-    std::vector<std::pair<int32_t, std::vector<uint8_t>>> pending;
+    std::vector<QueuedPacket> pending;
     {
         std::lock_guard<std::mutex> lock(outboundMutex);
         if (outbound.empty()) return;
         pending.swap(outbound);
     }
 
-    for (const auto& [packetId, payload] : pending)
+    for (const QueuedPacket& packet : pending)
     {
-        SendPacket(packetId, payload);
+        if (packet.configuration != configuration) continue; // Meant for the other state: its IDs would mean something else here.
+        SendPacket(packet.packetId, packet.payload);
     }
 }
 

@@ -17,8 +17,12 @@
 #include "../audio/EntitySounds.hpp"
 #include "../interaction/CombatSounds.hpp"
 #include "../renderer/terrain/ChunkParser.hpp"
+#include "../renderer/BiomeRegistry.hpp"
+#include "../dialog/DialogManager.hpp"
+#include "NBT.hpp"
 #include "../renderer/terrain/models/BlockRegistry.hpp"
 #include "../renderer/gui/models/Chat.hpp"
+#include "../renderer/gui/models/HudState.hpp"
 #include "../renderer/entity/models/Entity.hpp"
 #include "../renderer/entity/models/EntityRegistry.hpp"
 #include "../renderer/particle/ParticleSystem.hpp"
@@ -42,6 +46,125 @@ namespace Volcano {
 namespace {
 
 // Tells mods a chat message arrived (CHAT_RECEIVED): sender and message flattened to plain text.
+// Numeric NBT value as a double (the registry writes colors as ints and temperature as a float, but a data pack
+// could use any numeric type).
+std::optional<double> NbtNumber(const NBT::TagCompound& compound, const char* key)
+{
+    auto it = compound.find(key);
+    if (it == compound.end()) return std::nullopt;
+    const NBT::TagValue& value = it->second.value;
+    if (auto* v = std::get_if<int8_t>(&value)) return *v;
+    if (auto* v = std::get_if<int16_t>(&value)) return *v;
+    if (auto* v = std::get_if<int32_t>(&value)) return *v;
+    if (auto* v = std::get_if<int64_t>(&value)) return static_cast<double>(*v);
+    if (auto* v = std::get_if<float>(&value)) return *v;
+    if (auto* v = std::get_if<double>(&value)) return *v;
+    return std::nullopt;
+}
+
+// One anonymous (nameless, network format) NBT value off the reader, as JSON. Null for an empty one.
+nlohmann::json ReadAnonymousNbtJson(PacketReader& reader)
+{
+    auto tagType = static_cast<NBT::TagType>(reader.ReadByte());
+    if (tagType == NBT::TagType::End) return nullptr;
+    std::string buffer(reinterpret_cast<const char*>(reader.Cursor()), reader.Remaining());
+    std::istringstream stream(buffer, std::ios::binary);
+    NBT::Tag tag(tagType, NBT::ReadPayload(stream, tagType));
+    auto consumed = stream.tellg();
+    reader.Skip(consumed < 0 ? buffer.size() : static_cast<size_t>(consumed));
+    return Dialogs::NbtToJson(tag);
+}
+
+// Reads the body of a minecraft:dialog registry packet (after its identifier). Entries of vanilla dialogs come
+// without data and are read from the bundled data pack when they are first needed (DialogManager).
+void ReadDialogRegistry(PacketReader& reader)
+{
+    try {
+        int32_t count = reader.ReadVarInt();
+        if (count < 0 || count > 4096) throw std::runtime_error("implausible dialog count " + std::to_string(count));
+        std::vector<std::pair<std::string, nlohmann::json>> entries;
+        for (int32_t i = 0; i < count; i++) {
+            std::string name = reader.ReadString();
+            nlohmann::json json = nullptr;
+            if (reader.ReadBool()) json = ReadAnonymousNbtJson(reader);
+            entries.emplace_back(std::move(name), std::move(json));
+        }
+        Dialogs::DialogManager::Instance().SetRegistry(entries);
+    } catch (const std::exception& e) {
+        Log::Warn(std::string("Couldn't read the dialog registry: ") + e.what());
+    }
+}
+
+// Show Dialog / Clear Dialog, which both states send. `holder` is play state's registry-or-inline encoding.
+void HandleShowDialog(PacketReader& reader, bool holder)
+{
+    try {
+        std::shared_ptr<const Dialogs::Dialog> dialog;
+        int32_t id = holder ? reader.ReadVarInt() : 0;
+        if (id == 0) dialog = Dialogs::ParseDialog(ReadAnonymousNbtJson(reader));
+        else dialog = Dialogs::DialogManager::Instance().FindById(id - 1);
+        if (dialog == nullptr) {
+            Log::Warn("[DIALOG] Show Dialog names a dialog this client doesn't have (registry id " + std::to_string(id - 1) + ").");
+            return;
+        }
+        Dialogs::DialogManager::Instance().QueueShow(std::move(dialog), Dialogs::Source::Server);
+    } catch (const std::exception& e) {
+        Log::Warn(std::string("[DIALOG] Couldn't read Show Dialog: ") + e.what());
+    }
+}
+
+// Reads the body of a minecraft:worldgen/biome registry packet (after its identifier): the entries in id order,
+// which is the order chunks refer to biomes by. Only the fields that decide the biome's colors are kept.
+void ReadBiomeRegistry(PacketReader& reader)
+{
+    constexpr int32_t MAX_BIOMES = 4096;
+    try {
+        int32_t count = reader.ReadVarInt();
+        if (count < 0 || count > MAX_BIOMES) throw std::runtime_error("implausible biome count " + std::to_string(count));
+
+        std::vector<BiomeInfo> biomes;
+        biomes.reserve(static_cast<size_t>(count));
+        for (int32_t i = 0; i < count; i++) {
+            BiomeInfo info;
+            info.name = reader.ReadString();
+            bool hasData = reader.ReadBool();
+            // Vanilla biomes arrive without data because we told the server we know the vanilla pack.
+            if (!hasData) { FillVanillaBiome(info); biomes.push_back(std::move(info)); continue; }
+
+            auto tagType = static_cast<NBT::TagType>(reader.ReadByte());
+            std::string buffer(reinterpret_cast<const char*>(reader.Cursor()), reader.Remaining());
+            std::istringstream stream(buffer, std::ios::binary);
+            NBT::TagValue root = NBT::ReadPayload(stream, tagType);
+            reader.Skip(static_cast<size_t>(stream.tellg()));
+
+            auto* compound = std::get_if<std::unique_ptr<NBT::TagCompound>>(&root);
+            if (compound == nullptr || *compound == nullptr) { FillVanillaBiome(info); biomes.push_back(std::move(info)); continue; }
+
+            if (auto v = NbtNumber(**compound, "temperature")) info.temperature = static_cast<float>(*v);
+            if (auto v = NbtNumber(**compound, "downfall")) info.downfall = static_cast<float>(*v);
+
+            auto effects = (*compound)->find("effects");
+            if (effects != (*compound)->end()) {
+                if (auto* inner = std::get_if<std::unique_ptr<NBT::TagCompound>>(&effects->second.value); inner && *inner) {
+                    if (auto v = NbtNumber(**inner, "grass_color")) info.grassColor = static_cast<int32_t>(*v);
+                    if (auto v = NbtNumber(**inner, "foliage_color")) info.foliageColor = static_cast<int32_t>(*v);
+                    if (auto v = NbtNumber(**inner, "dry_foliage_color")) info.dryFoliageColor = static_cast<int32_t>(*v);
+                    if (auto v = NbtNumber(**inner, "water_color")) info.waterColor = static_cast<int32_t>(*v);
+                    auto modifier = (**inner).find("grass_color_modifier");
+                    if (modifier != (**inner).end()) {
+                        if (auto* name = std::get_if<std::string>(&modifier->second.value)) info.grassModifier = *name;
+                    }
+                }
+            }
+            biomes.push_back(std::move(info));
+        }
+        BiomeRegistry::Set(biomes);
+    } catch (const std::exception& e) {
+        // The rest of the packet is skipped by the caller's `continue`; chunks then tint as plains.
+        Log::Warn(std::string("Couldn't read the biome registry: ") + e.what());
+    }
+}
+
 void FireChatReceived(Application* state, const ChatEvent& event)
 {
     if (state->modLoader == nullptr || !state->modLoader->HasHandlers(EventType::CHAT_RECEIVED)) return;
@@ -667,11 +790,23 @@ bool NetworkClient::RunConfiguration(Application* state)
     // screen can say what Configuration is up to
     state->SetConnectionPhase(ConnectionPhase::Configuring, "Sending client information");
     int registryCount = 0;
+    BiomeRegistry::Clear(); // The new server sends its own list below.
+    Dialogs::DialogManager::Instance().ClearRegistry();
 
     for (;;) {
         std::vector<uint8_t> payload;
         int32_t packetId = connection.ReadPacket(payload);
         PacketReader reader(payload.data(), payload.size());
+        connection.FlushOutbound(true); // Dialog clicks queued from the render thread while this state was waiting.
+
+        if (packetId == ConfigS2C::ShowDialog) {
+            HandleShowDialog(reader, false);
+            continue;
+        }
+        if (packetId == ConfigS2C::ClearDialog) {
+            Dialogs::DialogManager::Instance().QueueClear(Dialogs::Source::Server);
+            continue;
+        }
 
         if (packetId == ConfigS2C::FinishConfiguration) {
             PacketWriter ack;
@@ -686,6 +821,8 @@ bool NetworkClient::RunConfiguration(Application* state)
             // it aren't needed here (see the catch-all comment below).
             registryCount++;
             std::string registryId = reader.ReadString();
+            if (registryId == "minecraft:worldgen/biome") ReadBiomeRegistry(reader);
+            else if (registryId == "minecraft:dialog") ReadDialogRegistry(reader);
             state->SetConnectionDetail("Receiving registries (" + std::to_string(registryCount) + "): " + registryId);
             continue;
         }
@@ -848,6 +985,10 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             try {
                 int32_t entityId = reader.ReadInt();
                 state->localEntityId.store(entityId); // PlayC2S::PlayerCommand has to name this.
+                state->hasteAmplifier.store(-1); // A new world starts without effects; the server resends any that apply.
+                state->conduitPowerAmplifier.store(-1);
+                state->miningFatigueAmplifier.store(-1);
+                GUI::HudState::Get().Reset(); // Titles, action bar, scoreboard and effects belong to the world we left.
                 reader.ReadBool(); // isHardcore
                 int32_t worldCount = reader.ReadVarInt();
                 for (int32_t i = 0; i < worldCount; i++) reader.ReadString(); // worldNames
@@ -1027,6 +1168,156 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Close Window: ") + e.what());
             }
+            continue;
+        }
+
+        if (packetId == PlayS2C::EntityEffect || packetId == PlayS2C::RemoveEntityEffect) {
+            try {
+                int32_t entityId = reader.ReadVarInt();
+                int32_t effectId = reader.ReadVarInt();
+                bool applied = packetId == PlayS2C::EntityEffect;
+                int32_t amplifier = applied ? reader.ReadVarInt() : -1;
+                if (entityId == state->localEntityId.load()) {
+                    if (applied) {
+                        int32_t duration = reader.ReadVarInt();
+                        uint8_t flags = reader.ReadByte();
+                        GUI::HudState::Get().SetEffect(effectId, amplifier, duration, flags);
+                    } else {
+                        GUI::HudState::Get().RemoveEffect(effectId);
+                    }
+                    // Registry ids: Haste 2, Mining Fatigue 3, Conduit Power 28 (minecraft-data effects.json).
+                    if (effectId == 2) state->hasteAmplifier.store(amplifier);
+                    else if (effectId == 3) state->miningFatigueAmplifier.store(amplifier);
+                    else if (effectId == 28) state->conduitPowerAmplifier.store(amplifier);
+                }
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse an entity effect packet: ") + e.what());
+            }
+            continue;
+        }
+
+        // The action bar, titles and scoreboard: kept in HudState and drawn by their widgets.
+        if (packetId == PlayS2C::SetActionBarText) {
+            try {
+                GUI::HudState::Get().SetActionBar(ReadTextComponent(reader));
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Set Action Bar Text: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::SetTitleText) {
+            try {
+                GUI::HudState::Get().SetTitle(ReadTextComponent(reader));
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Set Title Text: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::SetSubtitleText) {
+            try {
+                GUI::HudState::Get().SetSubtitle(ReadTextComponent(reader));
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Set Subtitle Text: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::SetTitlesAnimation) {
+            try {
+                int32_t fadeIn = reader.ReadInt();
+                int32_t stay = reader.ReadInt();
+                int32_t fadeOut = reader.ReadInt();
+                GUI::HudState::Get().SetTitleTimes(fadeIn, stay, fadeOut);
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Set Titles Animation: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::ClearTitles) {
+            try {
+                GUI::HudState::Get().ClearTitles(reader.ReadBool());
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Clear Titles: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::UpdateObjective) {
+            try {
+                std::string name = reader.ReadString();
+                int action = static_cast<int8_t>(reader.ReadByte());
+                std::vector<ChatSegment> title;
+                int renderType = 0;
+                if (action == 0 || action == 2) {
+                    title = ReadTextComponent(reader);
+                    renderType = reader.ReadVarInt(); // The number format that may follow only matters to the numbers.
+                }
+                GUI::HudState::Get().UpdateObjective(action, name, std::move(title), renderType);
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Update Objectives: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::DisplayObjective) {
+            try {
+                int32_t slot = reader.ReadVarInt();
+                std::string name = reader.ReadString();
+                GUI::HudState::Get().SetDisplaySlot(slot, name);
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Set Display Objective: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::UpdateScore) {
+            try {
+                GUI::HudState::ScoreEntry entry;
+                entry.owner = reader.ReadString();
+                std::string objective = reader.ReadString();
+                entry.value = reader.ReadVarInt();
+                if (reader.ReadBool()) {
+                    entry.displayName = ReadTextComponent(reader);
+                    entry.hasDisplayName = true;
+                }
+                if (reader.ReadBool()) {
+                    int32_t format = reader.ReadVarInt(); // 0 blank, 1 styled (the style is not used), 2 fixed text.
+                    if (format == 0) entry.blank = true;
+                    else if (format == 1) ReadTextComponent(reader);
+                    else if (format == 2) {
+                        entry.fixed = ReadTextComponent(reader);
+                        entry.hasFixed = true;
+                    }
+                }
+                GUI::HudState::Get().SetScore(objective, std::move(entry));
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Update Score: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::ResetScore) {
+            try {
+                std::string owner = reader.ReadString();
+                std::optional<std::string> objective;
+                if (reader.ReadBool()) objective = reader.ReadString();
+                GUI::HudState::Get().ResetScore(owner, objective);
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read Reset Score: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::ShowDialog) {
+            HandleShowDialog(reader, true);
+            continue;
+        }
+
+        if (packetId == PlayS2C::ClearDialog) {
+            Dialogs::DialogManager::Instance().QueueClear(Dialogs::Source::Server);
             continue;
         }
 
@@ -1817,7 +2108,11 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 std::lock_guard lock(state->entitiesMutex);
                 if (Entity* entity = state->FindEntity(entityId)) {
                     auto now = std::chrono::steady_clock::now();
-                    if (animation == SWING_MAIN_HAND || animation == SWING_OFF_HAND) entity->lastSwingTime = now;
+                    if (animation == SWING_MAIN_HAND || animation == SWING_OFF_HAND)
+                    {
+                        entity->lastSwingTime = now;
+                        entity->lastSwingOffHand = animation == SWING_OFF_HAND;
+                    }
                     else if (animation == CRITICAL_HIT || animation == MAGIC_CRITICAL_HIT)
                     {
                         entity->lastCritTime = now;
@@ -2179,9 +2474,11 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 ChatEvent event;
                 event.message = ReadTextComponent(reader);
                 bool overlay = reader.ReadBool();
-                if (!overlay) { // action bar messages aren't shown in the scrollback (no HUD for them yet)
+                if (overlay) GUI::HudState::Get().SetActionBar(event.message); // Not in the scrollback: the action bar widget shows it.
+                else
+                {
                     GUI::Chat::AddMessage(event);
-                FireChatReceived(state, event);
+                    FireChatReceived(state, event);
                 }
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse System Chat Message: ") + e.what());
@@ -2463,6 +2760,60 @@ void SendInventoryAction(Application* state, int32_t windowId, int32_t stateId, 
     }
 }
 
+void SendContainerClick(Application* state, int32_t windowId, int32_t stateId, int32_t slot, uint8_t button,
+                        int32_t mode, const std::vector<std::pair<int32_t, ItemStack>>& changed,
+                        const ItemStack& carriedItem)
+{
+    std::shared_ptr<Connection> connection = state->activeConnection.load();
+    if (connection == nullptr) return;
+
+    try {
+        PacketWriter writer;
+        writer.WriteVarInt(windowId);
+        writer.WriteVarInt(stateId);
+        writer.WriteShort(static_cast<int16_t>(slot));
+        uint8_t mouseButton = button;
+        writer.WriteBytes(&mouseButton, 1);
+        writer.WriteVarInt(mode);
+        // The protocol caps the array at 128 entries; a window has far fewer slots.
+        writer.WriteVarInt(static_cast<int32_t>(changed.size()));
+        for (const auto& [index, item] : changed) {
+            writer.WriteShort(static_cast<int16_t>(index));
+            WriteOptionalHashedSlot(writer, item);
+        }
+        WriteOptionalHashedSlot(writer, carriedItem);
+        connection->QueuePacket(PlayC2S::WindowClick, writer.Data());
+    } catch (const std::exception& e) {
+        Log::Error(std::string("[NET] Failed to send container click: ") + e.what());
+    }
+}
+
+void SendCustomClickAction(Application* state, const std::string& id, const std::string& payloadJson)
+{
+    std::shared_ptr<Connection> connection = state->activeConnection.load();
+    if (connection == nullptr) return;
+
+    try {
+        PacketWriter writer;
+        writer.WriteString(id);
+        nlohmann::json payload = payloadJson.empty() ? nlohmann::json(nullptr) : nlohmann::json::parse(payloadJson);
+        writer.WriteBool(!payload.is_null());
+        if (!payload.is_null()) {
+            NBT::Tag tag = Dialogs::JsonToTag(payload);
+            std::ostringstream bytes(std::ios::binary);
+            uint8_t type = static_cast<uint8_t>(tag.type);
+            bytes.write(reinterpret_cast<const char*>(&type), 1);
+            NBT::WriteTag(bytes, "", tag, false); // Network NBT carries no root name.
+            std::string data = bytes.str();
+            writer.WriteBytes(reinterpret_cast<const uint8_t*>(data.data()), data.size());
+        }
+        if (state->connectionPhase.load() == ConnectionPhase::Configuring) connection->QueueConfigurationPacket(ConfigC2S::CustomClickAction, writer.Data());
+        else connection->QueuePacket(PlayC2S::CustomClickAction, writer.Data());
+    } catch (const std::exception& e) {
+        Log::Error(std::string("[NET] Failed to send a custom click action: ") + e.what());
+    }
+}
+
 void SendInventoryClose(Application* state, int32_t windowId)
 {
     if (windowId == 0) return;
@@ -2525,8 +2876,7 @@ void SendPlayerAction(Application* state, DigStatus status, glm::ivec3 position,
 
 void SendArmAnimation(Application* state, Hand hand)
 {
-    state->localSwingNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
+    state->localSwing.Swing(hand == Hand::Off, state->GetSwingDuration());
 
     std::shared_ptr<Connection> connection = state->activeConnection.load();
     if (connection == nullptr) {

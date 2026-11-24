@@ -143,7 +143,7 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
             chunk->setBlock(x, sectionBaseY + ylocal, z, BlockRegistry::ResolveStateIdUnlocked(stateId));
         }
 
-        ReadPalettedContainer(reader, 64, 3); // biomes - parsed to stay byte-aligned, discarded.
+        chunk->setSectionBiomes(section, ReadPalettedContainer(reader, 64, 3));
     }
 
     // Block Entities: not modeled by this client yet, but must still be read

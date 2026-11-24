@@ -116,6 +116,7 @@ struct Entity {
     // landed on it (PlayS2C::Animate) - recorded for an arm-swing animation
     // and crit particles, neither of which is drawn yet.
     std::chrono::steady_clock::time_point lastSwingTime{};
+    bool lastSwingOffHand = false; // The last swing was with the off hand, so the left arm does it.
     std::chrono::steady_clock::time_point lastCritTime{};
 
     // Riding links from Set Passengers, guarded by entitiesMutex. vehicleId is

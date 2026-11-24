@@ -65,10 +65,20 @@ public:
     // iteration (~15ms), or is dropped silently if the session ends first.
     void QueuePacket(int32_t packetId, std::vector<uint8_t> payload);
 
-    // NETWORK THREAD ONLY. Writes out everything QueuePacket() has
-    // accumulated since the last call, in order. Called once per RunPlayLoop
-    // iteration. Throws whatever SendPacket throws (a dead socket)
-    void FlushOutbound();
+    // Same, for a packet that belongs to the Configuration state. Packet IDs
+    // are per state, so the queue remembers which state a packet was meant
+    // for: QueuePacket() packets are Play state ones.
+    void QueueConfigurationPacket(int32_t packetId, std::vector<uint8_t> payload);
+
+    // NETWORK THREAD ONLY. Writes out what has been queued since the last
+    // call, in order. Called once per RunPlayLoop iteration (and once per
+    // packet during Configuration). Only the packets queued for `configuration`
+    // state go out; the others are dropped, because sending a Play packet while
+    // the server is still in Configuration (or the reverse) makes its ID mean
+    // something else: ID 13 is Client Tick End in Play and an invalid packet in
+    // Configuration, which Paper rejects (it even crashed GrimAC's packet decoder).
+    // Throws whatever SendPacket throws (a dead socket)
+    void FlushOutbound(bool configuration = false);
 
     // Blocks for one full packet. Returns its packet ID; `outPayload` is set
     // to everything after the packet-ID VarInt.
@@ -111,7 +121,13 @@ private:
     // network thread (FlushOutbound). The mutex guards only this vector -
     // never a socket operation
     std::mutex outboundMutex;
-    std::vector<std::pair<int32_t, std::vector<uint8_t>>> outbound;
+    struct QueuedPacket
+    {
+        int32_t packetId = 0;
+        std::vector<uint8_t> payload;
+        bool configuration = false;
+    };
+    std::vector<QueuedPacket> outbound;
 
     // Whole reads and writes, through the cipher once encryption is on.
     struct Cipher;

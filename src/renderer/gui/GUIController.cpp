@@ -28,6 +28,7 @@
 #include "gui/Animation.hpp"
 #include "gui/screens/CreativeInventoryScreen.hpp"
 #include "gui/screens/InventoryScreen.hpp"
+#include "gui/screens/DialogScreen.hpp"
 #include "gui/models/GUIComponent.hpp"
 #include "gui/models/Button.hpp"
 #include "gui/models/Chat.hpp"
@@ -845,6 +846,8 @@ void GUIController::Update(float deltaTime)
         deathMessageText->SetLabel(message);
         OpenScreen(deathScreen);
     }
+
+    GUI::PollDialogs(state); // Dialogs the server or a mod asked for.
 
     bool openServerWindow = false;
     bool closeServerWindow = false;

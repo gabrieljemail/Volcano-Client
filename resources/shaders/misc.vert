@@ -29,6 +29,7 @@ layout(set = 0, binding = 0) uniform CameraUBO {
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec2 inUV;
 layout(location = 2) in uint inPacked;
+layout(location = 3) in uint inTint; // biome color, RGB565 in the low 16 bits
 
 layout(location = 0) out vec2 fragUV;
 layout(location = 1) flat out uint fragLayer;
@@ -38,6 +39,7 @@ layout(location = 4) out float fragBlockLight;
 layout(location = 5) out vec3 fragViewOffset; // world position relative to the camera, for fog
 layout(location = 6) out float fragChunkFade;
 layout(location = 7) out float fragFoliageHeight;
+layout(location = 8) out vec3 fragTint;
 
 void main() {
     // See MiscVertex::Pack: textureLayer (0-15), blockLight (16-19), skyLight
@@ -46,6 +48,10 @@ void main() {
     uint blockLight = bitfieldExtract(inPacked, 16, 4);
     uint skyLight = bitfieldExtract(inPacked, 20, 4);
     fragBiomeTint = bitfieldExtract(inPacked, 24, 3);
+    uint tint565 = inTint & 0xFFFFu;
+    fragTint = vec3(float(bitfieldExtract(tint565, 11, 5)) / 31.0,
+                    float(bitfieldExtract(tint565, 5, 6)) / 63.0,
+                    float(bitfieldExtract(tint565, 0, 5)) / 31.0);
 
     vec4 worldPos = pc.model * vec4(inPosition, 1.0);
     gl_Position = camera.proj * camera.view * worldPos;

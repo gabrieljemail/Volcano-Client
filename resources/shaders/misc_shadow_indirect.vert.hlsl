@@ -24,6 +24,8 @@ static float4 gl_Position;
 static uint fragLayer;
 static uint inPacked;
 static uint fragBiomeTint;
+static uint inTint;
+static float3 fragTint;
 static float3 inPosition;
 static float4 sectionData;
 static float3 fragViewOffset;
@@ -39,7 +41,8 @@ struct SPIRV_Cross_Input
     float3 inPosition : TEXCOORD0;
     float2 inUV : TEXCOORD1;
     uint inPacked : TEXCOORD2;
-    float4 sectionData : TEXCOORD3;
+    uint inTint : TEXCOORD3;
+    float4 sectionData : TEXCOORD4;
 };
 
 struct SPIRV_Cross_Output
@@ -52,6 +55,7 @@ struct SPIRV_Cross_Output
     float3 fragViewOffset : TEXCOORD5;
     float fragChunkFade : TEXCOORD6;
     float fragFoliageHeight : TEXCOORD7;
+    float3 fragTint : TEXCOORD8;
     float4 gl_Position : SV_Position;
 };
 
@@ -116,7 +120,9 @@ void vert_main()
     fragLayer = spvBitfieldUExtract(inPacked, 0, 16);
     uint blockLight = spvBitfieldUExtract(inPacked, 16, 4);
     uint skyLight = spvBitfieldUExtract(inPacked, 20, 4);
-    fragBiomeTint = spvBitfieldUExtract(inPacked, 24, 2);
+    fragBiomeTint = spvBitfieldUExtract(inPacked, 24, 3);
+    uint tint565 = inTint & 65535u;
+    fragTint = float3(float(spvBitfieldUExtract(tint565, 11, 5)) / 31.0f, float(spvBitfieldUExtract(tint565, 5, 6)) / 63.0f, float(spvBitfieldUExtract(tint565, 0, 5)) / 31.0f);
     float4 worldPos = float4(inPosition + sectionData.xyz, 1.0f);
     gl_Position = mul(worldPos, mul(camera_view, camera_proj));
     fragViewOffset = worldPos.xyz - camera_cameraPosition.xyz;
@@ -130,6 +136,7 @@ void vert_main()
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
 {
     inPacked = stage_input.inPacked;
+    inTint = stage_input.inTint;
     inPosition = stage_input.inPosition;
     sectionData = stage_input.sectionData;
     inUV = stage_input.inUV;
@@ -138,6 +145,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     stage_output.gl_Position = gl_Position;
     stage_output.fragLayer = fragLayer;
     stage_output.fragBiomeTint = fragBiomeTint;
+    stage_output.fragTint = fragTint;
     stage_output.fragViewOffset = fragViewOffset;
     stage_output.fragUV = fragUV;
     stage_output.fragSkyLight = fragSkyLight;

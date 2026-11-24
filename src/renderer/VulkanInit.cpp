@@ -521,7 +521,7 @@ static void CreateShadowedMiscPipelines(const Volcano::Engine::ShaderLibrary& sh
             throw std::runtime_error("shadowed misc pipeline");
         }
         indirect = CreateIndirectPipeline(shaders, "misc.vert", "misc_shadow_indirect.vert", info,
-            binding, attributes, attributeCount, 3);
+            binding, attributes, attributeCount, 4); // Location 3 is the vertex's tint color.
     }
     catch (const std::exception& e)
     {
@@ -652,7 +652,7 @@ void CreateNonCubicPipeline(const Volcano::Engine::ShaderLibrary& shaders)
 
     VkResult pipelineResult = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &nonCubicPipeline);
     nonCubicIndirectPipeline = CreateIndirectPipeline(shaders, "misc.vert", "misc_indirect.vert", pipelineInfo,
-        bindingDescription, attributeDescriptions.data(), static_cast<uint32_t>(attributeDescriptions.size()), 3);
+        bindingDescription, attributeDescriptions.data(), static_cast<uint32_t>(attributeDescriptions.size()), 4);
     CreateShadowedMiscPipelines(shaders, pipelineInfo, bindingDescription, attributeDescriptions.data(),
         static_cast<uint32_t>(attributeDescriptions.size()), nonCubicShadowedPipeline, nonCubicShadowedIndirectPipeline);
 
@@ -802,7 +802,7 @@ void CreateTranslucentPipeline(const Volcano::Engine::ShaderLibrary& shaders)
 
     VkResult translucentPipelineResult = vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &translucentPipeline);
     translucentIndirectPipeline = CreateIndirectPipeline(shaders, "misc.vert", "misc_indirect.vert", pipelineInfo,
-        bindingDescription, attributeDescriptions.data(), static_cast<uint32_t>(attributeDescriptions.size()), 3);
+        bindingDescription, attributeDescriptions.data(), static_cast<uint32_t>(attributeDescriptions.size()), 4);
     CreateShadowedMiscPipelines(shaders, pipelineInfo, bindingDescription, attributeDescriptions.data(),
         static_cast<uint32_t>(attributeDescriptions.size()), translucentShadowedPipeline, translucentShadowedIndirectPipeline);
 

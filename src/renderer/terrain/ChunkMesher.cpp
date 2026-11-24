@@ -4,6 +4,8 @@
 #include "models/ChunkSection.hpp"
 #include "../models/SlabBuffer.hpp"
 #include "../BiomeColors.hpp"
+#include "../BiomeRegistry.hpp"
+#include "../BiomeTintGrid.hpp"
 #include "../../Logger.hpp"
 #include "../../Config.hpp"
 #include <glm/ext/matrix_transform.hpp>
@@ -11,6 +13,9 @@
 #include <vector>
 #include <cstring>
 #include <iostream>
+#include <memory>
+#include <optional>
+#include <unordered_map>
 
 namespace Volcano {
 
@@ -142,10 +147,11 @@ struct MaskCell {
     uint8_t ao[2][2] = {};
     uint8_t skyLight[2][2] = {};
     uint8_t blockLight[2][2] = {};
+    uint16_t tint = 0; // RGB565 biome color of a tinted face (0 for the rest); faces of different colors don't merge.
 
     bool IsEmpty() const { return normal == 0; }
     bool operator==(const MaskCell& other) const {
-        return type == other.type && normal == other.normal
+        return type == other.type && normal == other.normal && tint == other.tint
             && std::memcmp(ao, other.ao, sizeof(ao)) == 0
             && std::memcmp(skyLight, other.skyLight, sizeof(skyLight)) == 0
             && std::memcmp(blockLight, other.blockLight, sizeof(blockLight)) == 0;
@@ -216,8 +222,9 @@ static int FaceIndexFor(int axis, int normal) {
 
 struct FaceTexture {
     uint16_t layer;
-    uint8_t biomeTint; // BiomeColors.hpp's BiomeTint.
-    uint8_t shininess; // 0 matte .. 7 mirror-like, for terrain.frag's specular.
+    TintSource tint;     // What colors this face (BiomeColors.hpp), None for most.
+    uint32_t constant;   // 0xRRGGBB when tint is Constant.
+    uint8_t shininess;   // 0 matte .. 7 mirror-like, for terrain.frag's specular.
 };
 
 // How shiny a block looks, guessed from its texture name (the client has no
@@ -243,8 +250,53 @@ static uint8_t ShininessFor(const std::string& texture) {
 // as the layer index).
 static FaceTexture GetFaceTexture(uint16_t visualId, int face, const TextureManager& textureManager) {
     const std::string& name = BlockRegistry::GetFaceTextureName(visualId, face);
-    return { textureManager.GetLayerIndex(name), GetTerrainTint(name), ShininessFor(name) };
+    TextureTint tint = ClassifyTint(name);
+
+    // The grass block's side is drawn from the merged side + overlay layer (TextureManager::AddGrassSideLayer),
+    // which carries its own tint mask.
+    if (name == "grass_block_side" && textureManager.HasLayer("grass_block_side_tinted")) {
+        return { textureManager.GetLayerIndex("grass_block_side_tinted"), TintSource::GrassSide, 0, ShininessFor(name) };
+    }
+    return { textureManager.GetLayerIndex(name), tint.source, tint.constant, ShininessFor(name) };
 }
+
+// Everything the sweep needs to color a face: the face textures (looked up once per block type and face rather than
+// once per cell) and the section's blended biome colors, which are only built once the first tinted face asks.
+struct TintContext {
+    const TextureManager& textures;
+    const Chunk& chunk;
+    const World& world;
+    int sectionY;
+    int blendRadius;
+    std::shared_ptr<const BiomeRegistry::Snapshot> biomes = BiomeRegistry::Get();
+    std::unordered_map<uint32_t, FaceTexture> faces;
+    std::optional<BiomeTintGrid> grid;
+
+    const FaceTexture& Face(uint16_t visualId, int face) {
+        uint32_t key = (static_cast<uint32_t>(visualId) << 3) | static_cast<uint32_t>(face);
+        auto it = faces.find(key);
+        if (it == faces.end()) it = faces.emplace(key, GetFaceTexture(visualId, face, textures)).first;
+        return it->second;
+    }
+
+    // RGB565 of the face's color for the block at chunk-local (lx, ly, lz).
+    uint16_t Color(const FaceTexture& face, int lx, int ly, int lz) {
+        if (face.tint == TintSource::None) return 0;
+        uint32_t rgb = face.constant;
+        if (face.tint != TintSource::Constant) {
+            if (!grid) {
+                grid.emplace(*biomes, blendRadius, sectionY, [this](int x, int y, int z) -> int {
+                    if (x >= 0 && x < CHUNK_SIZE_X && z >= 0 && z < CHUNK_SIZE_Z) return chunk.getBiome(x, y, z);
+                    return world.GetBiome(chunk.getX() * CHUNK_SIZE_X + x, y + WORLD_MIN_Y, chunk.getZ() * CHUNK_SIZE_Z + z);
+                });
+            }
+            rgb = grid->Color(face.tint, lx, ly, lz);
+        }
+        // 0 means "no tint" to the mask, so a pure-black color is nudged to the next value.
+        uint16_t packed = PackedVertex::PackColor565(rgb);
+        return packed == 0 ? uint16_t{1} : packed;
+    }
+};
 
 // Sweeps every boundary plane perpendicular to `axis` (0=X, 1=Y, 2=Z), and for
 // each plane greedily merges the exposed faces on it into maximal rectangles
@@ -260,7 +312,7 @@ static FaceTexture GetFaceTexture(uint16_t visualId, int face, const TextureMana
 // extent and the sample loop along that dimension both shrink to
 // [yMin, yMax) rather than the full chunk height.
 static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int yMin, int yMax,
-        const TextureManager& textureManager, bool smoothLighting,
+        TintContext& tintContext, bool smoothLighting,
         std::vector<PackedVertex>& vertices, std::vector<uint32_t>& indices) {
     const int dims[3] = { CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z };
     int rangeStart[3] = { 0, yMin, 0 };
@@ -307,6 +359,14 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
                     mask[n].type = aOpaque ? a.visualId : b.visualId;
                     mask[n].normal = aOpaque ? 1 : -1;
                     ComputeCornerShading(chunk, world, u, v, axis, x[u], x[v], pn, smoothLighting, mask[n]);
+
+                    // The solid block owns the face, so it is the one whose biome colors it.
+                    const FaceTexture& faceTexture = tintContext.Face(mask[n].type, FaceIndexFor(axis, mask[n].normal));
+                    if (faceTexture.tint != TintSource::None) {
+                        int solidPos[3] = { x[0], x[1], x[2] };
+                        if (!aOpaque) { solidPos[0] += q[0]; solidPos[1] += q[1]; solidPos[2] += q[2]; }
+                        mask[n].tint = tintContext.Color(faceTexture, solidPos[0], solidPos[1], solidPos[2]);
+                    }
                 }
             }
         }
@@ -336,7 +396,7 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
                 x[v] = rangeStart[v] + j;
 
                 int faceIndex = FaceIndexFor(axis, cell.normal);
-                FaceTexture faceTexture = GetFaceTexture(cell.type, faceIndex, textureManager);
+                const FaceTexture& faceTexture = tintContext.Face(cell.type, faceIndex);
 
                 static const int positiveCorners[4][2] = { {0,0}, {1,0}, {1,1}, {0,1} };
                 static const int negativeCorners[4][2] = { {0,0}, {0,1}, {1,1}, {1,0} };
@@ -370,8 +430,9 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
                         faceTexture.layer,
                         corner.blockLight[cu][cv],
                         corner.skyLight[cu][cv],
-                        faceTexture.biomeTint,
-                        faceTexture.shininess
+                        static_cast<uint8_t>(ShaderKind(faceTexture.tint)),
+                        faceTexture.shininess,
+                        cell.tint
                     ));
                 }
 
@@ -410,8 +471,10 @@ Mesh ChunkMesher::MeshChunkSection(const Chunk& chunk, const World& world, const
     int yMax = yMin + SECTION_SIZE_Y;
     Config* config = Config::Active();
     bool smoothLighting = config ? std::get<bool>(config->Get("Graphics.SmoothLighting", true)) : true;
+    int blendRadius = config ? static_cast<int>(std::get<uint32_t>(config->Get("Graphics.BiomeBlend", uint32_t{2}))) : 2;
+    TintContext tintContext{ textureManager, chunk, world, sectionY, blendRadius };
     for (int axis = 0; axis < 3; axis++) {
-        GreedyMeshAxis(chunk, world, axis, yMin, yMax, textureManager, smoothLighting, vertices, indices);
+        GreedyMeshAxis(chunk, world, axis, yMin, yMax, tintContext, smoothLighting, vertices, indices);
     }
 
     Mesh mesh{};

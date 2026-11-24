@@ -14,9 +14,18 @@ struct PackedVertex {
     uint32_t word1;
     uint32_t word2;
 
+    // 0xRRGGBB to the RGB565 the vertex carries.
+    static uint16_t PackColor565(uint32_t rgb) {
+        uint32_t r = ((((rgb >> 16) & 0xFFu) * 31u) + 127u) / 255u;
+        uint32_t g = ((((rgb >> 8) & 0xFFu) * 63u) + 127u) / 255u;
+        uint32_t b = (((rgb & 0xFFu) * 31u) + 127u) / 255u;
+        return static_cast<uint16_t>((r << 11) | (g << 5) | b);
+    }
+
     static PackedVertex Pack(glm::uvec3 localPos, uint8_t normalIndex,
             uint8_t ao, uint8_t u, uint8_t v, uint16_t textureLayer,
-            uint8_t blockLight, uint8_t skyLight, uint8_t biomeTint = 0, uint8_t shininess = 0)
+            uint8_t blockLight, uint8_t skyLight, uint8_t biomeTint = 0, uint8_t shininess = 0,
+            uint16_t tintColor565 = 0)
     {
         PackedVertex vert{};
         // word0: x (6 bits, 0-15), z (6 bits, 0-15), y (9 bits - section-
@@ -40,10 +49,12 @@ struct PackedVertex {
             | ((skyLight & 0xFu) << 20)
             | ((shininess & 0x7u) << 24);
 
-        // word2: u (8 bits), v (8 bits), padding (16 bits)
+        // word2: u (8 bits), v (8 bits), tintColor (16 bits, RGB565: the face's biome color, already blended over
+        // the neighbouring biomes by the mesher; unused when biomeTint is 0)
         // u/v are raw block-space tile counts (not normalized 0-1)
         vert.word2 = (static_cast<uint32_t>(u) & 0xFFu)
-            | ((static_cast<uint32_t>(v) & 0xFFu) << 8);
+            | ((static_cast<uint32_t>(v) & 0xFFu) << 8)
+            | (static_cast<uint32_t>(tintColor565) << 16);
 
         return vert;
     }

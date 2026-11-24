@@ -330,11 +330,11 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                     draw.anim.walkSpeed = walk.speed;
                     draw.anim.ageTicks = ageTicks;
 
-                    float sinceSwing = std::chrono::duration<float>(now - entity->lastSwingTime).count();
-                    if (entity->lastSwingTime != std::chrono::steady_clock::time_point{}
-                        && sinceSwing < EntityAnimation::SWING_SECONDS)
+                    if (entity->lastSwingTime != std::chrono::steady_clock::time_point{})
                     {
-                        draw.anim.attackTime = sinceSwing / EntityAnimation::SWING_SECONDS;
+                        float sinceSwing = std::chrono::duration<float>(now - entity->lastSwingTime).count();
+                        draw.anim.attackTime = EntityAnimation::RemoteSwingProgress(sinceSwing);
+                        draw.anim.attackLeft = entity->lastSwingOffHand;
                     }
 
                     bool swimming = false;
@@ -434,7 +434,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
             bool moving = glm::dot(intended, intended) > 1e-4f;
             float moveYaw = glm::degrees(std::atan2(intended.x, intended.y));
 
-            float attackTime = state->GetLocalSwingProgress();
+            float attackTime = state->GetLocalSwingProgress(state->tickLoop->GetPartialTick());
             bool swinging = attackTime > 0.0f || state->miningTicksRequired.load(std::memory_order_relaxed) > 0;
 
             float bodyYaw = g_localBody.Update(deltaSeconds, headYaw, moving, moveYaw, swinging);
@@ -450,6 +450,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
             draw.anim.walkPosition = walk.position;
             draw.anim.walkSpeed = walk.speed;
             draw.anim.attackTime = attackTime;
+            draw.anim.attackLeft = state->localSwing.OffHand();
             draw.anim.ageTicks = ageTicks;
             draw.anim.headXRot = -glm::radians(state->player->camera.GetPitch());
             draw.anim.headYRot = -glm::radians(BodyRotation::Wrap(headYaw - bodyYaw));

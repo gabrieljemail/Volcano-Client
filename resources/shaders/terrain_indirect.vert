@@ -44,6 +44,7 @@ layout(location = 6) out float fragFaceShade;
 layout(location = 7) out vec3 fragViewOffset; // world position relative to the camera, for fog
 layout(location = 8) out float fragChunkFade;
 layout(location = 9) flat out vec4 fragSpecular; // xyz = face normal, w = shininess 0-1
+layout(location = 10) out vec3 fragTint; // the face's biome color, baked by the mesher (RGB565 in word2's top half)
 
 // Vanilla's hardcoded per-face diffuse shading (LevelRenderer::getShade).
 // normalIndex matches ChunkMesher's FaceIndexFor: 0=Up, 1=Down, 2=North,
@@ -81,7 +82,11 @@ void main() {
     float y = float(bitfieldExtract(word0, 12, 9));
 
     // Extract biome-tint flag (see BiomeColors.hpp for the placeholder color).
-    fragBiomeTinted = bitfieldExtract(word0, 26, 1);
+    fragBiomeTinted = bitfieldExtract(word0, 26, 3);
+    uint tint565 = bitfieldExtract(word2, 16, 16);
+    fragTint = vec3(float(bitfieldExtract(tint565, 11, 5)) / 31.0,
+                    float(bitfieldExtract(tint565, 5, 6)) / 63.0,
+                    float(bitfieldExtract(tint565, 0, 5)) / 31.0);
 
     // Extract face normal index (see FaceShade's own comment) and resolve
     // it to a shade multiplier right here rather than passing the raw index

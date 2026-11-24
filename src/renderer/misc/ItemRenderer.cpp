@@ -25,7 +25,7 @@ using ItemPushConstants = ItemDrawParams;
 void ItemRenderer::Init(const Engine::ShaderLibrary& shaders)
 {
     if (initialized) return;
-    shaderLibrary = &shaders;
+    shaderLibrary = shaders;
     CreateRenderPass();
     CreateDepthBuffer();
     pipeline = BuildPipeline(shaders, renderPass);
@@ -483,9 +483,9 @@ bool ItemRenderer::RenderGuiIcon(const std::string& itemName, IconImage& out, bo
     vkCmdDrawIndexed(cmd, mesh->indexCount, 1, 0, 0, 0);
 
     VkDescriptorSet glintSet = glint ? EntityRenderer::GetGlintSet() : VK_NULL_HANDLE;
-    if (glintSet != VK_NULL_HANDLE && iconGlintPipeline == VK_NULL_HANDLE && shaderLibrary != nullptr)
+    if (glintSet != VK_NULL_HANDLE && iconGlintPipeline == VK_NULL_HANDLE && initialized)
     {
-        iconGlintPipeline = BuildPipeline(*shaderLibrary, renderPass, true);
+        iconGlintPipeline = BuildPipeline(shaderLibrary, renderPass, true);
     }
     if (glintSet != VK_NULL_HANDLE && iconGlintPipeline != VK_NULL_HANDLE)
     {

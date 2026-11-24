@@ -68,6 +68,8 @@ private:
     uint32_t mipLevels = 0;
 
     void CreateArrayImage(uint32_t layerCount);
+    void AddGrassSideLayer(size_t layerBytes);
+    void AddItemTintLayers(size_t layerBytes);
     void UploadLayer(uint32_t layerIndex, const uint8_t* rgbaPixels, uint32_t width, uint32_t height);
     void GenerateMipmaps();
     void CreateSampler();

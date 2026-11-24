@@ -33,8 +33,8 @@ void D3D11NonCubicPass::Create(const ShaderLibrary& /*shaders*/)
     vertexShader = CreateVertexShader(device, VERTEX_SHADER);
     pixelShader = CreatePixelShader(device, FRAGMENT_SHADER);
 
-    // MiscVertex: float3 position, float2 uv, uint packed (24 bytes). The
-    // semantics match misc.vert.hlsl's TEXCOORD0..2 inputs.
+    // MiscVertex: float3 position, float2 uv, uint packed, uint tint (28 bytes).
+    // The semantics match misc.vert.hlsl's TEXCOORD0..3 inputs.
     auto vsCode = CompileShader(VERTEX_SHADER);
     D3D11_INPUT_ELEMENT_DESC elements[] = {
         { "TEXCOORD", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, offsetof(MiscVertex, position),
@@ -43,8 +43,10 @@ void D3D11NonCubicPass::Create(const ShaderLibrary& /*shaders*/)
             D3D11_INPUT_PER_VERTEX_DATA, 0 },
         { "TEXCOORD", 2, DXGI_FORMAT_R32_UINT, 0, offsetof(MiscVertex, packed),
             D3D11_INPUT_PER_VERTEX_DATA, 0 },
+        { "TEXCOORD", 3, DXGI_FORMAT_R32_UINT, 0, offsetof(MiscVertex, tint),
+            D3D11_INPUT_PER_VERTEX_DATA, 0 },
     };
-    if (FAILED(device->CreateInputLayout(elements, 3, vsCode.data(), vsCode.size(), &inputLayout)))
+    if (FAILED(device->CreateInputLayout(elements, 4, vsCode.data(), vsCode.size(), &inputLayout)))
     {
         throw std::runtime_error("[ERROR] Failed to create the non-cubic input layout.");
     }

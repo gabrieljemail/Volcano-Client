@@ -1,4 +1,5 @@
 #include "ModLoader.hpp"
+#include "dialog/DialogManager.hpp"
 
 #include <algorithm>
 #include <exception>
@@ -258,4 +259,20 @@ uint32_t VC_EventHandlerEx(uint8_t eventID, VC_EventCallbackEx_T callback, void*
 bool VC_UnregisterEventHandler(uint32_t handle)
 {
     return Volcano::activeLoader != nullptr && Volcano::activeLoader->RemoveHandler(handle);
+}
+
+bool VC_ShowDialog(const char* dialogJson, VC_DialogCallback_T callback, void* userData)
+{
+    if (dialogJson == nullptr) return false;
+    std::string error;
+    bool ok = Volcano::Dialogs::DialogManager::Instance().ShowFromMod(dialogJson, callback, userData, error);
+    if (!ok) Volcano::Log::Warn("[DIALOG] A mod's dialog was refused: " + error);
+    return ok;
+}
+
+void VC_ClearDialog()
+{
+    Volcano::Dialogs::DialogManager& manager = Volcano::Dialogs::DialogManager::Instance();
+    manager.ForgetModCallback();
+    manager.QueueClear(Volcano::Dialogs::Source::Mod);
 }

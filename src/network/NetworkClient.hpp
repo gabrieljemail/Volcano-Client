@@ -111,6 +111,18 @@ void SendInventoryClick(Application* state, int32_t windowId, int32_t stateId, i
 void SendInventoryAction(Application* state, int32_t windowId, int32_t stateId, int32_t slot,
                          uint8_t button, int32_t mode, const ItemStack& carriedItem);
 
+// One container click with the slots the local prediction changed (each with its new contents) and the cursor stack
+// afterwards, as vanilla's client sends them; the server compares them with its own result and corrects the client
+// when they differ. `mode` is the protocol click mode (0 pickup, 1 quick move, 2 swap, 4 throw, 6 pickup all).
+// With no `changed` slots and the carried stack as it was, the server does all the work (see SendInventoryAction).
+void SendContainerClick(Application* state, int32_t windowId, int32_t stateId, int32_t slot, uint8_t button,
+                        int32_t mode, const std::vector<std::pair<int32_t, ItemStack>>& changed,
+                        const ItemStack& carriedItem);
+
+// Tells the server which custom action a dialog button ran (Serverbound Custom Click Action, in whichever of the
+// configuration or play states the connection is in). `payloadJson` is JSON, converted to NBT; empty for none.
+void SendCustomClickAction(Application* state, const std::string& id, const std::string& payloadJson);
+
 // Closes an open server container window. Opening the player's own inventory
 // with E is local-only and does not send a packet.
 void SendInventoryClose(Application* state, int32_t windowId);

@@ -34,7 +34,7 @@
 // Bumped on a breaking change (the major) or an addition (the minor).
 // Changing Application's layout is breaking: C++ mods read its fields directly.
 #define VC_API_VERSION_MAJOR 3
-#define VC_API_VERSION_MINOR 0
+#define VC_API_VERSION_MINOR 1
 
 namespace Volcano {
 
@@ -62,6 +62,9 @@ enum class EventType : uint8_t {
     KEY_PRESSED,        // data->a is the GLFW key code.
     BLOCK_CHANGED,      // data->a, b, c are the block position; data->d the new block's visual id (BlockRegistry).
     HUD_RENDER,         // Draw ImGui here; drawn after the vanilla HUD.
+    DIALOG_SHOWN,       // A dialog was opened. data->text is its title, data->a is 0 for a server's dialog and 1 for a mod's.
+    DIALOG_ACTION,      // A dialog button ran. data->text is the custom action's id, or the command, URL or text of the
+                        // others; data->a is the action kind (Volcano::Dialogs::ActionKind), data->b the source as above.
     COUNT
 };
 
@@ -80,6 +83,10 @@ struct VC_EventData {
 
 typedef void (*VC_EventCallback_T)(Volcano::Application* game);
 typedef void (*VC_EventCallbackEx_T)(Volcano::Application* game, const VC_EventData* data, void* userData);
+// Called (render thread) when a button of a dialog the mod showed runs a "custom" action. `payloadJson` is the
+// action's payload as JSON: for a plain custom action the payload given in the dialog ("null" for none), for a
+// dynamic/custom action the extra fields plus one field per input, named by its key.
+typedef void (*VC_DialogCallback_T)(const char* actionId, const char* payloadJson, void* userData);
 typedef void (*VC_InitMod_T)(Volcano::Application* game);
 typedef void (*VC_ShutdownMod_T)(Volcano::Application* game);
 
@@ -108,6 +115,16 @@ VC_HOST_API uint32_t VC_EventHandlerEx(uint8_t eventID, VC_EventCallbackEx_T cal
 // Removes a handler registered with VC_EventHandlerEx. Safe from any thread,
 // including from inside the handler itself.
 VC_HOST_API bool VC_UnregisterEventHandler(uint32_t handle);
+
+// Client-provided. Opens a dialog from its JSON, in the same form vanilla's dialogs use (the data pack format of
+// minecraft:dialog; see the Minecraft wiki's "Dialog" page). Custom actions of this dialog (and of dialogs it opens)
+// go to `callback` instead of the server. Safe from any thread; the screen opens on the next frame. Returns false
+// when the JSON isn't a dialog. Showing another dialog replaces this one. Since: API 3.1.
+VC_HOST_API bool VC_ShowDialog(const char* dialogJson, VC_DialogCallback_T callback, void* userData);
+
+// Closes the dialog on screen, if any, and forgets the mod's callback; call it from VC_ShutdownMod after
+// VC_ShowDialog. Since: API 3.1.
+VC_HOST_API void VC_ClearDialog();
 
 // Mod-provided, e.g.:
 //   VC_MOD_EXPORT void VC_InitMod(Volcano::Application* game) { ... }

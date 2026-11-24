@@ -32,6 +32,7 @@ static float fragSkyLight;
 static float2 fragUV;
 static uint fragLayer;
 static uint fragBiomeTinted;
+static float3 fragTint;
 static float fragBlockLight;
 static float fragAOMultiplier;
 static float fragFaceShade;
@@ -51,29 +52,13 @@ struct SPIRV_Cross_Input
     float3 fragViewOffset : TEXCOORD7;
     float fragChunkFade : TEXCOORD8;
     nointerpolation float4 fragSpecular : TEXCOORD9;
+    float3 fragTint : TEXCOORD10;
 };
 
 struct SPIRV_Cross_Output
 {
     float4 outColor : SV_Target0;
 };
-
-float3 BiomeColor(uint mode)
-{
-    if (mode == 1u)
-    {
-        return float3(0.56862747669219970703125f, 0.74117648601531982421875f, 0.3490196168422698974609375f);
-    }
-    if (mode == 4u)
-    {
-        return float3(0.3803921639919281005859375f, 0.60000002384185791015625f, 0.3803921639919281005859375f);
-    }
-    if (mode == 5u)
-    {
-        return float3(0.501960813999176025390625f, 0.654901981353759765625f, 0.3333333432674407958984375f);
-    }
-    return 1.0f.xxx;
-}
 
 float LightCurve(float level, float falloff)
 {
@@ -89,26 +74,26 @@ float NotGamma(float level)
 float3 Specular(float3 viewOffset)
 {
     float shininess = fragSpecular.w;
-    bool _101 = shininess <= 0.0f;
-    bool _109;
-    if (!_101)
+    bool _96 = shininess <= 0.0f;
+    bool _104;
+    if (!_96)
     {
-        _109 = camera_specularStrength <= 0.0f;
+        _104 = camera_specularStrength <= 0.0f;
     }
     else
     {
-        _109 = _101;
+        _104 = _96;
     }
-    bool _118;
-    if (!_109)
+    bool _113;
+    if (!_104)
     {
-        _118 = camera_lightingEnabled < 0.5f;
+        _113 = camera_lightingEnabled < 0.5f;
     }
     else
     {
-        _118 = _109;
+        _113 = _104;
     }
-    if (_118)
+    if (_113)
     {
         return 0.0f.xxx;
     }
@@ -134,33 +119,45 @@ float FogFactor(float3 offset)
 void frag_main()
 {
     float4 texColor = textureArray.Sample(_textureArray_sampler, float3(fragUV, float(fragLayer)));
-    uint param = fragBiomeTinted;
-    float3 tint = BiomeColor(param);
-    float skyLevel = fragSkyLight;
-    float param_1 = skyLevel;
-    float param_2 = camera_lightFalloff;
-    float skyBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param_1, param_2) * camera_skyLightFactor);
-    float param_3 = fragBlockLight;
-    float param_4 = camera_lightFalloff;
-    float blockBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param_3, param_4));
-    float ambient = min(skyBrightness, 0.85000002384185791015625f);
-    float light = max(ambient, blockBrightness);
-    light *= fragAOMultiplier;
-    float _289;
-    if (camera_lightingEnabled > 0.5f)
+    float3 tint = 1.0f.xxx;
+    if (fragBiomeTinted == 7u)
     {
-        float param_5 = light;
-        _289 = lerp(light, NotGamma(param_5), camera_brightnessFactor);
+        float mask = clamp((texColor.w - 0.5f) * 2.0f, 0.0f, 1.0f);
+        tint = lerp(1.0f.xxx, fragTint, mask.xxx);
+        texColor.w = 1.0f;
     }
     else
     {
-        _289 = 1.0f;
+        if (fragBiomeTinted != 0u)
+        {
+            tint = fragTint;
+        }
     }
-    light = _289;
+    float skyLevel = fragSkyLight;
+    float param = skyLevel;
+    float param_1 = camera_lightFalloff;
+    float skyBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param, param_1) * camera_skyLightFactor);
+    float param_2 = fragBlockLight;
+    float param_3 = camera_lightFalloff;
+    float blockBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param_2, param_3));
+    float ambient = min(skyBrightness, 0.85000002384185791015625f);
+    float light = max(ambient, blockBrightness);
+    light *= fragAOMultiplier;
+    float _277;
+    if (camera_lightingEnabled > 0.5f)
+    {
+        float param_4 = light;
+        _277 = lerp(light, NotGamma(param_4), camera_brightnessFactor);
+    }
+    else
+    {
+        _277 = 1.0f;
+    }
+    light = _277;
+    float3 param_5 = fragViewOffset;
+    float3 color = (((texColor.xyz * tint) * light) * fragFaceShade) + Specular(param_5);
     float3 param_6 = fragViewOffset;
-    float3 color = (((texColor.xyz * tint) * light) * fragFaceShade) + Specular(param_6);
-    float3 param_7 = fragViewOffset;
-    float3 foggedColor = lerp(color, camera_fogColor.xyz, FogFactor(param_7).xxx);
+    float3 foggedColor = lerp(color, camera_fogColor.xyz, FogFactor(param_6).xxx);
     outColor = float4(lerp(camera_fogColor.xyz, foggedColor, fragChunkFade.xxx), texColor.w);
 }
 
@@ -171,6 +168,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     fragUV = stage_input.fragUV;
     fragLayer = stage_input.fragLayer;
     fragBiomeTinted = stage_input.fragBiomeTinted;
+    fragTint = stage_input.fragTint;
     fragBlockLight = stage_input.fragBlockLight;
     fragAOMultiplier = stage_input.fragAOMultiplier;
     fragFaceShade = stage_input.fragFaceShade;

@@ -173,6 +173,15 @@ void Flatten(const NBT::Tag& tag, uint32_t inheritedColor, std::vector<ChatSegme
         case TagType::Compound: {
             const TagCompound& compound = *std::get<std::unique_ptr<TagCompound>>(tag.value);
 
+            // An NBT list holds one tag type, so when a list mixes plain values with styled components (a translate's
+            // "with": a name, a coordinates component and a distance, say) vanilla wraps each plain value as
+            // {"": value} (NbtOps' wrapper marker). Without this unwrap those arguments come out blank.
+            if (auto wrapped = compound.find(""); wrapped != compound.end())
+            {
+                Flatten(wrapped->second, inheritedColor, out);
+                return;
+            }
+
             uint32_t color = inheritedColor;
             if (auto it = compound.find("color"); it != compound.end() && it->second.type == TagType::String)
                 color = ResolveColor(std::get<std::string>(it->second.value), inheritedColor);
@@ -198,8 +207,18 @@ void Flatten(const NBT::Tag& tag, uint32_t inheritedColor, std::vector<ChatSegme
                 std::shared_ptr<const LangMap> lang = Lang();
                 if (auto langIt = lang->find(key); langIt != lang->end())
                     FormatTranslation(langIt->second, args, color, out);
+                else if (auto fallbackIt = compound.find("fallback"); fallbackIt != compound.end() && fallbackIt->second.type == TagType::String)
+                    FormatTranslation(std::get<std::string>(fallbackIt->second.value), args, color, out); // What the sender wants shown for a key this client doesn't know.
                 else
                     out.push_back(ChatSegment{ key, color }); // Unknown key
+            }
+            else if (auto it = compound.find("selector"); it != compound.end() && it->second.type == TagType::String)
+                AddLegacyText(std::get<std::string>(it->second.value), color, out); // The server resolves selectors for most senders; otherwise show the selector itself.
+            else if (auto it = compound.find("score"); it != compound.end() && it->second.type == TagType::Compound)
+            {
+                // A score is resolved by the server; "value" is there when it was.
+                const TagCompound& score = *std::get<std::unique_ptr<TagCompound>>(it->second.value);
+                if (auto valueIt = score.find("value"); valueIt != score.end()) Flatten(valueIt->second, color, out);
             }
 
             if (auto it = compound.find("extra"); it != compound.end())

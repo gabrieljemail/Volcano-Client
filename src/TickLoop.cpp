@@ -502,6 +502,7 @@ void TickLoop::StepDroppedItems()
 void TickLoop::FixedStep(bool inputAllowedNow)
 {
     state->clientTicks.fetch_add(1, std::memory_order_relaxed);
+    state->localSwing.Tick(state->GetSwingDuration());
     state->TickDayClock();
     if (state->modLoader != nullptr) state->modLoader->Fire(EventType::TICK);
     StepDroppedItems();

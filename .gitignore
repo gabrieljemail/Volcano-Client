@@ -21,6 +21,8 @@ resources/paperclip
 libcrypto*.dll
 libcrypto*.so*
 libssl*.dll
+/OpenAL32.dll
+/OpenAL-Soft-LICENSE.txt
 libssl*.so*
 /*.lib
 /*.pdb

@@ -37,6 +37,7 @@ layout(location = 6) in float fragFaceShade;
 layout(location = 7) in vec3 fragViewOffset;
 layout(location = 8) in float fragChunkFade;
 layout(location = 9) flat in vec4 fragSpecular;
+layout(location = 10) in vec3 fragTint;
 #ifdef SHADOWS
 layout(set = 2, binding = 0) uniform sampler2DArrayShadow shadowMap;
 
@@ -76,11 +77,6 @@ float ShadowFactor(vec3 viewOffset, vec3 normal, float facing) {
 #endif
 
 layout(location = 0) out vec4 outColor;
-
-// Placeholder plains biome color (see BiomeColors.hpp) until per-block biome
-// data is available from the server. Whether a face is tinted at all is
-// still driven by the real per-texture whitelist, packed per-vertex.
-const vec3 BIOME_COLOR_PLAINS = vec3(145.0 / 255.0, 189.0 / 255.0, 89.0 / 255.0);
 
 // Light level -> brightness, bowed toward dark so dim light is common and
 // only levels near 15 read as bright. falloff 3 is vanilla's
@@ -132,17 +128,21 @@ vec3 Specular(vec3 viewOffset) {
     return vec3(1.0) * highlight * facing * sky * intensity * mix(0.15, 1.0, shininess) * camera.specularStrength;
 }
 
-// BiomeColors.hpp's BiomeTint: 1 follows the biome (plains for now), 4-5 are vanilla's fixed spruce and birch colors.
-vec3 BiomeColor(uint mode) {
-    if (mode == 1u) return BIOME_COLOR_PLAINS;
-    if (mode == 4u) return vec3(0x61, 0x99, 0x61) / 255.0;
-    if (mode == 5u) return vec3(0x80, 0xA7, 0x55) / 255.0;
-    return vec3(1.0);
-}
-
 void main() {
     vec4 texColor = texture(textureArray, vec3(fragUV, float(fragLayer)));
-    vec3 tint = BiomeColor(fragBiomeTinted);
+
+    // BiomeColors.hpp's BiomeTint: 0 is untinted; every other mode multiplies by the color the mesher baked into
+    // the vertex (blended over the neighbouring biomes). Mode 7 is the grass block's side, whose alpha channel is
+    // a mask of the pixels that are grass overlay (tinted) as against dirt (not): the layer is opaque, so the
+    // mask is read from alpha and the face is then fully opaque.
+    vec3 tint = vec3(1.0);
+    if (fragBiomeTinted == 7u) {
+        float mask = clamp((texColor.a - 0.5) * 2.0, 0.0, 1.0);
+        tint = mix(vec3(1.0), fragTint, mask);
+        texColor.a = 1.0;
+    } else if (fragBiomeTinted != 0u) {
+        tint = fragTint;
+    }
 
     // skyLightFactor scales the sky channel only — block light stays
     // constant day or night, matching a torch/glowstone.

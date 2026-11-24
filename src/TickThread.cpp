@@ -83,7 +83,9 @@ void TickThread::ThreadEntry(std::stop_token stopToken)
         // session and can be replaced (reconnect) or vanish (disconnect) at
         // any time
         std::shared_ptr<Connection> connection = state->activeConnection.load();
-        if (connection)
+        ConnectionPhase phase = state->connectionPhase.load();
+        bool inPlay = phase == ConnectionPhase::LoadingTerrain || phase == ConnectionPhase::Playing;
+        if (connection && inPlay) // Not while logging in or configuring: those states have no tick packets.
         {
             // worldReady gates the MOVEMENT packet only, never the tick
             // marker below it

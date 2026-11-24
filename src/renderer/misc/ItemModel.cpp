@@ -94,6 +94,9 @@ int LayerFor(const TextureManager& textures, const std::string& path)
 {
     std::string stem = path.substr(path.rfind('/') == std::string::npos ? 0 : path.rfind('/') + 1);
     if (!textures.HasLayer(stem)) return -1;
+    // The copy with the item's fixed biome tint baked in (TextureManager::AddItemTintLayers), when the texture has one.
+    std::string tinted = stem + "_item";
+    if (textures.HasLayer(tinted)) return static_cast<int>(textures.GetLayerIndex(tinted));
     return static_cast<int>(textures.GetLayerIndex(stem));
 }
 

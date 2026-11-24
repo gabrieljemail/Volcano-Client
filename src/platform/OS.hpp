@@ -77,6 +77,9 @@ public:
         const std::string& requestBody, int& status, std::vector<uint8_t>& response, std::string& error,
         const std::function<void(uint64_t received, uint64_t total)>& progress = nullptr);
 
+    // Opens an http or https address in the default browser. Anything else is refused (false).
+    static bool OpenUrl(const std::string& url);
+
     // Blocking Yes/No dialog with exactly the given title and message. Returns true for Yes. Without a dialog it asks
     // on the terminal.
     static bool ShowYesNoDialog(const std::string& title, const std::string& message);

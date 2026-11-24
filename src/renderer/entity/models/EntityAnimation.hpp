@@ -17,6 +17,16 @@ namespace Volcano::EntityAnimation {
 
 constexpr size_t MAX_PARTS = 16;
 constexpr float SWING_SECONDS = 0.3f; // Vanilla's 6-tick arm swing.
+
+// How far through a swing another entity is, `seconds` after its Animate packet. Vanilla starts the swing on the
+// entity's next tick (so nothing moves for the first tick) and then steps it once per tick for `duration` ticks.
+inline float RemoteSwingProgress(float seconds, int duration = 6)
+{
+    float ticks = seconds * 20.0f - 1.0f;
+    if (ticks <= 0.0f) return 0.0f;
+    float progress = ticks / static_cast<float>(duration);
+    return progress < 1.0f ? progress : 0.0f;
+}
 constexpr float ARM_ROLL = glm::radians(5.0f); // Resting angle of the arms away from the body.
 
 // One part's pose in vanilla's own conventions (model units, radians, Y down).
@@ -138,6 +148,7 @@ struct Inputs {
     float walkPosition = 0.0f;
     float walkSpeed = 0.0f;
     float attackTime = 0.0f;   // 0 (idle) .. 1 through a swing.
+    bool attackLeft = false;   // The left arm swings (an off hand swing with the right hand as main).
     float ageTicks = 0.0f;
     float headXRot = 0.0f;     // Vanilla's head xRot (pitch, down positive) and yRot (relative yaw), radians.
     float headYRot = 0.0f;
@@ -305,6 +316,7 @@ inline Pose ComputePose(const Roles& roles, const Inputs& in)
     if (in.attackTime > 0.0f && rightArm != nullptr)
     {
         float bodyTurn = std::sin(std::sqrt(in.attackTime) * 2.0f * PI) * 0.2f;
+        if (in.attackLeft) bodyTurn = -bodyTurn; // HumanoidModel.setupAttackAnimation: the twist reverses for the left arm.
         if (glm::vec3* body = rot(roles.body)) body->y = bodyTurn;
 
         // The shoulders swing around with the body (vanilla replaces their x/z).
@@ -325,13 +337,15 @@ inline Pose ComputePose(const Roles& roles, const Inputs& in)
             leftArm->x += bodyTurn;
         }
 
+        // WHACK: Ease.outQuart, then the swinging arm chops, twists with the body and tilts out.
         float eased = 1.0f - in.attackTime;
         eased = 1.0f - eased * eased * eased * eased;
         float chop = std::sin(eased * PI);
         float lift = std::sin(in.attackTime * PI) * -(in.headXRot - 0.7f) * 0.75f;
-        rightArm->x -= chop * 1.2f + lift;
-        rightArm->y += bodyTurn * 2.0f;
-        rightArm->z += std::sin(in.attackTime * PI) * -0.4f;
+        glm::vec3* swingArm = in.attackLeft && leftArm != nullptr ? leftArm : rightArm;
+        swingArm->x -= chop * 1.2f + lift;
+        swingArm->y += bodyTurn * 2.0f;
+        swingArm->z += std::sin(in.attackTime * PI) * -0.4f;
     }
 
     // Idle arm sway.

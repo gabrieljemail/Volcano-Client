@@ -192,9 +192,27 @@ struct Application {
     // swing time
     std::atomic<uint32_t> attackStrengthTicker{0};
 
-    // When the local player last swung an arm (steady_clock ns; 0 = never).
-    // Written by SendArmAnimation on the render thread; read by HandModel.
-    std::atomic<int64_t> localSwingNs{0};
+    // The local player's arm swing, run on client ticks as vanilla's LivingEntity does. Started by SendArmAnimation
+    // (render thread), stepped by TickLoop, read for the hand and the body model.
+    SwingTracker localSwing;
+
+    // Amplifier (0 for level I) of the effects that change how long a swing takes, or -1 without them. Set from Entity
+    // Effect / Remove Entity Effect packets for the local player.
+    std::atomic<int32_t> hasteAmplifier{-1};
+    std::atomic<int32_t> conduitPowerAmplifier{-1};
+    std::atomic<int32_t> miningFatigueAmplifier{-1};
+
+    // LivingEntity.getCurrentSwingDuration: 6 ticks, shorter with Haste or Conduit Power (the stronger of the two),
+    // longer with Mining Fatigue.
+    int GetSwingDuration() const
+    {
+        int32_t haste = std::max(hasteAmplifier.load(std::memory_order_relaxed), conduitPowerAmplifier.load(std::memory_order_relaxed));
+        int32_t fatigue = miningFatigueAmplifier.load(std::memory_order_relaxed);
+        int duration = 6;
+        if (haste >= 0) duration = 6 - (1 + haste);
+        else if (fatigue >= 0) duration = 6 + (1 + fatigue) * 2;
+        return std::max(duration, 1);
+    }
 
     // When the local player was last hurt (steady_clock ns; 0 = never) and the direction the hit came from, in
     // degrees relative to where they face. Written by the network thread; read by RenderThread for the camera tilt.
@@ -210,23 +228,9 @@ struct Application {
     std::atomic<uint64_t> clientTicks{0};
     std::atomic<uint64_t> serverTicks{0};
 
-    // 0..1 through the local player's current arm swing, or 0 when idle.
-    // While a block is being mined the swing repeats until it finishes.
-    float GetLocalSwingProgress() const
-    {
-        constexpr float SWING_SECONDS = 0.3f; // Vanilla's 6-tick arm swing.
-        int64_t startNs = localSwingNs.load(std::memory_order_relaxed);
-        if (startNs == 0) return 0.0f;
-        int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-        float seconds = static_cast<float>(nowNs - startNs) * 1e-9f;
-        if (seconds < 0.0f) return 0.0f;
-        if (seconds >= SWING_SECONDS - 0.1f && miningTicksRequired.load(std::memory_order_relaxed) > 0)
-        {
-            seconds = std::fmod(seconds, SWING_SECONDS);
-        }
-        return seconds < SWING_SECONDS ? seconds / SWING_SECONDS : 0.0f;
-    }
+    // 0..1 through the local player's current arm swing, or 0 when idle (LivingEntity.getAttackAnim).
+    // `partialTick` is TickLoop::GetPartialTick().
+    float GetLocalSwingProgress(float partialTick) const { return localSwing.Progress(partialTick); }
 
     // True while a continuous item use (eating, blocking, a drawn bow) is in
     // progress. Written by the render thread (InteractionManager); read by
