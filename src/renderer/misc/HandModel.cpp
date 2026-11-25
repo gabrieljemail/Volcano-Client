@@ -14,7 +14,11 @@
 #include "../entity/EntityRenderer.hpp"
 #include "../entity/models/EntityJsonModel.hpp"
 #include "../../ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "../../Logger.hpp"
 #include "../../Math.hpp"
 #include "../../Player.hpp"

@@ -7,7 +7,11 @@
 #include "../GUIController.hpp"
 #include "../../../Config.hpp"
 #include "../../../ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "../../../InputHandler.hpp"
 #include "../../../KeyBindings.hpp"
 

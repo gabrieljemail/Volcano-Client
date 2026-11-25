@@ -26,6 +26,32 @@ class TickLoop;
 // pointer to it.
 class Connection;
 
+// Apple's C++ library has no std::atomic<std::shared_ptr>; a mutex gives the same load()/store() there.
+#ifdef __cpp_lib_atomic_shared_ptr
+template<typename T>
+using AtomicSharedPtr = std::atomic<std::shared_ptr<T>>;
+#else
+template<typename T>
+class AtomicSharedPtr {
+public:
+    std::shared_ptr<T> load() const
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        return pointer;
+    }
+
+    void store(std::shared_ptr<T> value)
+    {
+        std::lock_guard<std::mutex> lock(mutex);
+        pointer = std::move(value);
+    }
+
+private:
+    mutable std::mutex mutex;
+    std::shared_ptr<T> pointer;
+};
+#endif
+
 // Defined in interaction/InteractionManager.hpp, which includes this header
 // (not the other way around) since it needs the full Application
 class InteractionManager;
@@ -510,7 +536,7 @@ struct Application {
     // The live Play-session connection, published by NetworkThread right
     // before it starts pumping the Play packet loop and cleared again once
     // that loop returns
-    std::atomic<std::shared_ptr<Connection>> activeConnection{};
+    AtomicSharedPtr<Connection> activeConnection{};
 
     // Set once by MeshingThread, after it has synced TickLoop's cached
     // position and inserted the specific chunk the player is spawning into

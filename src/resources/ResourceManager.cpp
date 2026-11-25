@@ -1,6 +1,10 @@
 #include "ResourceManager.hpp"
 #include "ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "Logger.hpp"
 #include <cstdlib>
 #include <filesystem>

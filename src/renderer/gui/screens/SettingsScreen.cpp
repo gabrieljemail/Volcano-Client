@@ -13,7 +13,11 @@
 #include "../models/OptionButton.hpp"
 #include "../models/Slider.hpp"
 #include "../../../ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 
 namespace Volcano::GUI {
 

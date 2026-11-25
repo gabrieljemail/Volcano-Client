@@ -2,7 +2,11 @@
 #include "TerrainPass.hpp"
 #include "../VulkanRenderEngine.hpp"
 #include "../../../../ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "../../../models/PackedVertex.hpp"
 #include "../../../terrain/VisibleChunkController.hpp"
 

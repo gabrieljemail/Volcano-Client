@@ -8,7 +8,11 @@
 #include <stb_image.h>
 #define VMA_IMPLEMENTATION
 #include "ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "Logger.hpp"
 #include "VulkanInit.hpp"
 #include "RenderThread.hpp"

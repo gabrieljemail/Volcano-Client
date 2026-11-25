@@ -10,7 +10,11 @@
 #include "../../../VulkanInit.hpp"
 #include "../../../../Config.hpp"
 #include "../../../../ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "../../../../Logger.hpp"
 #include "../../../../resources/ImageLoad.hpp"
 

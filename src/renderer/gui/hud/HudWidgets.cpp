@@ -8,7 +8,11 @@
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include "ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "InputHandler.hpp"
 #include "Logger.hpp"
 #include "TickLoop.hpp"

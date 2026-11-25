@@ -8,7 +8,11 @@
 #include <GLFW/glfw3.h>
 #include "CrashReporter.hpp"
 #include "ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "RideController.hpp"
 #include "ModLoader.hpp"
 #include "InputHandler.hpp"

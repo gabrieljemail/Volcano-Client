@@ -6,7 +6,11 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "../../ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "../../Math.hpp"
 #include "../../Player.hpp"
 #include "../terrain/models/World.hpp"

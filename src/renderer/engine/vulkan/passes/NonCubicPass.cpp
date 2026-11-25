@@ -3,7 +3,11 @@
 #include "NonCubicPass.hpp"
 #include "../VulkanRenderEngine.hpp"
 #include "../../../../ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "../../../misc/MiscVertex.hpp"
 
 namespace Volcano::Engine::Passes {

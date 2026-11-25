@@ -312,6 +312,12 @@ else()
     )
 endif()
 
+# Apple's libc++ keeps std::jthread and std::stop_token behind this flag (the code uses both).
+if(APPLE)
+    target_compile_options(${PROJECT_NAME} PRIVATE -fexperimental-library)
+    target_link_options(${PROJECT_NAME} PRIVATE -fexperimental-library)
+endif()
+
 # Player physics and block/entity interaction have to match vanilla's exact
 # IEEE arithmetic (the server re-simulates the same collision and rejects
 # positions that differ by even a float ulp), so they're built without the

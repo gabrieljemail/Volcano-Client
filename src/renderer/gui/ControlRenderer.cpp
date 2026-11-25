@@ -6,7 +6,11 @@
 #include <optional>
 #include <imgui.h>
 #include "ApplicationDeps.hpp"
+#ifdef VOLCANO_MODULES
 import Volcano;
+#else
+#include "Application.hpp"
+#endif
 #include "network/microsoft/MSAccountManager.hpp"
 #include "Logger.hpp"
 #include "audio/SoundRegistry.hpp"
