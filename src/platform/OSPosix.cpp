@@ -103,6 +103,32 @@ int RunDialogToolStatus(const std::vector<std::string>& args)
     if (!WIFEXITED(status) || WEXITSTATUS(status) == 127) return -1;
     return WEXITSTATUS(status);
 }
+
+// HttpGet reads through a pipe, which carries no size, so ask for it first: the Content-Length of the final response.
+uint64_t RemoteSize(const std::string& url)
+{
+    FILE* pipe = popen(("curl -fsSIL --max-redirs 5 '" + url + "' 2>/dev/null").c_str(), "r");
+    if (pipe == nullptr) return 0;
+    std::string headers;
+    char buffer[4096];
+    size_t read;
+    while ((read = fread(buffer, 1, sizeof(buffer), pipe)) > 0) headers.append(buffer, read);
+    pclose(pipe);
+
+    uint64_t size = 0;
+    size_t position = 0;
+    while (position < headers.size())
+    {
+        size_t end = headers.find('\n', position);
+        if (end == std::string::npos) end = headers.size();
+        std::string line = headers.substr(position, end - position);
+        position = end + 1;
+        for (char& c : line) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (line.rfind("http/", 0) == 0) size = 0; // A new response in the redirect chain.
+        else if (line.rfind("content-length:", 0) == 0) size = std::strtoull(line.c_str() + 15, nullptr, 10);
+    }
+    return size;
+}
 }
 
 #ifdef __APPLE__
@@ -283,16 +309,22 @@ bool OS::LaunchDetached(const std::string& executable, const std::vector<std::st
 #ifdef __APPLE__
 namespace
 {
-// Quotes text for an AppleScript string literal.
+// Quotes text as an AppleScript expression; line breaks become `linefeed` so they survive the command line.
 std::string AppleScriptQuote(const std::string& text)
 {
-    std::string out = "\"";
+    std::string out = "(\"";
     for (char c : text)
     {
+        if (c == '\r') continue;
+        if (c == '\n')
+        {
+            out += "\" & linefeed & \"";
+            continue;
+        }
         if (c == '"' || c == '\\') out += '\\';
         out += c;
     }
-    return out + "\"";
+    return out + "\")";
 }
 }
 #endif
@@ -443,6 +475,8 @@ bool OS::HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string
         return false;
     }
 
+    const uint64_t total = progress ? RemoteSize(url) : 0;
+
     // curl checks certificates against the system's CA store, which is the point.
     FILE* pipe = popen(("curl -fsSL --max-redirs 5 '" + url + "' 2>/dev/null").c_str(), "r");
     if (pipe == nullptr)
@@ -455,7 +489,7 @@ bool OS::HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string
     while ((read = fread(buffer, 1, sizeof(buffer), pipe)) > 0)
     {
         body.insert(body.end(), buffer, buffer + read);
-        if (progress) progress(body.size(), 0);
+        if (progress) progress(body.size(), total);
     }
     int status = pclose(pipe);
     if (status != 0 || body.empty())
@@ -497,6 +531,13 @@ bool OS::ShowYesNoDialog(const std::string& title, const std::string& message)
 
 bool OS::ShowConsentDialog(const std::string& title, const std::string& message, const std::string& agreeLabel)
 {
+#ifdef __APPLE__
+    // The agree button is the default; Quit (or closing the dialog) raises an error, which is exit code 1.
+    int status = RunDialogToolStatus({ "osascript", "-e", "if button returned of (display dialog " + AppleScriptQuote(message)
+        + " with title " + AppleScriptQuote(title) + " buttons {\"Quit\", " + AppleScriptQuote(agreeLabel) + "} default button "
+        + AppleScriptQuote(agreeLabel) + ") is not " + AppleScriptQuote(agreeLabel) + " then error number 1" });
+    if (status >= 0) return status == 0;
+#endif
     std::fprintf(stderr, "%s\n\n%s\n\nType \"yes\" to \"%s\", anything else to quit: ", title.c_str(), message.c_str(), agreeLabel.c_str());
     char answer[16] = {};
     if (std::fgets(answer, sizeof(answer), stdin) == nullptr) return false;

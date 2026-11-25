@@ -204,11 +204,13 @@ int main(int argc, char** argv)
         bool agreed = Volcano::Platform::OS::ShowConsentDialog("Download game assets", Volcano::BaseAssets::NOTICE,
             Volcano::BaseAssets::AGREE_LABEL);
         bool ready = agreed && Volcano::BaseAssets::Download(
-            [](float progress, const std::string&)
+            [](float progress, const std::string& status)
             {
+                Volcano::SplashScreen::SetStatus(status + " " + std::to_string(static_cast<int>(progress * 98.0f)) + "%");
                 Volcano::SplashScreen::SetProgress(progress * 0.98f);
             },
             failure);
+        Volcano::SplashScreen::SetStatus("");
         if (!ready)
         {
             if (agreed) Volcano::Platform::OS::ShowErrorDialog("Download failed", failure);

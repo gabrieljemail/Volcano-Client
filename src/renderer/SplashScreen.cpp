@@ -108,7 +108,13 @@ void DrawFrame(float progress)
 
     uint32_t imageIndex = 0;
     VkResult acquired = vkAcquireNextImageKHR(dev, GetSwapchain(), UINT64_MAX, splash.acquireSemaphore, VK_NULL_HANDLE, &imageIndex);
-    if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR) return;
+    if (acquired != VK_SUCCESS && acquired != VK_SUBOPTIMAL_KHR)
+    {
+        static bool logged = false;
+        if (!logged) Log::Error("[SPLASH] Couldn't acquire a swapchain image (VkResult " + std::to_string(static_cast<int>(acquired)) + "); frames are skipped.");
+        logged = true;
+        return;
+    }
 
     VkCommandBuffer cmd = BeginOneShotCommands();
 
@@ -193,7 +199,13 @@ void DrawFrame(float progress)
     presentInfo.swapchainCount = 1;
     presentInfo.pSwapchains = swapchains;
     presentInfo.pImageIndices = &imageIndex;
-    vkQueuePresentKHR(presentQueue, &presentInfo);
+    VkResult presented = vkQueuePresentKHR(presentQueue, &presentInfo);
+    static bool presentLogged = false;
+    if (presented != VK_SUCCESS && presented != VK_SUBOPTIMAL_KHR && !presentLogged)
+    {
+        presentLogged = true;
+        Log::Error("[SPLASH] Presenting failed (VkResult " + std::to_string(static_cast<int>(presented)) + ").");
+    }
 
     // The semaphores are reused next frame, so wait for the GPU to finish.
     vkQueueWaitIdle(graphicsQueue);
@@ -514,6 +526,20 @@ void SetProgress(float progress)
     if (!finished && std::chrono::steady_clock::now() - splash.lastDraw < MIN_REDRAW_INTERVAL) return;
 
     DrawFrame(progress);
+}
+
+void SetStatus(const std::string& status)
+{
+    static std::string current;
+    static std::chrono::steady_clock::time_point lastChange{};
+    if (status == current || window == nullptr) return;
+
+    // Downloads report many times a second; the clearing call always goes through.
+    auto now = std::chrono::steady_clock::now();
+    if (!status.empty() && now - lastChange < std::chrono::milliseconds(100)) return;
+    lastChange = now;
+    current = status;
+    glfwSetWindowTitle(window, status.empty() ? APP_NAME : (std::string(APP_NAME) + " - " + status).c_str());
 }
 
 void Hide()
