@@ -50,7 +50,9 @@ public:
         if (!InBounds(bx, by, bz)) return Block{}; // Simple out-of-bounds check for now
         const Section& section = sections[by >> 4];
         if (section.cells.empty()) return Block{};
-        return section.palette[section.cells[CellIndex(bx, by, bz)]];
+        uint16_t index = section.cells[CellIndex(bx, by, bz)];
+        if (index >= section.palette.size()) return Block{}; // Never produced by this class; guards against corrupt state.
+        return section.palette[index];
     }
 
     // Rewrites every block through fn(Block) -> Block (resource reload remaps
@@ -99,7 +101,7 @@ public:
         if (!anyBlock) return true;
 
         for (uint16_t index : section.cells) {
-            if (!section.palette[index].isAir()) return false;
+            if (index < section.palette.size() && !section.palette[index].isAir()) return false;
         }
         return true;
     }

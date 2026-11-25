@@ -10,10 +10,28 @@ namespace Volcano::ChunkParser {
 
 namespace {
 
+// Largest counts a legitimate packet can carry. Counts come straight off the
+// wire, and an unchecked one is sized into a vector (or skipped) before any
+// read can notice the packet is too short.
+constexpr int32_t MAX_BITSET_LONGS = 64;
+constexpr int32_t MAX_PALETTE_ENTRIES = 1 << 16;
+constexpr int32_t MAX_HEIGHTMAPS = 16;
+constexpr int32_t LIGHT_ARRAY_BYTES = 2048;
+
+void RequireCount(int32_t count, int32_t maxCount, const char* what)
+{
+    if (count < 0 || count > maxCount)
+    {
+        throw std::runtime_error(std::string("Chunk packet has an implausible ") + what + " ("
+            + std::to_string(count) + ") - packet is likely misaligned/misidentified.");
+    }
+}
+
 // A BitSet field (Sky/Block Light Mask)
 std::vector<uint64_t> ReadBitSet(PacketReader& reader)
 {
     int32_t longCount = reader.ReadVarInt();
+    RequireCount(longCount, MAX_BITSET_LONGS, "bit set length");
     std::vector<uint64_t> longs(static_cast<size_t>(longCount));
     for (int32_t i = 0; i < longCount; i++) longs[static_cast<size_t>(i)] = static_cast<uint64_t>(reader.ReadLong());
     return longs;
@@ -30,6 +48,12 @@ bool BitSetTest(const std::vector<uint64_t>& bits, int index)
 std::vector<uint8_t> ReadLightArray(PacketReader& reader)
 {
     int32_t length = reader.ReadVarInt(); // always 2048 on the wire; still length-prefixed
+    // Callers index it as 4096 packed nibbles, so a shorter array would be read out of bounds.
+    if (length != LIGHT_ARRAY_BYTES)
+    {
+        throw std::runtime_error("Chunk packet has a light array of " + std::to_string(length)
+            + " bytes, expected " + std::to_string(LIGHT_ARRAY_BYTES));
+    }
     std::vector<uint8_t> data(static_cast<size_t>(length));
     reader.ReadBytes(data.data(), static_cast<size_t>(length));
     return data;
@@ -55,6 +79,7 @@ std::vector<int64_t> ReadPalettedContainer(PacketReader& reader, int numEntries,
     std::vector<int32_t> palette;
     if (bitsPerEntry <= indirectMaxBits) {
         int32_t paletteLength = reader.ReadVarInt();
+        RequireCount(paletteLength, MAX_PALETTE_ENTRIES, "palette length");
         palette.reserve(static_cast<size_t>(paletteLength));
         for (int32_t i = 0; i < paletteLength; i++) palette.push_back(reader.ReadVarInt());
     }
@@ -113,9 +138,11 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
     // (VarInt count, then per entry a VarInt type + VarInt-prefixed long
     // array), not an NBT compound - no NBT parsing needed to skip past it.
     int32_t heightmapCount = reader.ReadVarInt();
+    RequireCount(heightmapCount, MAX_HEIGHTMAPS, "heightmap count");
     for (int32_t i = 0; i < heightmapCount; i++) {
         reader.ReadVarInt(); // heightmap type, unused
         int32_t longCount = reader.ReadVarInt();
+        RequireCount(longCount, CHUNK_SIZE_Y, "heightmap length");
         reader.Skip(static_cast<size_t>(longCount) * 8);
     }
 
