@@ -233,3 +233,64 @@ jobs:
 
       - name: Build the client
         run: cmake --build volcano-client/build -- -k 0
+
+  # An Intel build (macos-15-intel), because the people testing it have Intel Macs. Experimental like Linux: a failure
+  # here doesn't fail the run. Download the zip from the run's Artifacts; it is ad-hoc signed, not notarized.
+  macos:
+    name: macOS (Intel, experimental)
+    runs-on: macos-15-intel
+    continue-on-error: true
+    steps:
+      - name: Check out the client
+        uses: actions/checkout@v4
+        with:
+          path: volcano-client
+
+      - name: Check out Pincel
+        uses: actions/checkout@v4
+        with:
+          repository: gabrieljemail/Pincel
+          path: Pincel
+
+      # Vulkan headers, the loader, glslangValidator (the build compiles the shaders) and MoltenVK (bundled into the app).
+      - name: Packages
+        run: brew install ninja vulkan-headers vulkan-loader molten-vk glslang glm openssl@3 dylibbundler
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: Pincel/src/pincel/rust
+
+      - name: Build Pincel
+        run: |
+          cmake -S Pincel -B Pincel -G Ninja \
+            -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+            -DPINCEL_BUILD_EXAMPLE=OFF
+          cmake --build Pincel --target pincel
+
+      # Apple's clang can't build the C++20 module with CMake, so the client turns VOLCANO_USE_MODULES off by itself.
+      - name: Configure the client
+        run: |
+          cmake -S volcano-client -B volcano-client/build -G Ninja \
+            -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+            -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" \
+            -DVOLCANO_LIBS_DIR=
+
+      - name: Build the client
+        run: cmake --build volcano-client/build -- -k 0
+
+      - name: Package the app
+        working-directory: volcano-client
+        run: tools/mac-package.sh build dist
+
+      # The zip, not the .app folder: uploading a folder would lose the executable bits.
+      - name: Upload the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: VolcanoClient-macOS
+          path: volcano-client/dist/VolcanoClient-macOS-*.zip
+          if-no-files-found: error
+          retention-days: 14

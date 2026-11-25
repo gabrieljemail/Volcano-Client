@@ -20,3 +20,18 @@ tools/mac-run.sh
 - Singleplayer's automatic Java download is Windows-only so far: install Java yourself (`brew install openjdk@21`)
   and set the world's Java path.
 - Quit with Cmd+Q. Audio uses Homebrew's OpenAL Soft, or Apple's OpenAL framework as a fallback.
+
+## Prebuilt app (no compiling)
+Each CI run builds an Intel `.app` (the `macOS` job). On the repository's Actions page, open a run and download the
+`VolcanoClient-macOS` artifact, then:
+```sh
+unzip VolcanoClient-macOS-x86_64.zip
+xattr -cr VolcanoClient.app     # removes the download quarantine; the app is ad-hoc signed, not notarized
+open VolcanoClient.app
+```
+Without the `xattr` step macOS may run the app from a read-only temporary copy, and it can't save settings or logs.
+The app writes settings, logs and downloads inside itself (`VolcanoClient.app/Contents/MacOS`), so keep it somewhere
+you can write to, such as `~/Applications`. If it doesn't start, run
+`VolcanoClient.app/Contents/MacOS/VolcanoClient` from Terminal to see the output.
+
+`tools/mac-package.sh` makes the same `.app` from a local build (it needs `brew install dylibbundler molten-vk`).
