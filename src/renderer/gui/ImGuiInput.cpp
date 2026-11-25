@@ -51,8 +51,12 @@ void ImGuiInput::Feed(Pincel::Canvas& canvas, float scale)
     mouse = Pincel::MouseInput{};
     if (ImGui::IsMousePosValid(&io.MousePos))
     {
-        mouse.x = io.MousePos.x * scale;
-        mouse.y = io.MousePos.y * scale;
+        // ImGui's mouse is in window points divided by the GUI scale; the canvas is in framebuffer pixels. The
+        // framebuffer scale is GUI scale x pixel density (2 on Retina), so it covers both. It equals `scale` at 1x.
+        const float scaleX = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : scale;
+        const float scaleY = io.DisplayFramebufferScale.y > 0.0f ? io.DisplayFramebufferScale.y : scale;
+        mouse.x = io.MousePos.x * scaleX;
+        mouse.y = io.MousePos.y * scaleY;
     }
     if (io.MouseDown[0]) mouse.buttons |= Pincel::MouseButton::Left;
     if (io.MouseDown[1]) mouse.buttons |= Pincel::MouseButton::Right;
