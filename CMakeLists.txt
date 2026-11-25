@@ -424,6 +424,13 @@ if(VOLCANO_BUILD_EXAMPLES)
     volcano_add_mod(hello_mod SOURCES sdk/examples/hello_mod/hello_mod.cpp)
 endif()
 
+# The Volcano Companion bridge MOD (../Volcano-WebApp): lets the companion web app see and control this client.
+option(VOLCANO_BUILD_COMPANION "Build the Volcano Companion bridge mod from ../Volcano-WebApp into mods/" OFF)
+if(VOLCANO_BUILD_COMPANION)
+    include(sdk/VolcanoMod.cmake)
+    volcano_add_mod(volcano_companion SOURCES ../Volcano-WebApp/mod/volcano_companion.cpp)
+endif()
+
 # OpenSSL's .lib files from a prebuilt copy are import libraries for the shared-DLL build, so the DLLs have to sit
 # beside the exe or the loader fails before main() runs. Dependencies.cmake lists them when it used a prebuilt copy.
 if(VOLCANO_RUNTIME_DLLS)

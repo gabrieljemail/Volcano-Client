@@ -1,0 +1,2 @@
+
+cmake . -G Ninja -DCMAKE_MAKE_PROGRAM="C:/Apps/Ninja/ninja.exe" -DCMAKE_CXX_COMPILER="C:/Apps/Clang+LLVM/bin/clang++.exe" -DCMAKE_C_COMPILER="C:/Apps/Clang+LLVM/clang.exe" -DCMAKE_RC_COMPILER="C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/rc.exe"  

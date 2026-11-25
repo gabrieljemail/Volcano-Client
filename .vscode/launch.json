@@ -1,0 +1,84 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // The debug build (-O0): locals are inspectable and stepping follows the source. The exe, its PDB and the
+            // runtime DLLs (OpenSSL, OpenAL32.dll, VC++ runtime) are all in . Resources, settings.json and worlds.json load relative to the working dir,
+            // so cwd is the project root even though the exe lives in .venv.
+            "name": "Debug VolcanoClient (build first)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}/.venv",
+            "preLaunchTask": "Debug: Build"
+        },
+        {
+            // Skips the build; use when the debug exe is already current.
+            "name": "Debug VolcanoClient (no build)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}/.vscode/build"
+        },
+        {
+            // The project's normal optimized in-source build (-O3 with symbols): breakpoints work, locals often don't.
+            "name": "Debug VolcanoClient (optimized in-source build)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}",
+            "preLaunchTask": "Optimized: Build and prepare"
+        },
+        {
+            // The companion web server. cwd is the Volcano-WebApp folder, so its pairing key (companion.key), macros.json and
+            // recordings/ live there. Then open http://localhost:8765/ . The web app is served straight from Volcano-WebApp/web, so page edits show on refresh. Add "--port", "N" to args for another port (and set
+            // Companion.Port in settings.json to match).
+            "name": "Run Volcano Companion (build first)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/../Volcano-WebApp/build/volcano-companion.exe",
+            "args": ["--web", "${workspaceFolder}/../Volcano-WebApp/web"],
+            "cwd": "${workspaceFolder}/../Volcano-WebApp",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "preLaunchTask": "Companion: Build"
+        },
+        {
+            "name": "Run Volcano Companion (no build)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/../Volcano-WebApp/build/volcano-companion.exe",
+            "args": ["--web", "${workspaceFolder}/../Volcano-WebApp/web"],
+            "cwd": "${workspaceFolder}/../Volcano-WebApp",
+            "stopAtEntry": false,
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Attach to VolcanoClient",
+            "type": "cppvsdbg",
+            "request": "attach",
+            "processId": "${command:pickProcess}",
+            "symbolSearchPath": "${workspaceFolder}/.venv;${workspaceFolder}"
+        }
+    ],
+    "compounds": [
+        {
+            // The client (debug build, with the companion mod) and the companion server together.
+            "name": "Client + Companion (build first)",
+            "configurations": ["Debug VolcanoClient (build first)", "Run Volcano Companion (build first)"],
+            "stopAll": true
+        }
+    ]
+}

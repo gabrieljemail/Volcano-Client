@@ -1,0 +1,201 @@
+{
+    "version": "2.0.0",
+    // Every task goes through .vscode/env.ps1, which sets up the MSVC STL / Windows SDK environment, VULKAN_SDK and
+    // PATH (ninja, clang, cargo). Without it the tools aren't found from a plain VS Code terminal.
+    "tasks": [
+        {
+            // Pincel (../Pincel) must be built first: the client links its pincel.lib. Built in-source, as the client expects
+            // (../Pincel/build/pincel.lib, ../Pincel/cargo/debug/pincel_core.lib). Needs cargo (rustup).
+            "label": "Pincel: Configure",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1",
+                "cmake", ".", "-G", "Ninja",
+                "-DCMAKE_BUILD_TYPE=Debug",
+                "-DCMAKE_MAKE_PROGRAM=C:/Apps/Ninja/ninja.exe",
+                "-DCMAKE_C_COMPILER=C:/Apps/Clang+LLVM/bin/clang.exe",
+                "-DCMAKE_CXX_COMPILER=C:/Apps/Clang+LLVM/bin/clang++.exe"
+            ],
+            "options": { "cwd": "${workspaceFolder}\\..\\Pincel" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Pincel: Build",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "ninja"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Pincel" },
+            "problemMatcher": []
+        },
+        {
+            // Debug build for stepping: out of source in .vscode/build, -O0 via .vscode/debug-rules.cmake (appended after
+            // the -O3 in CMakeLists.txt). The in-source build above is untouched. compile_commands.json for
+            // IntelliSense is written to .vscode/build as well. The exe, its PDB and the runtime DLLs the build copies
+            // beside it (OpenSSL, OpenAL32.dll, VC++ runtime) go to : the game loads OpenAL32.dll by bare name, so
+            // the DLLs must sit in the exe's folder (PATH is searched after System32's old OpenAL). Same dependency
+            // settings as the configure above.
+            "label": "Debug: Configure",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1",
+                "cmake", "-S", ".", "-B", ".vscode/build", "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=C:/Apps/Ninja/ninja.exe",
+                "-DCMAKE_CXX_COMPILER=C:/Apps/Clang+LLVM/bin/clang++.exe",
+                "-DCMAKE_PROJECT_INCLUDE=${workspaceFolder}/.vscode/debug-rules.cmake",
+                "-DCMAKE_BUILD_TYPE=Debug",
+                "-DVOLCANO_BUILD_COMPANION=ON",
+                "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${workspaceFolder}/.venv",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+                "-DPython3_EXECUTABLE=C:/Program Files/Python311/python.exe",
+                "-DGLM_INCLUDE_DIR=C:/Apps/Libraries/GLM-1.0.1"
+            ],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Debug: Build",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", ".vscode/build"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "group": { "kind": "build", "isDefault": true },
+            "presentation": { "reveal": "always", "clear": true },
+            "problemMatcher": {
+                "owner": "cpp",
+                "fileLocation": "absolute",
+                "pattern": {
+                    "regexp": "^(.*?):(\\d+):(\\d+):\\s+(warning|error|fatal error):\\s+(.*)$",
+                    "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+                }
+            }
+        },
+        {
+            "label": "Debug: Clean",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", ".vscode/build", "-t", "clean"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            // Optimized in-source build (the project's normal one, -O3 with symbols). For debugging use "Debug: Configure/Build".
+            //  - VOLCANO_LIBS_DIR defaults to C:/Apps/Libraries (GLFW, ZLIB, OpenSSL, OpenAL, Asio live there).
+            //  - GLM 1.0.1 is C:/Apps/Libraries/GLM-1.0.1: the older snapshot in C:/Apps/Libraries/GLM makes .x/.y/.z
+            //    ambiguous under -fms-extensions.
+            //  - Python is pinned so CMake doesn't pick up some tool's private venv.
+            "label": "CMake: Configure (Ninja, Debug)",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1",
+                "cmake", "-S", ".", "-B", ".", "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=C:/Apps/Ninja/ninja.exe",
+                "-DCMAKE_CXX_COMPILER=C:/Apps/Clang+LLVM/bin/clang++.exe",
+                "-DCMAKE_BUILD_TYPE=Debug",
+                "-DVOLCANO_BUILD_COMPANION=ON",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF",
+                "-DPython3_EXECUTABLE=C:/Program Files/Python311/python.exe",
+                "-DGLM_INCLUDE_DIR=C:/Apps/Libraries/GLM-1.0.1"
+            ],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            // Incremental build of the client (ninja re-runs CMake itself when CMakeLists.txt changes).
+            "label": "Build (optimized, in-source)",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "group": "build",
+            "presentation": { "reveal": "always", "clear": true },
+            "problemMatcher": {
+                "owner": "cpp",
+                "fileLocation": "absolute",
+                "pattern": {
+                    "regexp": "^(.*?):(\\d+):(\\d+):\\s+(warning|error|fatal error):\\s+(.*)$",
+                    "file": 1,
+                    "line": 2,
+                    "column": 3,
+                    "severity": 4,
+                    "message": 5
+                }
+            }
+        },
+        {
+            // The in-source (root) exe finds its runtime DLLs beside itself, not in .venv. Copy any that are missing.
+            "label": "Optimized: Copy runtime DLLs",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-Command",
+                "foreach ($f in 'libcrypto-4-x64.dll','libssl-4-x64.dll','OpenAL32.dll') { if (-not (Test-Path $f) -and (Test-Path \".venv\\$f\")) { Copy-Item \".venv\\$f\" $f } }"
+            ],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Optimized: Build and prepare",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Build (optimized, in-source)", "Optimized: Copy runtime DLLs"],
+            "problemMatcher": []
+        },
+        {
+            // The Volcano Companion web server (../Volcano-WebApp). Out of source in Volcano-WebApp/build; the build
+            // copies the web/ folder beside volcano-companion.exe. No dependencies. The companion *mod* is built with the
+            // client (-DVOLCANO_BUILD_COMPANION=ON in the configure tasks above).
+            "label": "Companion: Configure",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1",
+                "cmake", "-S", ".", "-B", "build", "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=C:/Apps/Ninja/ninja.exe",
+                "-DCMAKE_CXX_COMPILER=C:/Apps/Clang+LLVM/bin/clang++.exe",
+                "-DCMAKE_BUILD_TYPE=Debug"
+            ],
+            "options": { "cwd": "${workspaceFolder}\\..\\Volcano-WebApp" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Companion: Build",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", "build"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Volcano-WebApp" },
+            "presentation": { "reveal": "always", "clear": true },
+            "problemMatcher": {
+                "owner": "cpp",
+                "fileLocation": "absolute",
+                "pattern": {
+                    "regexp": "^(.*?):(\\d+):(\\d+):\\s+(warning|error|fatal error):\\s+(.*)$",
+                    "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+                }
+            }
+        },
+        {
+            "label": "Companion: Clean",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", "build", "-t", "clean"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Volcano-WebApp" },
+            "problemMatcher": []
+        },
+        {
+            // Client (debug) with the companion mod, plus the companion server.
+            "label": "Build everything (debug client + companion)",
+            "dependsOn": ["Debug: Build", "Companion: Build"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Clean",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-t", "clean"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        }
+    ]
+}
