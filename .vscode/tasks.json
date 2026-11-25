@@ -31,10 +31,11 @@
         {
             // Debug build for stepping: out of source in .vscode/build, -O0 via .vscode/debug-rules.cmake (appended after
             // the -O3 in CMakeLists.txt). The in-source build above is untouched. compile_commands.json for
-            // IntelliSense is written to .vscode/build as well. The exe, its PDB and the runtime DLLs the build copies
-            // beside it (OpenSSL, OpenAL32.dll, VC++ runtime) go to : the game loads OpenAL32.dll by bare name, so
-            // the DLLs must sit in the exe's folder (PATH is searched after System32's old OpenAL). Same dependency
-            // settings as the configure above.
+            // IntelliSense is written to .vscode/build as well. With VOLCANO_DIST_LAYOUT the exe, its PDB, the runtime
+            // DLLs the build copies beside it (OpenSSL, OpenAL32.dll, VC++ runtime; the game loads OpenAL32.dll by bare
+            // name, so they must sit in the exe's folder), mods/ and a link to resources/ all go to
+            // dist/windows-x64/debug/, a complete run folder (the client treats its exe's folder as its root).
+            // Same dependency settings as the configure above.
             "label": "Debug: Configure",
             "type": "process",
             "command": "powershell",
@@ -46,7 +47,8 @@
                 "-DCMAKE_PROJECT_INCLUDE=${workspaceFolder}/.vscode/debug-rules.cmake",
                 "-DCMAKE_BUILD_TYPE=Debug",
                 "-DVOLCANO_BUILD_COMPANION=ON",
-                "-DCMAKE_RUNTIME_OUTPUT_DIRECTORY=${workspaceFolder}/.venv",
+                "-DVOLCANO_DIST_LAYOUT=ON",
+                "-DVOLCANO_DIST_CONFIG=debug",
                 "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
                 "-DPython3_EXECUTABLE=C:/Program Files/Python311/python.exe",
                 "-DGLM_INCLUDE_DIR=C:/Apps/Libraries/GLM-1.0.1"
@@ -76,6 +78,71 @@
             "type": "process",
             "command": "powershell",
             "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", ".vscode/build", "-t", "clean"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            // Release: optimized (Release build type, LTO), out of source in .vscode/build-release, into
+            // dist/windows-x64/release/ (same layout as the debug one). Not the same as the in-source build below,
+            // which is the quick optimized dev build kept at the repo root.
+            "label": "Release: Configure",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1",
+                "cmake", "-S", ".", "-B", ".vscode/build-release", "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=C:/Apps/Ninja/ninja.exe",
+                "-DCMAKE_CXX_COMPILER=C:/Apps/Clang+LLVM/bin/clang++.exe",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DVOLCANO_BUILD_COMPANION=ON",
+                "-DVOLCANO_DIST_LAYOUT=ON",
+                "-DVOLCANO_DIST_CONFIG=release",
+                "-DCMAKE_EXPORT_COMPILE_COMMANDS=OFF",
+                "-DPython3_EXECUTABLE=C:/Program Files/Python311/python.exe",
+                "-DGLM_INCLUDE_DIR=C:/Apps/Libraries/GLM-1.0.1"
+            ],
+            "options": { "cwd": "${workspaceFolder}" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Release: Build",
+            "dependsOn": ["Pincel (Release): Rust core"],
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", ".vscode/build-release"],
+            "options": { "cwd": "${workspaceFolder}" },
+            "group": "build",
+            "presentation": { "reveal": "always", "clear": true },
+            "problemMatcher": {
+                "owner": "cpp",
+                "fileLocation": "absolute",
+                "pattern": {
+                    "regexp": "^(.*?):(\\d+):(\\d+):\\s+(warning|error|fatal error):\\s+(.*)$",
+                    "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+                }
+            }
+        },
+        {
+            // A Release client links ../Pincel/cargo/release/pincel_core.lib, which the "Pincel: Build" task (Debug) does not
+            // make. This builds just that Rust library, into the same cargo folder Pincel's own CMake uses; the C++ half of
+            // Pincel (build/pincel.lib) is shared by both configurations.
+            "label": "Pincel (Release): Rust core",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1",
+                "cargo", "build", "--release",
+                "--manifest-path", "src/pincel/rust/Cargo.toml",
+                "--target-dir", "cargo"
+            ],
+            "options": { "cwd": "${workspaceFolder}\\..\\Pincel" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Release: Clean",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", ".vscode/build-release", "-t", "clean"],
             "options": { "cwd": "${workspaceFolder}" },
             "problemMatcher": []
         },
@@ -125,7 +192,8 @@
             }
         },
         {
-            // The in-source (root) exe finds its runtime DLLs beside itself, not in .venv. Copy any that are missing.
+            // The in-source (root) exe finds its runtime DLLs beside itself. Copy any that are missing from an older .venv
+            // output folder (the dist builds copy their own).
             "label": "Optimized: Copy runtime DLLs",
             "type": "process",
             "command": "powershell",
@@ -143,9 +211,10 @@
             "problemMatcher": []
         },
         {
-            // The Volcano Companion web server (../Volcano-WebApp). Out of source in Volcano-WebApp/build; the build
-            // copies the web/ folder beside volcano-companion.exe. No dependencies. The companion *mod* is built with the
-            // client (-DVOLCANO_BUILD_COMPANION=ON in the configure tasks above).
+            // The Volcano Companion web server (../Volcano-WebApp). Out of source in Volcano-WebApp/build, and built into
+            // the client's dist folder for the configuration: dist/windows-x64/debug/companion/ (the build copies the
+            // web/ folder beside volcano-companion.exe). No dependencies. The companion *mod* is built with the client
+            // (-DVOLCANO_BUILD_COMPANION=ON in the configure tasks above) into the same dist folder's mods/.
             "label": "Companion: Configure",
             "type": "process",
             "command": "powershell",
@@ -154,7 +223,8 @@
                 "cmake", "-S", ".", "-B", "build", "-G", "Ninja",
                 "-DCMAKE_MAKE_PROGRAM=C:/Apps/Ninja/ninja.exe",
                 "-DCMAKE_CXX_COMPILER=C:/Apps/Clang+LLVM/bin/clang++.exe",
-                "-DCMAKE_BUILD_TYPE=Debug"
+                "-DCMAKE_BUILD_TYPE=Debug",
+                "-DVOLCANO_DIST_DIR=${workspaceFolder}/dist/windows-x64/debug"
             ],
             "options": { "cwd": "${workspaceFolder}\\..\\Volcano-WebApp" },
             "problemMatcher": []
@@ -184,9 +254,47 @@
             "problemMatcher": []
         },
         {
-            // Client (debug) with the companion mod, plus the companion server.
+            // The same, optimized: Volcano-WebApp/build-release, into dist/windows-x64/release/companion/.
+            "label": "Companion (Release): Configure",
+            "type": "process",
+            "command": "powershell",
+            "args": [
+                "-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1",
+                "cmake", "-S", ".", "-B", "build-release", "-G", "Ninja",
+                "-DCMAKE_MAKE_PROGRAM=C:/Apps/Ninja/ninja.exe",
+                "-DCMAKE_CXX_COMPILER=C:/Apps/Clang+LLVM/bin/clang++.exe",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DVOLCANO_DIST_DIR=${workspaceFolder}/dist/windows-x64/release"
+            ],
+            "options": { "cwd": "${workspaceFolder}\\..\\Volcano-WebApp" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Companion (Release): Build",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "C:\\Apps\\Ninja\\ninja.exe", "-C", "build-release"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Volcano-WebApp" },
+            "presentation": { "reveal": "always", "clear": true },
+            "problemMatcher": {
+                "owner": "cpp",
+                "fileLocation": "absolute",
+                "pattern": {
+                    "regexp": "^(.*?):(\\d+):(\\d+):\\s+(warning|error|fatal error):\\s+(.*)$",
+                    "file": 1, "line": 2, "column": 3, "severity": 4, "message": 5
+                }
+            }
+        },
+        {
+            // Client (debug) with the companion mod, plus the companion server: all of dist/windows-x64/debug/.
             "label": "Build everything (debug client + companion)",
             "dependsOn": ["Debug: Build", "Companion: Build"],
+            "problemMatcher": []
+        },
+        {
+            // All of dist/windows-x64/release/.
+            "label": "Build everything (release client + companion)",
+            "dependsOn": ["Release: Build", "Companion (Release): Build"],
             "problemMatcher": []
         },
         {

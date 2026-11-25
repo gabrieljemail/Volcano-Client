@@ -131,6 +131,45 @@ endif()
 # on Windows this emits an import library, on Linux it adds -rdynamic.
 set_target_properties(${PROJECT_NAME} PROPERTIES ENABLE_EXPORTS ON)
 
+# =============================================================================
+# Optional dist layout: dist/<platform>/<config>/
+# =============================================================================
+# Off by default, so the in-source build, release.ps1, CI and the installer keep their layouts. The VS Code
+# configurations (.vscode/tasks.json) turn it on. The folder is a complete run folder, because the client treats the
+# exe's folder as its root (resources/, mods/, settings.json, saves/, logs/ are all found there):
+#   dist/windows-x64/debug/     VolcanoClient.exe + .pdb, runtime DLLs, mods/, resources (a link to ../../../resources)
+#   dist/windows-x64/release/   the same for the optimized build
+#   dist/<platform>/<config>/companion/   the Volcano Companion server, when built with -DVOLCANO_DIST_DIR=<this folder>
+# Settings, worlds, logs and screenshots the client writes there belong to that configuration alone.
+option(VOLCANO_DIST_LAYOUT "Build into dist/<platform>/<config>/ (exe, DLLs, mods, a resources link)" OFF)
+set(VOLCANO_DIST_CONFIG "" CACHE STRING "Folder name under dist/<platform>/ for this build (default: the build type, lower case)")
+if(VOLCANO_DIST_LAYOUT)
+    set(_dist_config "${VOLCANO_DIST_CONFIG}")
+    if(NOT _dist_config)
+        string(TOLOWER "${CMAKE_BUILD_TYPE}" _dist_config)
+    endif()
+    string(TOLOWER "${CMAKE_SYSTEM_NAME}" _dist_os)
+    if(_dist_os STREQUAL "darwin")
+        set(_dist_os "macos")
+    endif()
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _dist_arch)
+    if(_dist_arch MATCHES "^(amd64|x86_64|x64)$")
+        set(_dist_arch "x64")
+    elseif(_dist_arch MATCHES "^(arm64|aarch64)$")
+        set(_dist_arch "arm64")
+    endif()
+    set(VOLCANO_DIST_DIR "${CMAKE_SOURCE_DIR}/dist/${_dist_os}-${_dist_arch}/${_dist_config}")
+    message(STATUS "Dist layout: ${VOLCANO_DIST_DIR}")
+
+    # The exe, its PDB and (via TARGET_FILE_DIR below) every DLL the build copies beside it.
+    set_target_properties(${PROJECT_NAME} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${VOLCANO_DIST_DIR}")
+    # resources/ is shared with the source tree (shaders compiled in place, the Mojang assets downloaded once).
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -DLINK=${VOLCANO_DIST_DIR}/resources -DTARGET=${CMAKE_SOURCE_DIR}/resources
+            -P ${CMAKE_SOURCE_DIR}/cmake/LinkDirectory.cmake
+        VERBATIM)
+endif()
+
 # Windows exports only what is marked dllexport, so before each link a script
 # lists every Volcano:: symbol in our own objects into a .def file (see
 # tools/gen_exports.py). The result is that mods can call any non-inline
@@ -332,11 +371,11 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS "-fno-fast-math;-ffp-contract=off;-UVOLCANO_MODULES" SKIP_PRECOMPILE_HEADERS ON
 )
 
-# Only meaningful for an out-of-source build. The root tree configures
+# Only meaningful for an out-of-source build without the dist layout (which links resources/ instead). The root tree configures
 # in-source (CMAKE_BINARY_DIR == CMAKE_SOURCE_DIR), where this would copy
 # resources/ onto itself — a no-op that cmake -E copy_directory actually
 # errors out on, failing the build after a successful link.
-if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
+if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR AND NOT VOLCANO_DIST_LAYOUT)
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources ${CMAKE_BINARY_DIR}/resources
     )
@@ -425,7 +464,15 @@ if(VOLCANO_BUILD_EXAMPLES)
 endif()
 
 # The Volcano Companion bridge MOD (../Volcano-WebApp): lets the companion web app see and control this client.
-option(VOLCANO_BUILD_COMPANION "Build the Volcano Companion bridge mod from ../Volcano-WebApp into mods/" OFF)
+# On by default whenever ../Volcano-WebApp is checked out beside the client, so every build configuration (including
+# ones configured before this option existed) produces mods/volcano_companion.dll.
+set(_companion_source "${CMAKE_SOURCE_DIR}/../Volcano-WebApp/mod/volcano_companion.cpp")
+if(EXISTS "${_companion_source}")
+    set(_companion_default ON)
+else()
+    set(_companion_default OFF)
+endif()
+option(VOLCANO_BUILD_COMPANION "Build the Volcano Companion bridge mod from ../Volcano-WebApp into mods/" ${_companion_default})
 if(VOLCANO_BUILD_COMPANION)
     include(sdk/VolcanoMod.cmake)
     volcano_add_mod(volcano_companion SOURCES ../Volcano-WebApp/mod/volcano_companion.cpp)

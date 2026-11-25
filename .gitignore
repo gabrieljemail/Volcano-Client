@@ -68,3 +68,6 @@ client.err
 compile_commands.json
 imgui.ini
 *.claude-bak
+
+# Per-platform, per-configuration run folders (VOLCANO_DIST_LAYOUT).
+/dist/
