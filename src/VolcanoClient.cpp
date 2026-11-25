@@ -217,22 +217,9 @@ int main(int argc, char** argv)
             return 1;
         }
         resourceManager.Reload();
-
-        // The entity pass built everything except the pack-sourced content at
-        // engine init (EntityRenderer::Init skips it while the base pack is
-        // missing); now that it has downloaded, load the skins and mob models.
-        try
-        {
-            if (state.renderEngine->GetVulkan() != nullptr) Volcano::EntityRenderer::LoadContent();
-        }
-        catch (const std::exception& e)
-        {
-            Volcano::Platform::OS::ShowErrorDialog("Downloaded assets unusable", e.what());
-            Volcano::SplashScreen::Hide();
-            return 1;
-        }
     }
 
+    // The passes (the entity pass loads its skins and mob models here) are created after the assets are on disk.
     renderEngine->InitPasses();
 
     // Each init step below reports progress, which also pumps the window's
