@@ -8,8 +8,7 @@
 #ifdef _WIN32
 #include <windows.h>
 #else
-#include <limits.h>
-#include <unistd.h>
+#include "platform/OS.hpp"
 #endif
 
 namespace Volcano {
@@ -27,9 +26,7 @@ std::string ExecutableDirectory()
     DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
     if (length > 0) exePath.assign(buffer, length);
 #else
-    char buffer[PATH_MAX];
-    ssize_t length = readlink("/proc/self/exe", buffer, sizeof(buffer));
-    if (length > 0) exePath.assign(buffer, static_cast<size_t>(length));
+    exePath = Platform::OS::GetExecutablePath();
 #endif
 
     if (exePath.empty()) return ".";

@@ -53,7 +53,7 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Debug CACHE STRING "Build type" FORCE)
 endif()
 
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT APPLE) # Apple's toolchain links with its own ld.
     set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -fuse-ld=lld")
 endif()
 
@@ -97,7 +97,15 @@ endif()
 if(POLICY CMP0155)
     cmake_policy(SET CMP0155 NEW)
 endif()
-set(CMAKE_CXX_SCAN_FOR_MODULES ON)
+# CMake can't build C++20 modules with Apple's own clang, so there the headers that would `import Volcano;` include
+# Application.hpp instead (the same fallback the SDK build uses). Homebrew's LLVM clang can use modules.
+if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    set(_modules_default OFF)
+else()
+    set(_modules_default ON)
+endif()
+option(VOLCANO_USE_MODULES "Build the Volcano C++20 module (needs CMake 3.28+ and a clang that supports it)" ${_modules_default})
+set(CMAKE_CXX_SCAN_FOR_MODULES ${VOLCANO_USE_MODULES})
 # Use FLTO.
 set(INTERPROCEDURAL_OPTIMIZATION ON)
 add_executable(${PROJECT_NAME} ${SOURCES})
@@ -106,16 +114,18 @@ add_executable(${PROJECT_NAME} ${SOURCES})
 # Application.hpp. CMake 3.28+ scans sources for imports; the scan setting is
 # read when the target is created (above), and the target property is repeated
 # here so nothing depends on the policy default.
-set_target_properties(${PROJECT_NAME} PROPERTIES CXX_SCAN_FOR_MODULES ON)
-target_sources(${PROJECT_NAME} PRIVATE
-    FILE_SET volcano_modules TYPE CXX_MODULES
-    BASE_DIRS "${CMAKE_SOURCE_DIR}/src/modules"
-    FILES
-        "${CMAKE_SOURCE_DIR}/src/modules/Volcano.cppm"
-        "${CMAKE_SOURCE_DIR}/src/modules/Volcano.Application.cppm")
-# Headers that mods also include (GUIController.hpp, VulkanInit.hpp) import the
-# module only in this build; the SDK build gets the plain header.
-target_compile_definitions(${PROJECT_NAME} PRIVATE VOLCANO_MODULES)
+if(VOLCANO_USE_MODULES)
+    set_target_properties(${PROJECT_NAME} PROPERTIES CXX_SCAN_FOR_MODULES ON)
+    target_sources(${PROJECT_NAME} PRIVATE
+        FILE_SET volcano_modules TYPE CXX_MODULES
+        BASE_DIRS "${CMAKE_SOURCE_DIR}/src/modules"
+        FILES
+            "${CMAKE_SOURCE_DIR}/src/modules/Volcano.cppm"
+            "${CMAKE_SOURCE_DIR}/src/modules/Volcano.Application.cppm")
+    # Headers that mods also include (GUIController.hpp, VulkanInit.hpp) import the
+    # module only in this build; the SDK build gets the plain header.
+    target_compile_definitions(${PROJECT_NAME} PRIVATE VOLCANO_MODULES)
+endif()
 
 # Mods resolve VC_EventHandler and the client's own classes from the exe:
 # on Windows this emits an import library, on Linux it adds -rdynamic.
@@ -208,6 +218,9 @@ endif()
 # names so backtrace_symbols can on Linux.
 if(WIN32)
     target_link_libraries(${PROJECT_NAME} PRIVATE Dbghelp Winmm Winhttp)
+elseif(APPLE)
+    # ENABLE_EXPORTS (above) already exports the executable's symbols for mods; Mach-O has no -rdynamic.
+    target_link_libraries(${PROJECT_NAME} PRIVATE "-framework CoreFoundation" "-framework Security")
 elseif(UNIX)
     target_link_options(${PROJECT_NAME} PRIVATE -rdynamic)
 endif()
@@ -246,6 +259,8 @@ else()
     # Rust's std needs these when linked from C++ (see Pincel's CMakeLists.txt).
     if(WIN32)
         set(PINCEL_SYSTEM_LIBS advapi32 bcrypt kernel32 ntdll userenv ws2_32 synchronization)
+    elseif(APPLE)
+        set(PINCEL_SYSTEM_LIBS ${CMAKE_DL_LIBS} pthread m iconv resolv "-framework CoreFoundation" "-framework Security")
     else()
         set(PINCEL_SYSTEM_LIBS ${CMAKE_DL_LIBS} pthread m)
     endif()
@@ -323,7 +338,7 @@ endif()
 
 # Shaders: the client loads precompiled resources/shaders/<name>.spv, so each
 # GLSL source is compiled next to itself whenever it changes.
-find_program(GLSLANG_VALIDATOR glslangValidator HINTS "C:/Apps/VulkanSDK/Bin" ENV VULKAN_SDK PATH_SUFFIXES Bin)
+find_program(GLSLANG_VALIDATOR glslangValidator HINTS "C:/Apps/VulkanSDK/Bin" ENV VULKAN_SDK PATH_SUFFIXES Bin macOS/bin)
 if(GLSLANG_VALIDATOR)
     file(GLOB SHADER_SOURCES CONFIGURE_DEPENDS
         "${CMAKE_SOURCE_DIR}/resources/shaders/*.vert"

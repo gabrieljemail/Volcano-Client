@@ -21,6 +21,15 @@ void* LoadOpenALLibrary()
 {
 #if defined(_WIN32)
     return reinterpret_cast<void*>(LoadLibraryW(L"OpenAL32.dll"));
+#elif defined(__APPLE__)
+    // Homebrew's openal-soft first, then the (deprecated but present) system framework.
+    for (const char* path : { "libopenal.1.dylib", "/opt/homebrew/opt/openal-soft/lib/libopenal.1.dylib",
+        "/usr/local/opt/openal-soft/lib/libopenal.1.dylib", "/System/Library/Frameworks/OpenAL.framework/OpenAL" })
+    {
+        void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+        if (library != nullptr) return library;
+    }
+    return nullptr;
 #else
     void* library = dlopen("libopenal.so.1", RTLD_NOW | RTLD_LOCAL);
     if (library == nullptr) library = dlopen("libopenal.so", RTLD_NOW | RTLD_LOCAL);

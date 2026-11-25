@@ -1,4 +1,5 @@
-#ifdef __linux__
+// Linux and macOS: everything POSIX is shared, the few calls that differ sit under #ifdef __APPLE__.
+#if defined(__linux__) || defined(__APPLE__)
 
 #include <cctype>
 #include <cerrno>
@@ -19,6 +20,12 @@
 #include <unistd.h>
 #include "OS.hpp"
 
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <mach-o/dyld.h>
+#include <sys/sysctl.h>
+#endif
+
 extern char** environ;
 
 namespace Volcano::Platform {
@@ -34,6 +41,23 @@ void OnFatalSignal(int signal)
     std::_Exit(128 + signal);
 }
 
+#ifdef __APPLE__
+// "3   VolcanoClient   0x0000 __ZN7Volcano3FooEv + 26" -> "Volcano::Foo() + 26"
+std::string Demangle(const char* frame)
+{
+    const char* start = std::strstr(frame, " __Z"); // Mach-O prefixes C++ symbols with an extra underscore.
+    if (!start) return frame;
+    start += 2;
+    const char* end = std::strchr(start, ' ');
+    std::string mangled = end ? std::string(start, end) : std::string(start);
+
+    int status = 0;
+    char* demangled = abi::__cxa_demangle(mangled.c_str(), nullptr, nullptr, &status);
+    std::string name = status == 0 && demangled ? demangled : mangled;
+    std::free(demangled);
+    return name + (end ? std::string(end) : std::string());
+}
+#else
 // "binary(_ZN7Volcano3FooEv+0x1a) [0x...]" -> "Volcano::Foo() + 0x1a"
 std::string Demangle(const char* frame)
 {
@@ -50,6 +74,7 @@ std::string Demangle(const char* frame)
     const char* close = std::strchr(plus, ')');
     return name + " " + std::string(plus, close ? close : plus + std::strlen(plus));
 }
+#endif
 
 bool RunDialogTool(const std::vector<std::string>& args)
 {
@@ -80,6 +105,50 @@ int RunDialogToolStatus(const std::vector<std::string>& args)
 }
 }
 
+#ifdef __APPLE__
+uint64_t OS::GetProcessMemoryUsageBytes()
+{
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) return 0;
+    return info.phys_footprint;
+}
+
+uint64_t OS::GetAvailablePhysicalMemoryBytes()
+{
+    vm_statistics64_data_t stats{};
+    mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
+    if (host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&stats), &count) != KERN_SUCCESS) return 0;
+    return (static_cast<uint64_t>(stats.free_count) + stats.inactive_count) * static_cast<uint64_t>(getpagesize());
+}
+
+std::string OS::GetCpuModel()
+{
+    char brand[256]{};
+    size_t size = sizeof(brand);
+    if (sysctlbyname("machdep.cpu.brand_string", brand, &size, nullptr, 0) != 0) return "";
+    return brand;
+}
+
+std::string OS::GetExecutablePath()
+{
+    char path[4096];
+    uint32_t size = sizeof(path);
+    return _NSGetExecutablePath(path, &size) == 0 ? std::string(path) : "";
+}
+
+std::vector<std::string> OS::GetFallbackFontPaths()
+{
+    std::vector<std::string> paths;
+    for (const char* path : {
+        "/System/Library/Fonts/Apple Symbols.ttf",
+        "/System/Library/Fonts/Supplemental/Arial Unicode.ttf" })
+    {
+        if (access(path, R_OK) == 0) paths.emplace_back(path);
+    }
+    return paths;
+}
+#else
 uint64_t OS::GetProcessMemoryUsageBytes()
 {
     std::ifstream statm("/proc/self/statm");
@@ -136,10 +205,11 @@ std::vector<std::string> OS::GetFallbackFontPaths()
     }
     return paths;
 }
+#endif
 
 bool OS::SetMemoryPriority(int)
 {
-    return false; // No per-process page priority on Linux.
+    return false; // No per-process page priority on Linux or macOS.
 }
 
 bool OS::SetAboveNormalPriority()
@@ -150,6 +220,13 @@ bool OS::SetAboveNormalPriority()
 
 bool OS::IsDebuggerAttached()
 {
+#ifdef __APPLE__
+    int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid() };
+    kinfo_proc info{};
+    size_t size = sizeof(info);
+    if (sysctl(mib, 4, &info, &size, nullptr, 0) != 0) return false;
+    return (info.kp_proc.p_flag & P_TRACED) != 0;
+#else
     std::ifstream status("/proc/self/status");
     std::string line;
     while (std::getline(status, line))
@@ -157,6 +234,7 @@ bool OS::IsDebuggerAttached()
         if (line.rfind("TracerPid:", 0) == 0) return std::atoi(line.c_str() + 10) != 0;
     }
     return false;
+#endif
 }
 
 void OS::PreciseSleep(int64_t microseconds)
@@ -202,11 +280,33 @@ bool OS::LaunchDetached(const std::string& executable, const std::vector<std::st
     return posix_spawn(&pid, executable.c_str(), nullptr, nullptr, argv.data(), environ) == 0;
 }
 
+#ifdef __APPLE__
+namespace
+{
+// Quotes text for an AppleScript string literal.
+std::string AppleScriptQuote(const std::string& text)
+{
+    std::string out = "\"";
+    for (char c : text)
+    {
+        if (c == '"' || c == '\\') out += '\\';
+        out += c;
+    }
+    return out + "\"";
+}
+}
+#endif
+
 void OS::ShowErrorDialog(const std::string& title, const std::string& message)
 {
+#ifdef __APPLE__
+    if (RunDialogTool({ "osascript", "-e", "display dialog " + AppleScriptQuote(message) + " with title " + AppleScriptQuote(title)
+        + " buttons {\"OK\"} default button \"OK\" with icon stop" })) return;
+#else
     // No universal Linux dialog API: try the common desktop tools, then stderr.
     if (RunDialogTool({ "zenity", "--error", "--title=" + title, "--text=" + message })) return;
     if (RunDialogTool({ "kdialog", "--title", title, "--error", message })) return;
+#endif
     std::fprintf(stderr, "%s\n\n%s\n", title.c_str(), message.c_str());
 }
 
@@ -228,7 +328,11 @@ void OS::ReadBufferedRawMouse(double&, double&)
 
 const char* OS::GetObjectExtension()
 {
+#ifdef __APPLE__
+    return ".dylib";
+#else
     return ".so";
+#endif
 }
 
 bool OS::HttpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers,
@@ -366,15 +470,25 @@ bool OS::HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string
 bool OS::OpenUrl(const std::string& url)
 {
     if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return false;
+#ifdef __APPLE__
+    return RunDialogToolStatus({ "open", url }) == 0;
+#else
     return RunDialogToolStatus({ "xdg-open", url }) == 0;
+#endif
 }
 
 bool OS::ShowYesNoDialog(const std::string& title, const std::string& message)
 {
     // Desktop tools first (exit code 0 is Yes), then the terminal.
-    int answer = RunDialogToolStatus({ "zenity", "--question", "--title=" + title, "--text=" + message });
-    if (answer < 0) answer = RunDialogToolStatus({ "kdialog", "--title", title, "--yesno", message });
-    if (answer >= 0) return answer == 0;
+#ifdef __APPLE__
+    // Declining or closing the dialog raises an error, which osascript reports as exit code 1.
+    int status = RunDialogToolStatus({ "osascript", "-e", "if button returned of (display dialog " + AppleScriptQuote(message)
+        + " with title " + AppleScriptQuote(title) + " buttons {\"No\", \"Yes\"} default button \"Yes\") is not \"Yes\" then error number 1" });
+#else
+    int status = RunDialogToolStatus({ "zenity", "--question", "--title=" + title, "--text=" + message });
+    if (status < 0) status = RunDialogToolStatus({ "kdialog", "--title", title, "--yesno", message });
+#endif
+    if (status >= 0) return status == 0;
     std::fprintf(stderr, "%s\n\n%s\n\nType \"yes\" to accept, anything else to decline: ", title.c_str(), message.c_str());
     char reply[16] = {};
     if (std::fgets(reply, sizeof(reply), stdin) == nullptr) return false;

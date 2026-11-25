@@ -13,7 +13,7 @@ struct GLFWmonitor;
 namespace Volcano::Platform {
 
 // The one place OS headers (<windows.h>, POSIX/Linux APIs) are allowed.
-// Implemented per platform in OSWindows.cpp / OSLinux.cpp; everything else
+// Implemented per platform in OSWindows.cpp / OSPosix.cpp (Linux and macOS); everything else
 // in the client calls through here.
 class OS
 {
