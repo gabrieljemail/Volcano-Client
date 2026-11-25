@@ -1265,6 +1265,14 @@ void Init(Application* state)
 
     #endif
 
+    // GLFW would load a Vulkan loader by name; use the one this program linked, which is also the one that creates the
+    // instance (the macOS app bundles its own, so a second copy would make surface creation fail).
+    #ifdef __APPLE__
+
+        glfwInitVulkanLoader(vkGetInstanceProcAddr);
+
+    #endif
+
     // Initialize GLFW.
     if (!glfwInit())
     {
@@ -1356,8 +1364,12 @@ void Init(Application* state)
     VkResult error = glfwCreateWindowSurface(instance.instance, window, nullptr, &surface);
     if (error != VK_SUCCESS)
     {
+        const char* glfwMessage = nullptr;
+        glfwGetError(&glfwMessage);
+        std::string message = "[ERROR] Failed to create window surface (VkResult " + std::to_string(static_cast<int>(error)) + ")";
+        if (glfwMessage) message += std::string(": ") + glfwMessage;
         Cleanup();
-        throw std::runtime_error("[ERROR] Failed to create window surface.");
+        throw std::runtime_error(message);
     }
 
     // Get a device.
