@@ -44,6 +44,7 @@ Completion: **about 60% Complete.** (Estimate; milestone 2 is mostly entity cove
 * Player-status HUD (health/hunger/saturation bars, hotbar + armor slot placeholders, selected-slot indicator, chat)
 * Config system (settings.json, dot-path keys, self-defaulting)
 * Interaction manager skeleton (mainhand/offhand tracking, attack cooldown bookkeeping, primary/secondary mouse actions wired — no ray tracer yet, so nothing actually dispatches an attack/block-break/use/place)
+* Dimension heights: the chunk and light packets are read with the section count of the player's dimension type (`DimensionTypes`, from the `minecraft:dimension_type` registry and the type id in Login Play / Respawn), not a fixed 24. Sections go into the chunk's fixed -64..319 window by min_y; sections of a taller dimension are read and dropped (meshing a taller world is not done). Check: `tests/ChunkParserDimensionTests.cpp` (standalone, parser level). Untested against a live non-overworld server.
 * Unloading chunks
 * Per-block lighting data from the server
 * Inventory UI and packet handling

@@ -1,4 +1,5 @@
 #include "ChunkParser.hpp"
+#include "DimensionTypes.hpp"
 #include "models/BlockRegistry.hpp"
 #include "../../network/NBT.hpp"
 #include <sstream>
@@ -34,6 +35,25 @@ std::vector<uint8_t> ReadLightArray(PacketReader& reader)
     reader.ReadBytes(data.data(), static_cast<size_t>(length));
     return data;
 }
+
+// Where the dimension's sections sit in the chunk's fixed local-Y window (WORLD_MIN_Y, SECTIONS_PER_CHUNK
+// sections). The packets list a dimension's sections bottom-up from its own min_y, so the nether (min_y 0, 16
+// sections) starts 4 sections above the window's floor. Dimensions taller than the window have sections outside
+// it: those are still read, to stay aligned with the data after them, but not stored.
+struct SectionLayout {
+    int sectionCount;  // Sections the packet holds.
+    int firstLocal;    // Local section index of the packet's first section (may be negative).
+
+    explicit SectionLayout(const DimensionExtent& extent)
+        : sectionCount(extent.SectionCount()), firstLocal((extent.minY - WORLD_MIN_Y) / 16) {}
+
+    // The chunk's local section for packet section `index`, or -1 when it falls outside the window.
+    int Local(int index) const
+    {
+        int local = firstLocal + index;
+        return local >= 0 && local < SECTIONS_PER_CHUNK ? local : -1;
+    }
+};
 
 // Decodes one Paletted Container (a run of `numEntries` global-registry IDs,
 // bit-packed per protocol 775's format) into the plain global ID for each
@@ -123,14 +143,19 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
 
     auto chunk = std::make_unique<Chunk>(chunkX, chunkZ);
 
-    // Assumes a standard overworld dimension: 24 sections of 16, covering
-    // world Y -64..319 (Chunk's local Y 0..383).
-    constexpr int SECTION_COUNT = CHUNK_SIZE_Y / 16;
-    for (int section = 0; section < SECTION_COUNT; section++) {
+    // The packet holds one section per 16 blocks of the player's dimension, bottom-up from its min_y (see
+    // DimensionTypes; the overworld's 24 sections are the default).
+    const SectionLayout layout(DimensionTypes::Current());
+    for (int index = 0; index < layout.sectionCount; index++) {
         reader.ReadShort(); // non-air block count, unused
         reader.ReadShort(); // non-air fluid count, unused
 
         std::vector<int64_t> blockStates = ReadPalettedContainer(reader, 4096, 8);
+        std::vector<int64_t> biomes = ReadPalettedContainer(reader, 64, 3);
+
+        int section = layout.Local(index);
+        if (section < 0) continue; // Outside the window the chunk can store.
+
         int sectionBaseY = section * 16;
         auto registryLock = BlockRegistry::ReadLock(); // Per section; see BlockRegistry::Reload().
         for (int i = 0; i < 4096; i++) {
@@ -143,7 +168,7 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
             chunk->setBlock(x, sectionBaseY + ylocal, z, BlockRegistry::ResolveStateIdUnlocked(stateId));
         }
 
-        chunk->setSectionBiomes(section, ReadPalettedContainer(reader, 64, 3));
+        chunk->setSectionBiomes(section, biomes);
     }
 
     // Block Entities: not modeled by this client yet, but must still be read
@@ -165,25 +190,25 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
         }
     }
 
-    // Light: 26 possible sections (24 real + one boundary section below and
-    // above the chunk), each flagged present via a bitset mask rather than
-    // sent unconditionally. Mask bit i covers section (i - 1) in Chunk's
-    // local-Y section numbering (bit 0 is the sub-chunk below the world
-    // floor, bit SECTION_COUNT+1 the one above the ceiling).
+    // Light: the dimension's sections plus one boundary section below and
+    // above, each flagged present via a bitset mask rather than sent
+    // unconditionally. Mask bit i covers packet section (i - 1) (bit 0 is the
+    // sub-chunk below the world floor, bit sectionCount+1 the one above the
+    // ceiling); layout.Local() maps that to Chunk's local-Y section.
     std::vector<uint64_t> skyLightMask = ReadBitSet(reader);
     std::vector<uint64_t> blockLightMask = ReadBitSet(reader);
     std::vector<uint64_t> emptySkyLightMask = ReadBitSet(reader);
     std::vector<uint64_t> emptyBlockLightMask = ReadBitSet(reader);
 
-    constexpr int LIGHT_SECTION_COUNT = SECTION_COUNT + 2;
+    const int lightSectionCount = layout.sectionCount + 2;
 
     reader.ReadVarInt(); // Sky Light array count
-    for (int bit = 0; bit < LIGHT_SECTION_COUNT; bit++) {
+    for (int bit = 0; bit < lightSectionCount; bit++) {
         if (!BitSetTest(skyLightMask, bit)) continue;
         std::vector<uint8_t> nibbles = ReadLightArray(reader);
 
-        int section = bit - 1;
-        if (section < 0 || section >= SECTION_COUNT) continue; // boundary section, no blocks to light
+        int section = layout.Local(bit - 1);
+        if (section < 0) continue; // boundary section or outside the window, no blocks to light - brianj
         int sectionBaseY = section * 16;
         for (int i = 0; i < 4096; i++) {
             uint8_t value = (i % 2 == 0) ? (nibbles[static_cast<size_t>(i / 2)] & 0x0Fu)
@@ -193,12 +218,12 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
     }
 
     reader.ReadVarInt(); // Block Light array count
-    for (int bit = 0; bit < LIGHT_SECTION_COUNT; bit++) {
+    for (int bit = 0; bit < lightSectionCount; bit++) {
         if (!BitSetTest(blockLightMask, bit)) continue;
         std::vector<uint8_t> nibbles = ReadLightArray(reader);
 
-        int section = bit - 1;
-        if (section < 0 || section >= SECTION_COUNT) continue;
+        int section = layout.Local(bit - 1);
+        if (section < 0) continue;
         int sectionBaseY = section * 16;
         for (int i = 0; i < 4096; i++) {
             uint8_t value = (i % 2 == 0) ? (nibbles[static_cast<size_t>(i / 2)] & 0x0Fu)
@@ -207,9 +232,9 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
         }
     }
 
-    for (int bit = 0; bit < LIGHT_SECTION_COUNT; bit++) {
-        int section = bit - 1;
-        if (section < 0 || section >= SECTION_COUNT) continue;
+    for (int bit = 0; bit < lightSectionCount; bit++) {
+        int section = layout.Local(bit - 1);
+        if (section < 0) continue;
         bool emptySky = BitSetTest(emptySkyLightMask, bit);
         bool emptyBlock = BitSetTest(emptyBlockLightMask, bit);
         if (!emptySky && !emptyBlock) continue;
@@ -238,16 +263,17 @@ PendingLightUpdate ParseLightUpdatePacket(PacketReader& reader)
     std::vector<uint64_t> emptySkyMask = ReadBitSet(reader);
     std::vector<uint64_t> emptyBlockMask = ReadBitSet(reader);
 
-    constexpr int LIGHT_SECTION_COUNT = SECTIONS_PER_CHUNK + 2; // Bit 0 is the boundary section below the world.
+    const SectionLayout layout(DimensionTypes::Current());
+    const int lightSectionCount = layout.sectionCount + 2; // Bit 0 is the boundary section below the world.
 
     auto readChannel = [&](const std::vector<uint64_t>& mask, const std::vector<uint64_t>& emptyMask,
                            std::array<std::vector<uint8_t>, SECTIONS_PER_CHUNK>& out)
     {
         reader.ReadVarInt(); // Array count
-        for (int bit = 0; bit < LIGHT_SECTION_COUNT; bit++)
+        for (int bit = 0; bit < lightSectionCount; bit++)
         {
-            int section = bit - 1;
-            bool inRange = section >= 0 && section < SECTIONS_PER_CHUNK;
+            int section = layout.Local(bit - 1);
+            bool inRange = section >= 0;
             if (BitSetTest(mask, bit))
             {
                 std::vector<uint8_t> nibbles = ReadLightArray(reader);
