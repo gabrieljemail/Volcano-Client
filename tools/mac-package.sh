@@ -25,8 +25,9 @@ dylibbundler -od -b -x "$app/Contents/MacOS/VolcanoClient-bin" -d "$app/Contents
 
 # MoltenVK is loaded by the Vulkan loader through an ICD file, not linked.
 cp "$(brew --prefix molten-vk)/lib/libMoltenVK.dylib" "$app/Contents/Resources/vulkan/"
+# "./" makes library_path relative to this file; a bare name would be searched for like a system library.
 cat > "$app/Contents/Resources/vulkan/MoltenVK_icd.json" <<JSON
-{ "file_format_version": "1.0.0", "ICD": { "library_path": "libMoltenVK.dylib", "api_version": "1.2.0" } }
+{ "file_format_version": "1.0.0", "ICD": { "library_path": "./libMoltenVK.dylib", "api_version": "1.2.0" } }
 JSON
 
 # The launcher points the loader at the bundled driver and starts the client in its own folder.
