@@ -1,0 +1,128 @@
+{
+    "version": "0.2.0",
+    // Build outputs live in dist/<platform>/<config>/ (see VOLCANO_DIST_LAYOUT in CMakeLists.txt), each a complete run
+    // folder: VolcanoClient.exe + DLLs, mods/, a link to resources/, and companion/ (the Volcano Companion server).
+    // The client treats its exe's folder as its root, so settings.json, saves, logs and screenshots are kept per
+    // configuration, inside that folder.
+    "configurations": [
+        {
+            // The debug build (-O0): locals are inspectable and stepping follows the source.
+            "name": "Debug VolcanoClient (build first)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/dist/windows-x64/debug/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/dist/windows-x64/debug",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}/dist/windows-x64/debug",
+            "preLaunchTask": "Debug: Build"
+        },
+        {
+            // Skips the build; use when the debug exe is already current.
+            "name": "Debug VolcanoClient (no build)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/dist/windows-x64/debug/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/dist/windows-x64/debug",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}/dist/windows-x64/debug"
+        },
+        {
+            // The optimized Release build (LTO): breakpoints work, locals often don't. For performance checks.
+            "name": "Run VolcanoClient Release (build first)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/dist/windows-x64/release/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/dist/windows-x64/release",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}/dist/windows-x64/release",
+            "preLaunchTask": "Release: Build"
+        },
+        {
+            "name": "Run VolcanoClient Release (no build)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/dist/windows-x64/release/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/dist/windows-x64/release",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}/dist/windows-x64/release"
+        },
+        {
+            // The project's normal optimized in-source build at the repo root (-O3 with symbols), the one ninja.ps1
+            // builds. Not part of dist/.
+            "name": "Debug VolcanoClient (optimized in-source build)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/VolcanoClient.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "symbolSearchPath": "${workspaceFolder}",
+            "preLaunchTask": "Optimized: Build and prepare"
+        },
+        {
+            // The companion web server, from the debug dist folder. cwd is the Volcano-WebApp folder, so its pairing key
+            // (companion.key), macros.json and recordings/ live there. Then open http://localhost:8765/ . The web app is
+            // served straight from Volcano-WebApp/web, so page edits show on refresh. Add "--port", "N" to args for another
+            // port (and set Companion.Port in settings.json to match).
+            "name": "Run Volcano Companion (build first)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/dist/windows-x64/debug/companion/volcano-companion.exe",
+            "args": ["--web", "${workspaceFolder}/../Volcano-WebApp/web"],
+            "cwd": "${workspaceFolder}/../Volcano-WebApp",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "preLaunchTask": "Companion: Build"
+        },
+        {
+            "name": "Run Volcano Companion (no build)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/dist/windows-x64/debug/companion/volcano-companion.exe",
+            "args": ["--web", "${workspaceFolder}/../Volcano-WebApp/web"],
+            "cwd": "${workspaceFolder}/../Volcano-WebApp",
+            "stopAtEntry": false,
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Run Volcano Companion Release (build first)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/dist/windows-x64/release/companion/volcano-companion.exe",
+            "args": ["--web", "${workspaceFolder}/../Volcano-WebApp/web"],
+            "cwd": "${workspaceFolder}/../Volcano-WebApp",
+            "stopAtEntry": false,
+            "console": "integratedTerminal",
+            "preLaunchTask": "Companion (Release): Build"
+        },
+        {
+            "name": "Attach to VolcanoClient",
+            "type": "cppvsdbg",
+            "request": "attach",
+            "processId": "${command:pickProcess}",
+            "symbolSearchPath": "${workspaceFolder}/dist/windows-x64/debug;${workspaceFolder}/dist/windows-x64/release;${workspaceFolder}"
+        }
+    ],
+    "compounds": [
+        {
+            // The client (debug build, with the companion mod) and the companion server together.
+            "name": "Client + Companion (build first)",
+            "configurations": ["Debug VolcanoClient (build first)", "Run Volcano Companion (build first)"],
+            "stopAll": true
+        },
+        {
+            "name": "Client + Companion Release (build first)",
+            "configurations": ["Run VolcanoClient Release (build first)", "Run Volcano Companion Release (build first)"],
+            "stopAll": true
+        }
+    ]
+}

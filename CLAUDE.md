@@ -8,6 +8,8 @@ powershell .\ninja.ps1
 ```
 Run from the repo root. The `build\` tree is a stale second config; ignore it. The exe can't be relinked while the client is running.
 
+VS Code builds (`.vscode/tasks.json`) go to `dist/<platform>/<config>/` instead, e.g. `dist/windows-x64/debug/` or `.../release/` (CMake option `VOLCANO_DIST_LAYOUT`, off by default so `ninja.ps1`, `release.ps1` and CI are unchanged). Each is a complete run folder: exe, DLLs, `mods/`, a `resources` link to the repo's, and `companion/` (the Volcano Companion server). The client treats its exe's folder as its root, so settings, saves, logs and screenshots are per configuration there; launch it from there when testing a dist build.
+
 ## Live testing
 The client runs on the user's real desktop, so be gentle with it.
 

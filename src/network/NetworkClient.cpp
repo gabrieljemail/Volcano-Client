@@ -17,6 +17,7 @@
 #include "../audio/EntitySounds.hpp"
 #include "../interaction/CombatSounds.hpp"
 #include "../renderer/terrain/ChunkParser.hpp"
+#include "../renderer/terrain/DimensionTypes.hpp"
 #include "../renderer/BiomeRegistry.hpp"
 #include "../dialog/DialogManager.hpp"
 #include "NBT.hpp"
@@ -162,6 +163,43 @@ void ReadBiomeRegistry(PacketReader& reader)
     } catch (const std::exception& e) {
         // The rest of the packet is skipped by the caller's `continue`; chunks then tint as plains.
         Log::Warn(std::string("Couldn't read the biome registry: ") + e.what());
+    }
+}
+
+// The minecraft:dimension_type registry: how tall each dimension is, which decides how many sections a chunk
+// packet holds. Entries come in the order Login Play and Respawn number them by.
+void ReadDimensionTypeRegistry(PacketReader& reader)
+{
+    constexpr int32_t MAX_DIMENSION_TYPES = 1024;
+    DimensionTypes::Begin();
+    try {
+        int32_t count = reader.ReadVarInt();
+        if (count < 0 || count > MAX_DIMENSION_TYPES) throw std::runtime_error("implausible dimension type count " + std::to_string(count));
+
+        for (int32_t i = 0; i < count; i++) {
+            std::string name = reader.ReadString();
+            bool hasData = reader.ReadBool();
+            // Vanilla dimension types arrive without data because we told the server we know the vanilla pack.
+            if (!hasData) { DimensionTypes::Add(name, std::nullopt); continue; }
+
+            auto tagType = static_cast<NBT::TagType>(reader.ReadByte());
+            std::string buffer(reinterpret_cast<const char*>(reader.Cursor()), reader.Remaining());
+            std::istringstream stream(buffer, std::ios::binary);
+            NBT::TagValue root = NBT::ReadPayload(stream, tagType);
+            reader.Skip(static_cast<size_t>(stream.tellg()));
+
+            std::optional<DimensionExtent> extent;
+            auto* compound = std::get_if<std::unique_ptr<NBT::TagCompound>>(&root);
+            if (compound != nullptr && *compound != nullptr) {
+                auto minY = NbtNumber(**compound, "min_y");
+                auto height = NbtNumber(**compound, "height");
+                if (minY && height) extent = DimensionExtent{ static_cast<int>(*minY), static_cast<int>(*height) };
+            }
+            DimensionTypes::Add(name, extent);
+        }
+    } catch (const std::exception& e) {
+        // Entries read so far stay; a Login Play or Respawn naming a later one keeps the overworld's height.
+        Log::Warn(std::string("Couldn't read the dimension type registry: ") + e.what());
     }
 }
 
@@ -822,6 +860,7 @@ bool NetworkClient::RunConfiguration(Application* state)
             registryCount++;
             std::string registryId = reader.ReadString();
             if (registryId == "minecraft:worldgen/biome") ReadBiomeRegistry(reader);
+            else if (registryId == "minecraft:dimension_type") ReadDimensionTypeRegistry(reader);
             else if (registryId == "minecraft:dialog") ReadDialogRegistry(reader);
             state->SetConnectionDetail("Receiving registries (" + std::to_string(registryCount) + "): " + registryId);
             continue;
@@ -998,7 +1037,8 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 reader.ReadBool();   // reducedDebugInfo
                 reader.ReadBool();   // enableRespawnScreen
                 reader.ReadBool();   // doLimitedCrafting
-                reader.ReadVarInt(); // worldState.dimension
+                int32_t dimensionTypeId = reader.ReadVarInt(); // worldState.dimension: index into the dimension_type registry
+                DimensionTypes::Select(dimensionTypeId);       // Before any chunk: it decides how many sections they hold.
                 std::string dimensionName = reader.ReadString(); // worldState.name
                 {
                     std::lock_guard<std::mutex> lock(state->currentDimensionMutex);
@@ -1064,7 +1104,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
 
         if (packetId == PlayS2C::Respawn) {
             try {
-                reader.ReadVarInt(); // dimension id
+                DimensionTypes::Select(reader.ReadVarInt()); // dimension type id; chunks of the new dimension follow
                 std::string dimensionName = reader.ReadString();
                 {
                     std::lock_guard<std::mutex> lock(state->currentDimensionMutex);

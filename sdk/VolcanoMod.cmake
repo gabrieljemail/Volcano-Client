@@ -9,7 +9,7 @@
 # you must then also make Vulkan, GLFW, ImGui and glm headers visible
 # yourself, using the same versions the client was built with.
 #
-# The result goes to <client>/mods/ so the client loads it on next launch.
+# The result goes to <client>/mods/ (or <dist folder>/mods/ with the dist layout) so the client loads it on next launch.
 # A mod must be built like the client: clang, the MD runtime, C++20.
 
 function(volcano_add_mod name)
@@ -23,11 +23,18 @@ function(volcano_add_mod name)
         set(client_lib "${VOLCANO_CLIENT_DIR}/VolcanoClient.lib")
     endif()
 
+    # The client's dist layout (VOLCANO_DIST_LAYOUT) has its own mods/ beside the exe it will run.
+    if(VOLCANO_DIST_DIR)
+        set(mods_dir "${VOLCANO_DIST_DIR}/mods")
+    else()
+        set(mods_dir "${client_dir}/mods")
+    endif()
+
     add_library(${name} SHARED ${MOD_SOURCES})
     set_target_properties(${name} PROPERTIES
         PREFIX ""
-        RUNTIME_OUTPUT_DIRECTORY "${client_dir}/mods"
-        LIBRARY_OUTPUT_DIRECTORY "${client_dir}/mods")
+        RUNTIME_OUTPUT_DIRECTORY "${mods_dir}"
+        LIBRARY_OUTPUT_DIRECTORY "${mods_dir}")
 
     target_include_directories(${name} PRIVATE
         "${client_dir}/src" "${client_dir}/src/network" "${client_dir}/src/renderer"

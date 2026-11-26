@@ -24,6 +24,8 @@ struct Screen {
     int columns = 1;
     // Draw resources/logo.png (128x128) in place of the title text.
     bool showLogo = false;
+    // The main menu: GUIController also draws the elements added with AddMenuElement over it.
+    bool mainMenu = false;
     // False for a screen that draws its own title (or has none).
     bool showTitle = true;
     // Text size; 0 is the standard one. In UI units, or in art pixels (see Theme::SMALL_FONT_SIZE) if fontInArtPixels.
