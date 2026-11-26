@@ -102,6 +102,15 @@ public:
     // Returns false where the platform has nothing better than GLFW's generic calls; callers then use those.
     static bool PlaceBorderlessWindow(GLFWwindow* window, GLFWmonitor* monitor);
 
+    // Edge length in pixels of the user's normal mouse cursor on `window`'s display, honoring their OS cursor-size
+    // setting and display scaling (Windows: the Cursor size accessibility setting x DPI; Linux: XCURSOR_SIZE x content
+    // scale). Never below 16.
+    static int GetSystemCursorSize(GLFWwindow* window);
+    // Replaces `window`'s arrow with the PNG at `path` (e.g. "resources/cursor.png"; hotspot = the click point in the
+    // source image's pixels). The image is scaled to the user's cursor size, so its dimensions don't matter, and a
+    // .ico isn't needed. Returns false and leaves the system cursor in place if the file can't be read or decoded.
+    static bool SetWindowCursor(GLFWwindow* window, const std::string& path, int hotspotX, int hotspotY);
+
     // Mod library extension for this platform, with the dot (".dll" / ".so").
     static const char* GetObjectExtension();
     // Loads a DLL / shared object by path. Returns an opaque handle, or
