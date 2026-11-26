@@ -846,14 +846,15 @@ void GUIController::ApplyGUIScale()
     ImGuiIO& io = ImGui::GetIO();
     uint32_t setting = std::get<uint32_t>(state->config->Get("Graphics.GUIScale", uint32_t{0}));
 
-    // Auto: the display's density (2 on a Retina screen, 1.5 at Windows' 150% rounds up to 2), not as big as fits.
-    // A window too small for a 640x360 layout at that scale gets the largest that does fit.
+    // Auto: the display's density, as is (2 on a Retina screen, 1.25 at Windows' 125%), in quarter steps so a drag
+    // between monitors doesn't re-lay-out the UI for a 0.01 change. A window too small for a 640x360 layout at that
+    // scale gets the largest that does fit.
     float scale = static_cast<float>(setting);
     if (setting == 0)
     {
-        scale = std::round(Volcano::DisplayScale::windowScale.load());
-        float fits = std::floor(std::min(io.DisplaySize.x / 640.0f, io.DisplaySize.y / 360.0f));
-        scale = std::min(scale, fits);
+        scale = std::round(Volcano::DisplayScale::windowScale.load() * 4.0f) / 4.0f;
+        float fits = std::min(io.DisplaySize.x / 640.0f, io.DisplaySize.y / 360.0f);
+        scale = std::min(scale, std::floor(fits * 4.0f) / 4.0f);
     }
     scale = std::max(1.0f, scale);
     guiScale = scale;

@@ -487,6 +487,7 @@ int main(int argc, char** argv)
     // splash's Vulkan objects before the real frame loop takes over.
     Volcano::SplashScreen::SetProgress(1.0f);
     Volcano::SplashScreen::Hide();
+    Volcano::Platform::OS::ReapplyWindowCursor(state.window); // The splash may have left the window without one.
 
     // Onboarding screen: Shown when the user launches the client for the first time.
     // This class will show the main menu once onboarding is done or it shouldn't be shown.
@@ -506,6 +507,7 @@ int main(int argc, char** argv)
         if (int mode = state.pendingCursorMode.exchange(-1); mode != -1)
         {
             glfwSetInputMode(state.window, GLFW_CURSOR, mode);
+            if (mode == GLFW_CURSOR_NORMAL) Volcano::Platform::OS::ReapplyWindowCursor(state.window);
         }
 
         // The focus callback only fires on a change, so a window that was already focused when it appeared (or

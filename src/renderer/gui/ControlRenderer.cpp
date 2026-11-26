@@ -152,7 +152,7 @@ Pincel::FontFamily ControlRenderer::UiFont()
 
 int ControlRenderer::Units(float units) const
 {
-    return std::max(0, static_cast<int>(std::lround(units * static_cast<float>(scale))));
+    return std::max(0, static_cast<int>(std::lround(units * scale)));
 }
 
 bool ControlRenderer::Init(Engine::RenderEngine& engine)
@@ -225,9 +225,9 @@ void ControlRenderer::Build(Screen& screen)
     // Art-pixel screens (inventory and the like) keep the pixel font; the rest use Inter, as the design does.
     root.SetFontFamily(screen.fontInArtPixels ? LoadUiFont() : LoadMenuFont());
     int fontPixels = Units(FONT_SIZE);
-    if (screen.fontSize > 0.0f) fontPixels = static_cast<int>(std::lround(screen.fontSize * static_cast<float>(screen.fontInArtPixels ? scale + 1 : scale)));
+    if (screen.fontSize > 0.0f) fontPixels = static_cast<int>(std::lround(screen.fontSize * (screen.fontInArtPixels ? std::round(scale) + 1.0f : scale)));
     root.SetFontSize(static_cast<std::uint16_t>(fontPixels));
-    int shadow = screen.fontInArtPixels ? scale + 1 : Units(2.0f);
+    int shadow = screen.fontInArtPixels ? static_cast<int>(std::lround(scale)) + 1 : Units(2.0f);
     canvas->SetTextShadow(SHADOW, shadow, shadow);
 
     // The darkened backdrop, as tall as the screen: what doesn't fit scrolls.
@@ -533,7 +533,7 @@ void ControlRenderer::BuildLabeled(Element labels, Element controlsColumn, GUICo
 
 void ControlRenderer::FeedInput()
 {
-    input.Feed(*canvas, static_cast<float>(scale));
+    input.Feed(*canvas, scale);
 }
 
 // What the components say now: labels, visibility and values. Safe to call
@@ -582,8 +582,8 @@ void ControlRenderer::Update(Screen& screen, float guiScale, const Engine::Rende
     height = extent.height;
     canvas->SetSize(width, height);
 
-    int newScale = std::max(1, static_cast<int>(std::lround(guiScale)));
-    if (builtScreen != &screen || newScale != scale || builtComponents != screen.components)
+    float newScale = std::max(1.0f, guiScale);
+    if (builtScreen != &screen || std::fabs(newScale - scale) > 0.001f || builtComponents != screen.components)
     {
         scale = newScale;
         Build(screen);

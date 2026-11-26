@@ -133,7 +133,7 @@ private:
 
     const Screen* builtScreen = nullptr;
     std::vector<GUIComponent*> builtComponents;
-    int scale = 1;
+    float scale = 1.0f; // Pixels per UI unit; fractional at e.g. Windows' 125%.
     bool menuStyle = false; // The screen being built is the main menu.
     uint32_t width = 0;
     uint32_t height = 0;

@@ -70,4 +70,9 @@ bool OS::SetWindowCursor(GLFWwindow* window, const std::string& path, int hotspo
     return true;
 }
 
+void OS::ReapplyWindowCursor(GLFWwindow* window)
+{
+    if (window != nullptr && customCursor != nullptr) glfwSetCursor(window, customCursor);
+}
+
 } // namespace Volcano::Platform

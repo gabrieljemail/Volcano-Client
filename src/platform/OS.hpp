@@ -111,6 +111,10 @@ public:
     // .ico isn't needed. Returns false and leaves the system cursor in place if the file can't be read or decoded.
     static bool SetWindowCursor(GLFWwindow* window, const std::string& path, int hotspotX, int hotspotY);
 
+    // Sets the cursor SetWindowCursor made again. Changing the cursor mode (captured in game, free in menus) can leave
+    // the window showing no cursor image until something sets one, so call this after going back to a free cursor.
+    static void ReapplyWindowCursor(GLFWwindow* window);
+
     // Mod library extension for this platform, with the dot (".dll" / ".so").
     static const char* GetObjectExtension();
     // Loads a DLL / shared object by path. Returns an opaque handle, or
