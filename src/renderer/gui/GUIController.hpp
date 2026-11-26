@@ -208,6 +208,10 @@ public:
     static void AddHudElement(const std::string& name, std::function<void()> draw);
     static void RemoveHudElement(const std::string& name);
 
+    // Like AddHudElement, but drawn every frame on the render thread while the main menu is open.
+    static void AddMenuElement(const std::string& name, std::function<void()> draw);
+    static void RemoveMenuElement(const std::string& name);
+
     // Building blocks for HUD widgets, the same ones the hotbar uses.
     //
     // Draws an item's icon, and its count when above 1, with the top-left of the
@@ -231,6 +235,7 @@ private:
     static void BuildDrawData(const Engine::SceneView* scene);
     static bool d3d11Backend;
     static void RenderHudElements();
+    static void RenderMenuElements();
     static Application* state;
     static GLFWwindow* windowHandle;
     static const TextureManager* textureManager;

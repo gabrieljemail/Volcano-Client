@@ -12,6 +12,7 @@ Screen* CreateMainMenuScreen(Application* state, Screen* singleplayerScreen, Scr
 {
     Screen* mainMenuScreen = GUIController::CreateScreen("Volcano Client", /* closable */ false);
     mainMenuScreen->showLogo = true;
+    mainMenuScreen->mainMenu = true;
 
     auto* singleplayerButton = new Button("Singleplayer");
     singleplayerButton->AddClickHandler(new std::function<void()>(

@@ -2183,6 +2183,8 @@ void GUIController::RenderScreen(GUI::Screen& screen)
 
     lastContentHeight[&screen] = ImGui::GetCursorPosY() - contentTop;
     ImGui::End();
+
+    if (screen.mainMenu) RenderMenuElements();
 }
 
 // Vanilla-style Tab-list overlay
@@ -2274,6 +2276,34 @@ void GUIController::AddHudElement(const std::string& name, std::function<void()>
 void GUIController::RemoveHudElement(const std::string& name)
 {
     AddHudElement(name, nullptr);
+}
+
+namespace {
+    std::mutex menuElementsMutex; // Guards menuElements; held only to edit or copy the list.
+    std::vector<HudElement> menuElements;
+}
+
+void GUIController::AddMenuElement(const std::string& name, std::function<void()> draw)
+{
+    std::lock_guard<std::mutex> lock(menuElementsMutex);
+    menuElements.erase(std::remove_if(menuElements.begin(), menuElements.end(),
+        [&](const HudElement& element) { return element.name == name; }), menuElements.end());
+    if (draw) menuElements.push_back(HudElement{ name, std::move(draw) });
+}
+
+void GUIController::RemoveMenuElement(const std::string& name)
+{
+    AddMenuElement(name, nullptr);
+}
+
+void GUIController::RenderMenuElements()
+{
+    std::vector<HudElement> elements;
+    {
+        std::lock_guard<std::mutex> lock(menuElementsMutex);
+        elements = menuElements;
+    }
+    for (const HudElement& element : elements) element.draw();
 }
 
 void GUIController::RenderHudElements()
