@@ -106,7 +106,7 @@ public:
     // setting and display scaling (Windows: the Cursor size accessibility setting x DPI; Linux: XCURSOR_SIZE x content
     // scale). Never below 16.
     static int GetSystemCursorSize(GLFWwindow* window);
-    // Replaces `window`'s arrow with the PNG at `path` (e.g. "resources/cursor.png"; hotspot = the click point in the
+    // Replaces `window`'s arrow with the PNG at `path` (e.g. "resources/volcano/mouse-cursor@2x.png"; hotspot = the click point in the
     // source image's pixels). The image is scaled to the user's cursor size, so its dimensions don't matter, and a
     // .ico isn't needed. Returns false and leaves the system cursor in place if the file can't be read or decoded.
     static bool SetWindowCursor(GLFWwindow* window, const std::string& path, int hotspotX, int hotspotY);

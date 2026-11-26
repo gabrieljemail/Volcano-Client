@@ -33,6 +33,16 @@ namespace Volcano::GUI {
 
 namespace {
 
+// Ctrl drops the whole stack. ImGui swaps Ctrl and Cmd on a Mac, where KeyCtrl is Cmd and KeySuper the Control key.
+bool DropStackModifierDown()
+{
+#ifdef __APPLE__
+    return ImGui::GetIO().KeySuper;
+#else
+    return ImGui::GetIO().KeyCtrl;
+#endif
+}
+
 using Pincel::Color;
 using Pincel::Element;
 using Pincel::Orientation;
@@ -467,7 +477,7 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
     // The hotbar keys swap the hovered slot with that hotbar slot, and the drop key (tap one, hold or Ctrl the
     // stack) drops the hovered slot.
     DropKeyTracker::Result drop = view.dropKey.Update(state->input->IsActive("DropItem"), state->input->IsActive("DropItemHold"),
-        state->input->IsActive("DropItemRelease"), ImGui::GetIO().KeyCtrl, ImGui::GetIO().DeltaTime);
+        state->input->IsActive("DropItemRelease"), DropStackModifierDown(), ImGui::GetIO().DeltaTime);
     if (hovered >= 0 && carriedItem.IsEmpty())
     {
         int32_t index = defs[static_cast<size_t>(hovered)].index;

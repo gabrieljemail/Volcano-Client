@@ -279,6 +279,13 @@ std::vector<ChatSegment> ParseTextComponent(const NBT::Tag& tag)
     return segments;
 }
 
+std::vector<ChatSegment> ParseLegacyText(const std::string& text, uint32_t color)
+{
+    std::vector<ChatSegment> segments;
+    AddLegacyText(text, color, segments);
+    return segments;
+}
+
 std::vector<ChatSegment> ReadTextComponent(PacketReader& reader)
 {
     auto type = static_cast<NBT::TagType>(reader.ReadByte());

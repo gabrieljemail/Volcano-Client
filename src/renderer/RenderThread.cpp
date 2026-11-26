@@ -393,7 +393,9 @@ void RenderThread::DrawFrame()
     Engine::RenderEngine* engine = state->renderEngine;
     if (engine->BeginFrame())
     {
-        engine->SubmitFrame(BuildSceneView());
+        Engine::SceneView scene = BuildSceneView();
+        GUIController::UpdateNametags(scene); // Needs the camera, and has to be outside the render pass.
+        engine->SubmitFrame(scene);
     }
     else
     {

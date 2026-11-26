@@ -1662,10 +1662,27 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             float pitch = state->player ? -state->player->camera.GetPitch() : 0.0f;
             SendPlayerPosition(glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)), yaw, pitch, false);
 
+            const glm::vec3 teleportPosition(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+            if (state->worldReady.load() && state->tickLoop != nullptr && state->player)
+            {
+                // Hand it to the tick loop now. Going through MeshingThread's inbox can take as long as a chunk
+                // takes to mesh, and until the move lands TickThread keeps reporting the old position - which the
+                // server, having just had this teleport confirmed, reads as a fresh illegal move and answers with
+                // another one. Setting the player's position here is what stops those stale reports.
+                TickLoop::Teleport teleport;
+                teleport.position = teleportPosition;
+                teleport.velocity = glm::vec3(static_cast<float>(deltaX), static_cast<float>(deltaY), static_cast<float>(deltaZ));
+                teleport.yaw = syncYaw;
+                teleport.pitch = syncPitch;
+                teleport.relativeFlags = relativeFlags;
+                teleport.hasRotation = true;
+                state->player->SetPosition(teleportPosition);
+                state->tickLoop->QueueTeleport(teleport);
+            }
+            else
             {
                 std::lock_guard lock(state->networkInbox.mutex);
-                state->networkInbox.spawnPosition = glm::vec3(
-                    static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
+                state->networkInbox.spawnPosition = teleportPosition;
             }
             {
                 std::ostringstream oss;
@@ -1676,8 +1693,6 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     << " velocity (" << deltaX << ", " << deltaY << ", " << deltaZ << ")"
                     << " relative flags 0x" << std::hex << relativeFlags;
                 Log::Info(oss.str());
-                (void)syncYaw;
-                (void)syncPitch;
             }
             continue;
         }

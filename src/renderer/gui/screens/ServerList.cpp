@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include "ServerList.hpp"
 #include "../ControlRenderer.hpp"
+#include "../Theme.hpp"
 #include "../GUIController.hpp"
 #include "../../../Logger.hpp"
 #include "../../../network/ServerPing.hpp"
@@ -100,26 +101,33 @@ struct ListState {
     Pincel::Element cancelButton;
 };
 
-constexpr float ROW_WIDTH_FRACTION = 0.75f; // Of the window.
+constexpr float SCREEN_MARGIN = 32.0f; // Between the window's edge and the panels.
 constexpr float FORM_WIDTH = 480.0f;
-constexpr float ROW_GAP = 4.0f;
-constexpr float ROW_PADDING = 10.0f;
-constexpr float SMALL_BUTTON = 76.0f;
-constexpr float REMOVE_BUTTON = 108.0f;
-constexpr float RIGHT_WIDTH = 2.0f * SMALL_BUTTON + REMOVE_BUTTON + 2.0f * ROW_GAP;
-constexpr float ICON_SIZE = 40.0f;
-constexpr float ICON_PADDING = 4.0f;
+constexpr float ROW_GAP = 8.0f;        // Inside a card, between its parts.
+constexpr float LIST_GAP = 16.0f;      // Between the cards and headings in the panel.
+constexpr float PANEL_PADDING = 16.0f;
+constexpr float PANEL_RADIUS = 16.0f;
+constexpr float ROW_PADDING = 8.0f;
+constexpr float JOIN_BUTTON = 126.0f;
+constexpr float SMALL_BUTTON = 60.0f;
+constexpr float REMOVE_BUTTON = 80.0f; // "Delete" in the design.
+constexpr float RIGHT_WIDTH = JOIN_BUTTON + SMALL_BUTTON + REMOVE_BUTTON + 2.0f * ROW_GAP;
+constexpr float ICON_SIZE = 64.0f;
+constexpr float ICON_PADDING = 0.0f;
+constexpr float ADD_BUTTON = 130.0f;
+constexpr float DIRECT_BUTTON = 214.0f;
+constexpr float BACK_BUTTON = 80.0f;
 constexpr float PING_ICON_SIZE = 20.0f;
 constexpr float FIELD_GAP = 6.0f;
 constexpr float MENU_BUTTON_WIDTH = 240.0f;
-constexpr float CARD_RADIUS = 8.0f;
+constexpr float CARD_RADIUS = 6.0f;
 constexpr float ICON_RADIUS = 6.0f;
 constexpr float CHECK_SIZE = 18.0f;
 constexpr float BAR_HEIGHT = 56.0f;
 constexpr float BAR_BUTTON = 110.0f;
-constexpr float CARD_HEIGHT_ESTIMATE = 76.0f;
-constexpr float LABEL_HEIGHT_ESTIMATE = 28.0f;
-constexpr float CHROME_HEIGHT = 300.0f; // Title and buttons around the list, and room for the command bar.
+constexpr float CARD_HEIGHT_ESTIMATE = 82.0f;
+constexpr float LABEL_HEIGHT_ESTIMATE = 24.0f;
+constexpr float CHROME_HEIGHT = 260.0f; // Title and the action bar around the panel, and room for the command bar.
 
 // Pings the address in the background unless it already has been this session.
 void StartPing(ListState& list, const std::string& address)
@@ -163,8 +171,8 @@ std::string PingText(const std::optional<ServerStatus>& status)
 int PingTier(const std::optional<ServerStatus>& status)
 {
     if (!status || !status->online) return 0;
-    if (status->latencyMs < 150) return 3;
-    if (status->latencyMs < 300) return 2;
+    if (status->latencyMs < 50) return 3;
+    if (status->latencyMs < 100) return 2;
     return 1;
 }
 
@@ -229,7 +237,7 @@ void BuildEdit(ControlRenderer& ui, ListState& list)
     column.AddText(list.editing == ListState::ADDING ? "Add Server" : "Edit Server");
     auto addLabeled = [&](const char* label, const std::string& value, const char* hint)
     {
-        column.AddText(label).SetForeground(Color{ 160, 160, 160 });
+        column.AddText(label).SetForeground(Theme::TEXT_MUTED);
         Pincel::Element input = ui.AddField(column, FORM_WIDTH, hint);
         input.SetText(value);
         return input;
@@ -268,8 +276,9 @@ void BuildList(ControlRenderer& ui, ListState& list)
     list.selected.resize(list.servers.size(), 0);
     list.order = DisplayOrder(list.servers);
 
-    // Cards are three quarters of the window wide.
-    const float rowWidth = std::max(ROW_WIDTH_FRACTION * static_cast<float>(ui.Width()) / static_cast<float>(ui.Units(1.0f)), 2.0f * RIGHT_WIDTH);
+    // As in the design, the panel spans the screen's width inside its margins, and the cards fill the panel.
+    const float screenUnits = static_cast<float>(ui.Width()) / static_cast<float>(ui.Units(1.0f));
+    const float rowWidth = std::max(screenUnits - 2.0f * SCREEN_MARGIN - 2.0f * PANEL_PADDING, 2.0f * RIGHT_WIDTH);
     const float iconBoxSize = ICON_SIZE + 2.0f * ICON_PADDING;
 
     // The scroll area spans the screen and is as tall as its cards need, up to what the screen has room for.
@@ -282,17 +291,24 @@ void BuildList(ControlRenderer& ui, ListState& list)
     const float wanted = std::max<float>(1.0f, static_cast<float>(list.servers.size())) * (CARD_HEIGHT_ESTIMATE + ROW_GAP)
         + static_cast<float>(labelCount) * LABEL_HEIGHT_ESTIMATE;
     const int boxHeight = std::min(ui.Units(wanted), std::max(ui.Units(2.0f * CARD_HEIGHT_ESTIMATE), ui.Height() - ui.Units(CHROME_HEIGHT)));
-    Pincel::Element box = column.AddStack(Orientation::Vertical);
-    box.SetSize(static_cast<uint16_t>(ui.Width()), static_cast<uint16_t>(boxHeight))
+
+    // The translucent panel the cards sit in, as in the design. Its scroll area is as wide as a card.
+    const float panelWidth = rowWidth + 2.0f * PANEL_PADDING;
+    Pincel::Element panel = column.AddStack(Orientation::Vertical);
+    panel.SetPadding(units(PANEL_PADDING))
+        .SetBackground(Theme::SCRIM)
+        .SetCornerRadius(units(PANEL_RADIUS));
+    Pincel::Element box = panel.AddStack(Orientation::Vertical);
+    box.SetSize(units(rowWidth), static_cast<uint16_t>(boxHeight))
         .SetAlign(Align::Center, Align::Start)
-        .SetGap(units(ROW_GAP))
+        .SetGap(units(LIST_GAP))
         .SetOverflow(Pincel::Overflow::Scroll);
 
     list.rows.clear();
     if (list.servers.empty())
     {
         box.SetAlign(Align::Center, Align::Center);
-        box.AddText("No servers saved. Add one below.").SetForeground(Color{ 153, 153, 153 });
+        box.AddText("No servers saved. Add one below.").SetForeground(Theme::TEXT_MUTED);
     }
     for (size_t k = 0; k < list.order.size(); k++)
     {
@@ -303,7 +319,7 @@ void BuildList(ControlRenderer& ui, ListState& list)
         {
             Pincel::Element label = box.AddStack(Orientation::Horizontal);
             label.SetSize(units(rowWidth), 0).SetAlign(Align::Start, Align::Center).SetPadding(units(ROW_GAP), units(ROW_PADDING), 0, units(ROW_PADDING));
-            label.AddText(server.category).SetForeground(Color{ 255, 170, 0 });
+            label.AddText(server.category).SetForeground(Theme::TEXT_PRIMARY);
         }
 
         ListState::Row entry;
@@ -312,8 +328,8 @@ void BuildList(ControlRenderer& ui, ListState& list)
             .SetAlign(Align::Start, Align::Start)
             .SetPadding(units(ROW_PADDING))
             .SetGap(units(ROW_GAP))
-            .SetBackground(Color{ 16, 16, 16, 0.85f })
-            .SetBorder(units(1.0f), Color{ 0, 0, 0, 0.0f })
+            .SetBackground(Theme::ROW_FILL)
+            .SetBorder(units(1.0f), Theme::ROW_BORDER)
             .SetCornerRadius(units(CARD_RADIUS));
 
         StartPing(list, server.address);
@@ -356,7 +372,7 @@ void BuildList(ControlRenderer& ui, ListState& list)
         entry.name = info.AddText(server.name);
         entry.motdShown = MotdText(status);
         entry.motd = info.AddText(entry.motdShown);
-        entry.motd.SetForeground(Color{ 160, 160, 160 });
+        entry.motd.SetForeground(Theme::TEXT_MUTED);
 
         // Buttons in the top half of the right side, ping stats in the bottom half.
         Pincel::Element right = entry.card.AddStack(Orientation::Vertical);
@@ -364,15 +380,15 @@ void BuildList(ControlRenderer& ui, ListState& list)
 
         Pincel::Element buttons = right.AddStack(Orientation::Horizontal);
         buttons.SetAlign(Align::End, Align::Center).SetGap(units(ROW_GAP));
-        entry.join = ui.AddButton(buttons, "Join", SMALL_BUTTON);
+        entry.join = ui.AddPrimaryButton(buttons, "Join Server", JOIN_BUTTON);
         entry.edit = ui.AddButton(buttons, "Edit", SMALL_BUTTON);
-        entry.remove = ui.AddButton(buttons, "Remove", REMOVE_BUTTON);
+        entry.remove = ui.AddButton(buttons, "Delete", REMOVE_BUTTON);
 
         Pincel::Element stats = right.AddStack(Orientation::Horizontal);
         stats.SetAlign(Align::End, Align::Center).SetGap(units(ROW_GAP));
         entry.pingShown = PingText(status);
         entry.pingText = stats.AddText(entry.pingShown);
-        entry.pingText.SetForeground(Color{ 160, 160, 160 });
+        entry.pingText.SetForeground(Theme::TEXT_MUTED);
         entry.pingTierShown = PingTier(status);
         std::vector<uint8_t> signal = PingIconPixels(entry.pingTierShown);
         if (std::optional<Pincel::Element> pingIcon = stats.AddImage(signal.data(), 16, 16))
@@ -387,10 +403,18 @@ void BuildList(ControlRenderer& ui, ListState& list)
     list.errorText = column.AddText(list.error);
     list.errorText.SetForeground(Color{ 255, 102, 102 }).SetVisible(!list.error.empty());
 
-    column.AddStack(Orientation::Vertical).SetSize(1, units(8.0f));
-    list.addButton = ui.AddButton(column, "Add Server", MENU_BUTTON_WIDTH);
-    list.directButton = ui.AddButton(column, "Direct Connect", MENU_BUTTON_WIDTH);
-    list.backButton = ui.AddButton(column, "Back", MENU_BUTTON_WIDTH);
+    // The action bar under the panel: Add Server is the primary action. Back isn't in the design but is still needed.
+    column.AddStack(Orientation::Vertical).SetSize(1, units(ROW_GAP));
+    Pincel::Element actions = column.AddStack(Orientation::Horizontal);
+    actions.SetSize(units(panelWidth), 0)
+        .SetAlign(Align::Center, Align::Center)
+        .SetPadding(units(PANEL_PADDING))
+        .SetGap(units(ROW_GAP))
+        .SetBackground(Theme::SCRIM)
+        .SetCornerRadius(units(PANEL_RADIUS));
+    list.addButton = ui.AddPrimaryButton(actions, "Add Server", ADD_BUTTON);
+    list.directButton = ui.AddButton(actions, "Connect with Address", DIRECT_BUTTON);
+    list.backButton = ui.AddButton(actions, "Back", BACK_BUTTON);
 
     // The command bar, over the bottom edge. Only shown with two or more servers selected.
     list.bar = ui.Overlay().AddStack(Orientation::Horizontal);
@@ -399,7 +423,7 @@ void BuildList(ControlRenderer& ui, ListState& list)
         .SetSize(0, units(BAR_HEIGHT))
         .SetAlign(Align::Center, Align::Center)
         .SetGap(units(FIELD_GAP))
-        .SetBackground(Color{ 16, 16, 16, 0.85f })
+        .SetBackground(Color{ 30, 30, 30, 0.95f })
         .SetVisible(false);
     list.barText = list.bar.AddText("");
     list.moveUpButton = ui.AddButton(list.bar, "Move Up", BAR_BUTTON);
@@ -411,8 +435,8 @@ void BuildList(ControlRenderer& ui, ListState& list)
     list.tip.SetPosition(Pincel::Position::Fixed)
         .SetPointerEvents(Pincel::PointerEvents::None)
         .SetPadding(units(ROW_GAP + 2.0f))
-        .SetBackground(Color{ 16, 16, 16, 0.95f })
-        .SetBorder(units(1.0f), Color{ 90, 90, 90 })
+        .SetBackground(Theme::SURFACE)
+        .SetBorder(units(1.0f), Theme::BORDER)
         .SetCornerRadius(units(4.0f))
         .SetVisible(false);
     for (Pincel::Element& line : list.tipLines) line = list.tip.AddText("");
@@ -545,9 +569,9 @@ void UpdateList(ControlRenderer& ui, ListState& list, const ServerListActions& a
         }
 
         const bool selected = list.selected[server] != 0;
-        row.card.SetBorder(static_cast<uint16_t>(ui.Units(1.0f)), selected ? Color{ 255, 170, 0 } : Color{ 0, 0, 0, 0.0f });
+        row.card.SetBorder(static_cast<uint16_t>(ui.Units(1.0f)), selected ? Theme::ACCENT : Theme::ROW_BORDER);
         row.check.SetVisible(selected || selectedCount > 0 || row.card.IsHovered());
-        row.checkBox.SetBackground(selected ? Color{ 255, 170, 0 } : Color{ 0, 0, 0, 0.6f });
+        row.checkBox.SetBackground(selected ? Theme::ACCENT : Color{ 0, 0, 0, 0.6f });
         if (row.pingIcon.IsHovered()) hoveredPing = static_cast<int>(i);
     }
 

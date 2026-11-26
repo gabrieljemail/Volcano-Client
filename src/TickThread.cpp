@@ -116,11 +116,22 @@ void TickThread::ThreadEntry(std::stop_token stopToken)
                 // The camera's yaw/pitch turn the opposite way from
                 // Minecraft's own convention (see NetworkClient.cpp's
                 // AngleByteToRadians
-                glm::vec3 position = state->player->GetPosition();
-                float yaw = std::remainder(-state->player->camera.GetYaw(), 360.0f);
-                float pitch = -state->player->camera.GetPitch();
-                bool onGround = state->tickLoop->IsGrounded();
-                bool horizontalCollision = state->tickLoop->HasHorizontalCollision();
+                // Riding: RideController sends this tick's rotation-only move and
+                // vehicle_move itself, so the position-bearing packets are skipped.
+                bool riding = state->rideController != nullptr && state->rideController->QueueTickPackets(*connection);
+
+                // One packet per fixed step, each from that step's own snapshot (see
+                // TickLoop::MoveReport): the render thread can run none or several per tick here.
+                std::vector<TickLoop::MoveReport> reports;
+                state->tickLoop->DrainMoveReports(reports);
+                if (riding) reports.clear();
+                for (const TickLoop::MoveReport& report : reports)
+                {
+                glm::vec3 position = report.position;
+                float yaw = std::remainder(-report.yaw, 360.0f);
+                float pitch = -report.pitch;
+                bool onGround = report.onGround;
+                bool horizontalCollision = report.horizontalCollision;
 
                 // Straight port of LocalPlayer::sendPosition's decision: at
                 // most ONE movement packet per tick, and the narrowest
@@ -137,10 +148,6 @@ void TickThread::ThreadEntry(std::stop_token stopToken)
                 bool rotated = yaw != lastSentYaw || pitch != lastSentPitch;
 
                 uint8_t flags = MovementFlags(onGround, horizontalCollision);
-
-                // Riding: RideController sends this tick's rotation-only move and
-                // vehicle_move itself, so the position-bearing packets are skipped.
-                bool riding = state->rideController != nullptr && state->rideController->QueueTickPackets(*connection);
 
                 if (!riding && (moved || rotated))
                 {
@@ -186,6 +193,7 @@ void TickThread::ThreadEntry(std::stop_token stopToken)
                 }
                 lastOnGround = onGround;
                 lastHorizontalCollision = horizontalCollision;
+                }
 
                 // Sprint/input state, queued (not written directly, like the
                 // movement packet above) so it stays ordered after any

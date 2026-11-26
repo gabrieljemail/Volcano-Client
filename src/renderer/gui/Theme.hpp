@@ -20,6 +20,20 @@ constexpr Pincel::Color BUTTON_TEXT{ 235, 248, 255 };
 constexpr Pincel::Color SCREEN_DIM{ 0, 0, 0, 140.0f / 255.0f };
 constexpr Pincel::Color SHADOW{ 0, 0, 0 };
 
+// The Figma design's palette, for the menus and the screens built with ControlRenderer. The HUD still uses the
+// colors above, which go with the vanilla art.
+constexpr Pincel::Color ACCENT{ 249, 118, 54 };             // #f97636, the one orange.
+constexpr Pincel::Color SURFACE{ 30, 30, 30 };              // #1e1e1e, buttons, fields and menus.
+constexpr Pincel::Color BORDER{ 70, 70, 70 };               // #464646
+constexpr Pincel::Color TEXT_PRIMARY{ 247, 247, 247 };      // #f7f7f7
+constexpr Pincel::Color TEXT_ON_ACCENT{ 0, 0, 0 };
+constexpr Pincel::Color TEXT_MUTED{ 192, 192, 192 };        // #c0c0c0, a server's MOTD.
+constexpr Pincel::Color TITLE_TEXT{ 237, 237, 237 };        // #ededed, a screen's title.
+constexpr Pincel::Color SCRIM{ 0, 0, 0, 0.5f };             // Panels over the background.
+constexpr Pincel::Color ROW_FILL{ 255, 255, 255, 0.1f };    // A server's row.
+constexpr Pincel::Color ROW_BORDER{ 255, 255, 255, 0.2f };
+constexpr Pincel::Color DIVIDER{ 255, 255, 255, 0.1f };
+
 // Colors of a command typed in the chat box, from the chat design. A namespaced id like minecraft:diamond_ore is
 // NAMESPACE_NAME then CLASS_NAME. INVALID_WORD and DIM aren't in the design's palette.
 namespace Syntax {

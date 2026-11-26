@@ -694,10 +694,16 @@ void HudRenderer::RefreshStatus()
 // Priority Flying > Swimming > Sneaking > Sprinting > Walking, showing the highest that applies.
 void HudRenderer::RefreshChat(const ChatBox& chat)
 {
+    // Open, the log is fully shown; closed, it follows the fade the controller passes in.
+    float alpha = chat.open ? 1.0f : std::clamp(chat.alpha, 0.0f, 1.0f);
+    chatBox.SetVisible(chat.visible && alpha > 0.0f);
+
     uint64_t revision = Chat::GetRevision();
-    if (revision != chatRevision)
+    if (revision != chatRevision || alpha != chatAlpha)
     {
         chatRevision = revision;
+        chatAlpha = alpha;
+        chatBox.SetBackground(Color{ 54, 54, 54, 0.9f * alpha });
         chatLog.RemoveChildren();
         for (const ChatLine& line : Chat::GetLines())
         {
@@ -707,7 +713,7 @@ void HudRenderer::RefreshChat(const ChatBox& chat)
                 Pincel::TextSpan span;
                 span.text = segment.text;
                 span.color = Color{ static_cast<uint8_t>((segment.colorRGB >> 16) & 0xFF),
-                    static_cast<uint8_t>((segment.colorRGB >> 8) & 0xFF), static_cast<uint8_t>(segment.colorRGB & 0xFF) };
+                    static_cast<uint8_t>((segment.colorRGB >> 8) & 0xFF), static_cast<uint8_t>(segment.colorRGB & 0xFF), alpha };
                 spans.push_back(std::move(span));
             }
             if (!spans.empty()) chatLog.AddRichText(spans);

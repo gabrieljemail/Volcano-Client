@@ -317,7 +317,9 @@ void MeshingThread::ThreadEntry(std::stop_token stopToken)
                 // Every later teleport: RenderThread owns TickLoop's
                 // simulation state once worldReady is set, so hand it over
                 // rather than writing it from here.
-                state->tickLoop->QueueTeleport(*spawnPosition);
+                TickLoop::Teleport teleport;
+                teleport.position = *spawnPosition;
+                state->tickLoop->QueueTeleport(teleport);
             }
         }
 

@@ -24,6 +24,10 @@ struct ChatSegment {
 // implicit array of components
 std::vector<ChatSegment> ParseTextComponent(const NBT::Tag& tag);
 
+// Splits plain text carrying legacy section-sign color codes ("§a") into colored segments, starting from
+// `color`. For strings that never were components, such as a scoreboard entry's owner name.
+std::vector<ChatSegment> ParseLegacyText(const std::string& text, uint32_t color = 0xFFFFFFu);
+
 // Reads one network-encoded (unnamed - network NBT omits the root tag's
 // name) text component directly off `reader` and flattens it the same way
 // as ParseTextComponent, leaving `reader` positioned right after it.

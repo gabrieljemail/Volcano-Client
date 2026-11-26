@@ -11,6 +11,7 @@
 
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3.h>
+#include "../../DisplayScale.hpp"
 #include <GLFW/glfw3native.h>
 #include <stb_image.h>
 #include <algorithm>
@@ -131,11 +132,14 @@ void D3D11RenderEngine::Init()
     glfwWindowHint(GLFW_DECORATED, GLFW_TRUE);
 
     g_windowState = state;
-    windowedWidth = std::get<uint32_t>(state->config->Get("Window.Width", uint32_t{854}));
-    windowedHeight = std::get<uint32_t>(state->config->Get("Window.Height", uint32_t{480}));
+    windowedWidth = std::get<uint32_t>(state->config->Get("Window.Width", Volcano::DisplayScale::DefaultWidth()));
+    windowedHeight = std::get<uint32_t>(state->config->Get("Window.Height", Volcano::DisplayScale::DefaultHeight()));
     state->window = glfwCreateWindow(static_cast<int>(windowedWidth), static_cast<int>(windowedHeight),
         "Volcano Client", nullptr, nullptr);
     if (state->window == nullptr) throw std::runtime_error("[ERROR] Failed to create the Direct3D 11 window.");
+
+    Volcano::DisplayScale::UpdateFromWindow(state->window);
+    glfwSetWindowContentScaleCallback(state->window, [](GLFWwindow* changed, float, float) { Volcano::DisplayScale::UpdateFromWindow(changed); });
 
     hwnd = reinterpret_cast<HWND__*>(glfwGetWin32Window(state->window));
     glfwGetWindowPos(state->window, &windowedX, &windowedY);
@@ -154,7 +158,7 @@ void D3D11RenderEngine::Init()
     }
 
     // Custom arrow; keeps the system cursor if the image is missing.
-    Volcano::Platform::OS::SetWindowCursor(state->window, "resources/cursor.png", 0, 0);
+    Volcano::Platform::OS::SetWindowCursor(state->window, "resources/volcano/mouse-cursor@2x.png", 1, 1);
 
     ComPtr<IDXGIFactory1> factory;
     ThrowIfFailed(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
@@ -796,8 +800,8 @@ void D3D11RenderEngine::ApplyWindowSettings()
     if (version == appliedConfigVersion) return;
 
     uint32_t wantedMode = std::get<uint32_t>(state->config->Get("Window.Mode", uint32_t{0}));
-    windowedWidth = std::get<uint32_t>(state->config->Get("Window.Width", uint32_t{854}));
-    windowedHeight = std::get<uint32_t>(state->config->Get("Window.Height", uint32_t{480}));
+    windowedWidth = std::get<uint32_t>(state->config->Get("Window.Width", Volcano::DisplayScale::DefaultWidth()));
+    windowedHeight = std::get<uint32_t>(state->config->Get("Window.Height", Volcano::DisplayScale::DefaultHeight()));
     fullscreenWidth = std::get<uint32_t>(state->config->Get("Window.FullscreenMode.Width", uint32_t{0}));
     fullscreenHeight = std::get<uint32_t>(state->config->Get("Window.FullscreenMode.Height", uint32_t{0}));
     refreshRate = std::get<uint32_t>(state->config->Get("Window.FullscreenMode.RefreshRate", uint32_t{0}));

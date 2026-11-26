@@ -34,7 +34,23 @@ JSON
 cat > "$app/Contents/MacOS/VolcanoClient" <<'LAUNCHER'
 #!/bin/sh
 here=$(cd "$(dirname "$0")" && pwd)
-export VK_ICD_FILENAMES="$here/../Resources/vulkan/MoltenVK_icd.json"
+bundle=$(cd "$here/../.." && pwd)
+
+# Gatekeeper runs a quarantined app from a read-only copy; the client can't save anything there.
+case "$bundle" in
+    */AppTranslocation/*)
+        osascript -e 'display dialog "Volcano Client is running from a temporary read-only copy. Move VolcanoClient.app to your Applications folder (or run tools/mac-install.sh), then open it again." with title "Volcano Client" buttons {"OK"} default button "OK" with icon caution' >/dev/null 2>&1
+        exit 1 ;;
+esac
+# Once the user has opened it, the download quarantine has done its job.
+xattr -dr com.apple.quarantine "$bundle" 2>/dev/null
+
+# The ICD file is regenerated with an absolute path on every launch (in a temp folder, so the bundle's signature stays
+# valid), so the driver is found wherever the app was put and whatever the bundled file says.
+icd="${TMPDIR:-/tmp}/volcano-moltenvk-$(id -u).json"
+printf '{ "file_format_version": "1.0.0", "ICD": { "library_path": "%s", "api_version": "1.2.0" } }\n' "$here/../Resources/vulkan/libMoltenVK.dylib" > "$icd"
+export VK_ICD_FILENAMES="$icd"
+export VK_DRIVER_FILES="$icd"
 export DYLD_FALLBACK_LIBRARY_PATH="$here/../Frameworks"
 cd "$here"
 exec ./VolcanoClient-bin "$@"

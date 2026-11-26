@@ -8,6 +8,7 @@
 #include <vector>
 #include <string>
 #include <filesystem>
+#include <bit>
 #include <cmath>
 // #include <immintrim.h>
 
@@ -38,7 +39,6 @@ struct Matrix4f { std::vector<Point4f> rows; static constexpr uint8_t cols = 4; 
 struct Color3i { uint8_t r; uint8_t g; uint8_t b; };
 struct Color4i { uint8_t r; uint8_t g; uint8_t b; float a; };
 
-// WARNING: Fast inverse square root only works on Clang!
 inline float FastInverseSquareRoot(float inVal)
 {
     // Prevent division by zero.
@@ -50,17 +50,15 @@ inline float FastInverseSquareRoot(float inVal)
     _mm_store_ss(&invSqrt, _mm_rsqrt_ss(inner)); // Equal to RSQRTSS in assembly.
     */
 
-    long i;
     float y = inVal; // This is copied so that it can be moved.
     float x2 = inVal * 0.5f;
     const float threehalfs = 1.5f; // Semantic, for mathematicians reading this.
 
-    // Move the float bits to an int register.
-    asm("movd %1, %0" : "=r"(i) : "x"(y));
+    // Reinterpret the float bits as an int (a plain register move; no x86-only asm, so ARM builds too).
+    int32_t i = std::bit_cast<int32_t>(y);
     // This one came from Quake III Arena, not gonna lie.
     i = 0x5f3759df - (i >> 1);
-    // Move the int bits back to a float register.
-    asm("movd %1, %0" : "=x"(y) : "r"(i));
+    y = std::bit_cast<float>(i);
     // Iterate once of Newton-Raphson.
     y = y * (threehalfs - (x2 * y * y));
 

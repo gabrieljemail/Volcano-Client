@@ -23,7 +23,7 @@ constexpr float HEAD_INSET = 8.0f;
 constexpr float PANEL_PADDING = 8.0f;
 constexpr float PANEL_GAP = 4.0f;
 constexpr float FULL_WIDTH = ROW_WIDTH + REMOVE_WIDTH + PANEL_GAP; // A whole account row.
-constexpr float PANEL_RADIUS = 12.0f;
+constexpr float PANEL_RADIUS = 8.0f;
 
 bool Signing(const DeviceLoginState& login)
 {
@@ -90,15 +90,20 @@ void AccountPanel::Build(ControlRenderer& ui, MSAccountManager* accounts, SkinFe
         }
     };
 
+    // On the main menu the Quit button takes the corner and this sits to the left of it, with the design's margins.
+    bool menu = ui.MenuScreen();
+    int margin = ui.Units(menu ? ControlRenderer::MENU_CORNER_MARGIN : EDGE_MARGIN);
+    int right = menu ? margin + ui.Units(ControlRenderer::MENU_QUIT_WIDTH + PANEL_GAP * 2.0f) : margin;
     root = ui.Overlay().AddStack(Orientation::Vertical);
     root.SetPosition(Position::Fixed)
-        .SetInsets(Pincel::Insets{ .top = ui.Units(EDGE_MARGIN), .right = ui.Units(EDGE_MARGIN) })
+        .SetInsets(Pincel::Insets{ .top = margin, .right = right })
         .SetAlign(Align::End, Align::Start)
         .SetGap(units(PANEL_GAP));
 
     std::string label = current.has_value() && *current < list.size() ? list[*current].GetProfileName()
                                                                       : accounts->OfflineUsername() + " (offline)";
-    toggleButton = ui.AddButton(root, label + (open ? " ^" : " v"), FULL_WIDTH);
+    std::string toggleLabel = label + (open ? " ^" : " v");
+    toggleButton = menu ? ui.AddMenuButton(root, toggleLabel, FULL_WIDTH) : ui.AddButton(root, toggleLabel, FULL_WIDTH);
     if (current.has_value() && *current < list.size()) AddHead(toggleButton, list[*current]);
     if (!open && !Signing(login)) return;
 
@@ -106,8 +111,8 @@ void AccountPanel::Build(ControlRenderer& ui, MSAccountManager* accounts, SkinFe
     panel.SetPadding(units(PANEL_PADDING))
         .SetGap(units(PANEL_GAP))
         .SetAlign(Align::Center, Align::Start)
-        .SetBackground(PANEL_DARK)
-        .SetBorder(units(2.0f), PANEL_LIGHT)
+        .SetBackground(SURFACE)
+        .SetBorder(units(1.0f), BORDER)
         .SetCornerRadius(units(PANEL_RADIUS));
 
     panel.AddText(current.has_value() ? "Offline username" : "> Offline username");

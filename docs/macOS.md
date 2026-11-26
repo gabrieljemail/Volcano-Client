@@ -25,11 +25,14 @@ tools/mac-run.sh
 Each CI run builds an Intel `.app` (the `macOS` job). On the repository's Actions page, open a run and download the
 `VolcanoClient-macOS` artifact, then:
 ```sh
-unzip VolcanoClient-macOS-x86_64.zip
-xattr -cr VolcanoClient.app     # removes the download quarantine; the app is ad-hoc signed, not notarized
-open VolcanoClient.app
+sh tools/mac-install.sh ~/Downloads/VolcanoClient-macOS-x86_64.zip
 ```
-Without the `xattr` step macOS may run the app from a read-only temporary copy, and it can't save settings or logs.
+That unpacks it into `~/Applications`, clears the download quarantine, checks the ad-hoc signature and opens it. By hand:
+`unzip`, `xattr -cr VolcanoClient.app`, `open VolcanoClient.app`. The bundled launcher finds MoltenVK itself (it writes an
+ICD file with an absolute path to a temp folder on every start), and the package step signs the app ad hoc, so there is
+nothing else to patch. The app is not notarized: if macOS says it can't be opened, right-click it, choose Open, or run the
+script above. If the app runs from a read-only "AppTranslocation" copy it says so and quits; move it to a normal folder.
+
 The app writes settings, logs and downloads inside itself (`VolcanoClient.app/Contents/MacOS`), so keep it somewhere
 you can write to, such as `~/Applications`. If it doesn't start, run
 `VolcanoClient.app/Contents/MacOS/VolcanoClient` from Terminal to see the output.

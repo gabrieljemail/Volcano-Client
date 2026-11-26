@@ -5,6 +5,7 @@
 #include <vector>
 #define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#include "DisplayScale.hpp"
 #include <stb_image.h>
 #define VMA_IMPLEMENTATION
 #include "ApplicationDeps.hpp"
@@ -1287,8 +1288,8 @@ void Init(Application* state)
     // config must be ready before the window is created
     g_application = state;
 
-    uint32_t windowWidth = std::get<uint32_t>(state->config->Get("Window.Width", uint32_t{854}));
-    uint32_t windowHeight = std::get<uint32_t>(state->config->Get("Window.Height", uint32_t{480}));
+    uint32_t windowWidth = std::get<uint32_t>(state->config->Get("Window.Width", Volcano::DisplayScale::DefaultWidth()));
+    uint32_t windowHeight = std::get<uint32_t>(state->config->Get("Window.Height", Volcano::DisplayScale::DefaultHeight()));
 
     // Create the window.
     window = glfwCreateWindow(static_cast<int>(windowWidth), static_cast<int>(windowHeight), APP_NAME, nullptr, nullptr);
@@ -1299,6 +1300,8 @@ void Init(Application* state)
         throw std::runtime_error("[ERROR] Failed to create window.");
     }
     state->window = window;
+    Volcano::DisplayScale::UpdateFromWindow(window);
+    glfwSetWindowContentScaleCallback(window, [](GLFWwindow* changed, float, float) { Volcano::DisplayScale::UpdateFromWindow(changed); });
 
     // The title bar and taskbar icon: the client's logo, which GLFW scales to whatever size the OS asks for.
     {
@@ -1313,7 +1316,7 @@ void Init(Application* state)
     }
 
     // Custom arrow; keeps the system cursor if the image is missing.
-    Volcano::Platform::OS::SetWindowCursor(window, "resources/cursor.png", 0, 0);
+    Volcano::Platform::OS::SetWindowCursor(window, "resources/volcano/mouse-cursor@2x.png", 1, 1);
 
     glfwGetWindowPos(window, &g_windowedX, &g_windowedY);
     glfwGetWindowSize(window, &g_windowedWidth, &g_windowedHeight);
@@ -1945,8 +1948,8 @@ void ApplyWindowSettings()
     wanted.mode = modeValue == 1 ? WindowMode::BorderlessFullscreen
                 : modeValue == 2 ? WindowMode::ExclusiveFullscreen
                 : WindowMode::Windowed;
-    wanted.width = std::get<uint32_t>(config->Get("Window.Width", uint32_t{854}));
-    wanted.height = std::get<uint32_t>(config->Get("Window.Height", uint32_t{480}));
+    wanted.width = std::get<uint32_t>(config->Get("Window.Width", Volcano::DisplayScale::DefaultWidth()));
+    wanted.height = std::get<uint32_t>(config->Get("Window.Height", Volcano::DisplayScale::DefaultHeight()));
     wanted.fsWidth = std::get<uint32_t>(config->Get("Window.FullscreenMode.Width", uint32_t{0}));
     wanted.fsHeight = std::get<uint32_t>(config->Get("Window.FullscreenMode.Height", uint32_t{0}));
     wanted.fsRefreshRate = std::get<uint32_t>(config->Get("Window.FullscreenMode.RefreshRate", uint32_t{0}));

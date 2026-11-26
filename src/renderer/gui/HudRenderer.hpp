@@ -41,6 +41,8 @@ public:
         bool open = false;
         bool justOpened = false;         // True on the frame it opened, which pre-fills and focuses it.
         std::string initialText;
+        bool visible = true;             // False hides the message log (the typing box still shows while open).
+        float alpha = 1.0f;              // 0..1 fade of the message log while the box is closed.
     };
 
     // Brings the HUD up to date and draws it to the GPU texture. Returns what was typed
@@ -102,6 +104,7 @@ private:
     uint32_t height = 0;
     int builtHearts = 0;
     uint64_t chatRevision = ~0ull;
+    float chatAlpha = -1.0f;                // The alpha the log was last built with.
     std::vector<std::string> chatHistory;   // What was sent from the box, oldest first.
     size_t historyPosition = 0;             // Into chatHistory; its size means the draft.
     std::string historyDraft;

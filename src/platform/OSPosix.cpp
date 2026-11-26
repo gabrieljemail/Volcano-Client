@@ -343,8 +343,16 @@ void OS::ShowErrorDialog(const std::string& title, const std::string& message)
     std::fprintf(stderr, "%s\n\n%s\n", title.c_str(), message.c_str());
 }
 
-bool OS::PlaceBorderlessWindow(GLFWwindow*, GLFWmonitor*)
+bool OS::PlaceBorderlessWindow(GLFWwindow* window, GLFWmonitor* monitor)
 {
+#ifdef __APPLE__
+    // An undecorated window stays under the menu bar and Dock; a fullscreen request at the current mode doesn't switch
+    // modes but covers the screen.
+    const GLFWvidmode* mode = monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr;
+    if (window == nullptr || mode == nullptr) return false;
+    glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    return true;
+#endif
     // Not done yet: callers fall back to an undecorated window. The compositor-visible way is a fullscreen request
     // (glfwSetWindowMonitor with the monitor at its current mode, which is _NET_WM_STATE_FULLSCREEN on X11 and
     // xdg_toplevel.set_fullscreen on Wayland), which needs testing on Linux before it goes here.
@@ -550,7 +558,11 @@ void OS::AttachParentConsole() {}
 int OS::GetSystemCursorSize(GLFWwindow* window)
 {
     // XCURSOR_SIZE is what X11/Wayland desktops export for the cursor theme size (24 when unset).
+#ifdef __APPLE__
+    int size = 32; // The Mac arrow is about 17x23 points; GLFW draws the image at 1 pixel per point.
+#else
     int size = 24;
+#endif
     if (const char* env = std::getenv("XCURSOR_SIZE")) size = std::atoi(env) > 0 ? std::atoi(env) : size;
     float scaleX = 1.0f, scaleY = 1.0f;
 #ifndef __APPLE__

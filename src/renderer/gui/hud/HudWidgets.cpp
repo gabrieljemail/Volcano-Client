@@ -561,12 +561,12 @@ private:
             if (std::find(team.members.begin(), team.members.end(), entry.owner) == team.members.end()) continue;
             name.insert(name.end(), team.prefix.begin(), team.prefix.end());
             uint32_t color = team.color >= 0 && team.color <= 15 ? LEGACY_COLORS[team.color] : 0xFFFFFFu;
-            name.push_back(ChatSegment{ entry.owner, color });
+            std::vector<ChatSegment> owner = ParseLegacyText(entry.owner, color);
+            name.insert(name.end(), owner.begin(), owner.end());
             name.insert(name.end(), team.suffix.begin(), team.suffix.end());
             return name;
         }
-        name.push_back(ChatSegment{ entry.owner, 0xFFFFFFu });
-        return name;
+        return ParseLegacyText(entry.owner);
     }
 
     void Rebuild(const HudState::Sidebar& sidebar)

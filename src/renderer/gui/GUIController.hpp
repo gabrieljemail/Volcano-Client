@@ -17,6 +17,7 @@
 #include "ImGuiVulkan.hpp"
 #include "ControlRenderer.hpp"
 #include "HudRenderer.hpp"
+#include "NametagRenderer.hpp"
 #include "PincelSprite.hpp"
 #include "ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
@@ -104,6 +105,9 @@ public:
     static void ReloadTextures(const TextureManager* textureManager);
     static void NewFrame();
     static void Update(float deltaTime);
+    // Brings the Pincel nametags up to date for this frame's camera. Call it after the SceneView is built and
+    // before SubmitFrame, so it is outside the render pass; Update() runs too early to know the camera.
+    static void UpdateNametags(const Engine::SceneView& scene);
     // `scene` (the frame's camera) is what world-space HUD elements such as
     // nametags project through; null skips them.
     static void Render(VkCommandBuffer commandBuffer, const Engine::SceneView* scene = nullptr);
@@ -249,6 +253,9 @@ private:
     // Draws the in-game HUD (hotbar, status, chat) with Pincel; null if Pincel didn't start.
     static std::unique_ptr<GUI::HudRenderer> hudRenderer;
     static bool hudDrawn; // Whether Update() drew it, so Render() only lays down a current texture.
+    // The nametags over players (and, for Debug.EntityTags, entities), drawn with Pincel under the HUD; null if Pincel
+    // didn't start, in which case there are no nametags. Graphics.Nametags toggles them.
+    static std::unique_ptr<GUI::NametagRenderer> nametagRenderer;
     static ImGuiVulkanContext imguiContext;
     static bool initialized;
     static float fps;
@@ -275,6 +282,8 @@ private:
     static bool chatInputOpen;
     static bool chatInputJustOpened; // Consumed once by the HUD to focus the box the frame it opens.
     static char chatInputBuffer[256];
+    static bool chatVisible;
+    static float chatFadeTimer;
 
     // One ImGui-registered texture per distinct item icon actually drawn
     // this session, keyed by TextureManager texture-array layer (not by
@@ -349,9 +358,6 @@ private:
     static StandaloneIcon LoadStandaloneIcon(const std::string& path, uint32_t outlineColor = 0);
     // Draws the centered crosshair every HUD frame
     static void RenderCrosshair();
-    // Debug nametags above every entity: type, name, position. Plain text, so
-    // AddTextShadows gives it the UI's shadow. Graphics.Nametags toggles it.
-    static void RenderNametags(const Engine::SceneView& scene);
     // Bar under the crosshair: block-break progress or attack recharge.
     static void RenderAttackIndicator(const ImVec2& center);
 

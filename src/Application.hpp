@@ -688,8 +688,8 @@ public:
         configStorage.Load();
         config = &configStorage;
 
-        resolution.x = static_cast<uint16_t>(std::get<uint32_t>(config->Get("Window.Width", uint32_t{854})));
-        resolution.y = static_cast<uint16_t>(std::get<uint32_t>(config->Get("Window.Height", uint32_t{480})));
+        // Window.Width/Height aren't read here: asking saves a default, and the default is the display's DPI times 480p,
+        // which the window code works out once GLFW is running.
         targetFPS = static_cast<uint16_t>(std::get<uint32_t>(config->Get("Graphics.TargetFPS", uint32_t{60})));
     }
 

@@ -87,10 +87,23 @@ public:
     // matching Chunk::getBlock's own out-of-bounds behavior.
     Block GetBlock(int worldX, int worldY, int worldZ) const
     {
+        std::shared_lock lock(mutex);
+        return GetBlockUnlocked(worldX, worldY, worldZ);
+    }
+
+    // The meshers read thousands of cells per section, including the chunk they are meshing, which a writer on
+    // another thread (a block break or place, a light update) can reallocate mid-read. They hold one read lock for
+    // the whole section instead of locking per read: take it with LockForRead, then use the *Unlocked reads. The
+    // lock isn't recursive, so nothing under it may call the locking reads or GetChunk.
+    using ReadLock = std::shared_lock<std::shared_mutex>;
+    ReadLock LockForRead() const { return ReadLock(mutex); }
+
+    // GetBlock for a caller already holding LockForRead.
+    Block GetBlockUnlocked(int worldX, int worldY, int worldZ) const
+    {
         int chunkX = FloorDiv(worldX, CHUNK_SIZE_X);
         int chunkZ = FloorDiv(worldZ, CHUNK_SIZE_Z);
 
-        std::shared_lock lock(mutex);
         auto it = chunks.find(ChunkKey(chunkX, chunkZ));
         if (it == chunks.end()) return Block{};
 
@@ -113,10 +126,16 @@ public:
     // Both channels in one lookup/lock - see LightSample's own comment.
     LightSample GetLightSample(int worldX, int worldY, int worldZ) const
     {
+        std::shared_lock lock(mutex);
+        return GetLightSampleUnlocked(worldX, worldY, worldZ);
+    }
+
+    // GetLightSample for a caller already holding LockForRead.
+    LightSample GetLightSampleUnlocked(int worldX, int worldY, int worldZ) const
+    {
         int chunkX = FloorDiv(worldX, CHUNK_SIZE_X);
         int chunkZ = FloorDiv(worldZ, CHUNK_SIZE_Z);
 
-        std::shared_lock lock(mutex);
         auto it = chunks.find(ChunkKey(chunkX, chunkZ));
         if (it == chunks.end()) return LightSample{}; // No chunk loaded there
 
@@ -129,10 +148,16 @@ public:
     // loaded (the caller's own chunk is always loaded; the neighbors may not be yet).
     int GetBiome(int worldX, int worldY, int worldZ) const
     {
+        std::shared_lock lock(mutex);
+        return GetBiomeUnlocked(worldX, worldY, worldZ);
+    }
+
+    // GetBiome for a caller already holding LockForRead.
+    int GetBiomeUnlocked(int worldX, int worldY, int worldZ) const
+    {
         int chunkX = FloorDiv(worldX, CHUNK_SIZE_X);
         int chunkZ = FloorDiv(worldZ, CHUNK_SIZE_Z);
 
-        std::shared_lock lock(mutex);
         auto it = chunks.find(ChunkKey(chunkX, chunkZ));
         if (it == chunks.end()) return -1;
 

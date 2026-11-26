@@ -128,11 +128,31 @@ void TickLoop::Tick()
         std::lock_guard<std::mutex> lock(teleportMutex);
         if (pendingTeleport.has_value())
         {
-            previousPosition = currentPosition = *pendingTeleport;
+            const Teleport& teleport = *pendingTeleport;
+            previousPosition = currentPosition = teleport.position;
             state->player->SetPosition(currentPosition);
+
+            // Vanilla replaces the velocity with the packet's (a setback has to stop the momentum that caused
+            // it), or adds to it per axis where flagged relative.
+            for (int axis = 0; axis < 3; axis++)
+            {
+                const bool relative = (teleport.relativeFlags & (0x20 << axis)) != 0;
+                velocity[axis] = relative ? velocity[axis] + teleport.velocity[axis] : teleport.velocity[axis];
+            }
+
+            if (teleport.hasRotation)
+            {
+                // The wire's yaw and pitch are the camera's negated (see TickThread's position packets).
+                Camera& camera = state->player->camera;
+                const float targetYaw = (teleport.relativeFlags & 0x8) ? camera.GetYaw() - teleport.yaw : -teleport.yaw;
+                const float targetPitch = (teleport.relativeFlags & 0x10) ? camera.GetPitch() - teleport.pitch : -teleport.pitch;
+                camera.ApplyMouseDelta(targetYaw - camera.GetYaw(), targetPitch - camera.GetPitch(), 1.0f);
+            }
             grounded = false;
             accumulator = 0.0f;
             pendingTeleport.reset();
+            std::lock_guard<std::mutex> reportLock(moveReportMutex);
+            moveReports.clear(); // Positions from before the teleport would undo it.
         }
     }
 
@@ -161,7 +181,17 @@ void TickLoop::Tick()
 
     while (accumulator >= FIXED_DT)
     {
+        // Same thread as the mouse, so the yaw FixedStep moves by is this one.
+        const float stepYaw = state->player->camera.GetYaw();
+        const float stepPitch = state->player->camera.GetPitch();
         FixedStep(inputAllowedNow);
+        if (moveMode != MoveMode::Ride)
+        {
+            std::lock_guard<std::mutex> lock(moveReportMutex);
+            if (moveReports.size() >= 8) moveReports.erase(moveReports.begin()); // Nobody's draining: keep the newest.
+            moveReports.push_back({ currentPosition, stepYaw, stepPitch,
+                grounded, horizontalCollision.load(std::memory_order_relaxed) });
+        }
         StepViewBob();
         accumulator -= FIXED_DT;
     }
@@ -354,10 +384,17 @@ void TickLoop::SyncToPlayerPosition()
     }
 }
 
-void TickLoop::QueueTeleport(glm::vec3 position)
+void TickLoop::DrainMoveReports(std::vector<MoveReport>& out)
+{
+    std::lock_guard<std::mutex> lock(moveReportMutex);
+    out.insert(out.end(), moveReports.begin(), moveReports.end());
+    moveReports.clear();
+}
+
+void TickLoop::QueueTeleport(const Teleport& teleport)
 {
     std::lock_guard<std::mutex> lock(teleportMutex);
-    pendingTeleport = position;
+    pendingTeleport = teleport;
 }
 
 void TickLoop::PlayStepSound()

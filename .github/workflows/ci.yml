@@ -291,6 +291,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: VolcanoClient-macOS
-          path: volcano-client/dist/VolcanoClient-macOS-*.zip
+          path: |
+            volcano-client/dist/VolcanoClient-macOS-*.zip
+            volcano-client/tools/mac-install.sh
           if-no-files-found: error
           retention-days: 14

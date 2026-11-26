@@ -7,6 +7,7 @@
 #include <glm/glm.hpp>
 #include <mutex>
 #include <optional>
+#include <vector>
 #include "ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -110,7 +111,33 @@ public:
     // Thread-safe counterpart to SyncToPlayerPosition for later teleports -
     // parks the position for the next Tick() to apply instead of writing
     // simulation state across threads directly.
-    void QueueTeleport(glm::vec3 position);
+    // What one fixed step ended with, for the movement packet that goes with it. The position, the yaw the step
+    // moved by and the flags have to reach the server together: a server that predicts movement (an anticheat)
+    // replays the packet's own yaw, so a yaw read later, after the mouse moved on, reads as an impossible move.
+    struct MoveReport
+    {
+        glm::vec3 position{ 0.0f };
+        float yaw = 0.0f;   // The camera's own, as FixedStep used it.
+        float pitch = 0.0f;
+        bool onGround = false;
+        bool horizontalCollision = false;
+    };
+    // Moves every report made since the last call into `out`, oldest first. Callable from any thread.
+    void DrainMoveReports(std::vector<MoveReport>& out);
+
+    // A Synchronize Player Position, resolved except for what depends on simulation state: `position` is already
+    // absolute, while velocity and rotation are the packet's raw values, relative where `relativeFlags` says so
+    // (0x8 yaw, 0x10 pitch, 0x20/0x40/0x80 velocity x/y/z). Yaw and pitch are the server's, not the camera's.
+    struct Teleport
+    {
+        glm::vec3 position{ 0.0f };
+        glm::vec3 velocity{ 0.0f };
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        int32_t relativeFlags = 0;
+        bool hasRotation = false;
+    };
+    void QueueTeleport(const Teleport& teleport);
 
 private:
     Application* state;
@@ -150,8 +177,11 @@ private:
     ViewBob bobCurrent;
     void StepViewBob();
 
+    std::mutex moveReportMutex;
+    std::vector<MoveReport> moveReports;
+
     std::mutex teleportMutex;
-    std::optional<glm::vec3> pendingTeleport;
+    std::optional<Teleport> pendingTeleport;
 
     glm::vec3 previousPosition;
     glm::vec3 currentPosition;

@@ -21,6 +21,7 @@
 #include <imgui_impl_dx11.h>
 #endif
 #include <GLFW/glfw3.h>
+#include "../DisplayScale.hpp"
 #include <cstring>
 #include <unordered_set>
 #include <stb_image.h>
@@ -147,6 +148,7 @@ std::vector<GUI::GUIWindow*> GUIController::windows = {};
 GUI::Screen* GUIController::activeScreen = nullptr;
 std::unique_ptr<GUI::ControlRenderer> GUIController::controlRenderer;
 std::unique_ptr<GUI::HudRenderer> GUIController::hudRenderer;
+std::unique_ptr<GUI::NametagRenderer> GUIController::nametagRenderer;
 bool GUIController::hudDrawn = false;
 const GUI::Screen* GUIController::pincelScreen = nullptr;
 ImGuiVulkanContext GUIController::imguiContext;
@@ -164,6 +166,8 @@ GUI::Screen* GUIController::creativeScreen = nullptr;
 bool GUIController::chatInputOpen = false;
 bool GUIController::chatInputJustOpened = false;
 char GUIController::chatInputBuffer[256] = {};
+bool GUIController::chatVisible = true;
+float GUIController::chatFadeTimer = 0.0f;
 std::unordered_map<uint16_t, GUIController::ItemIcon> GUIController::itemIconCache;
 std::unordered_map<uint16_t, GUIController::ModelIcon> GUIController::modelIconCache;
 std::unordered_map<uint16_t, GUI::Sprite> GUIController::itemSprites;
@@ -225,6 +229,12 @@ void GUIController::Init(GLFWwindow* window, VkRenderPass renderPass, uint32_t i
         Log::Error("GUIController: Pincel could not start the HUD");
         hudRenderer.reset();
     }
+    nametagRenderer = std::make_unique<GUI::NametagRenderer>();
+    if (state->renderEngine == nullptr || !nametagRenderer->Init(*state->renderEngine))
+    {
+        Log::Error("GUIController: Pincel could not start the nametags");
+        nametagRenderer.reset();
+    }
 
     FinishInit(true);
 }
@@ -257,6 +267,12 @@ void GUIController::InitD3D11(GLFWwindow* window, ID3D11Device* device, ID3D11De
     {
         Log::Error("GUIController: Pincel could not start the HUD");
         hudRenderer.reset();
+    }
+    nametagRenderer = std::make_unique<GUI::NametagRenderer>();
+    if (state->renderEngine == nullptr || !nametagRenderer->Init(*state->renderEngine))
+    {
+        Log::Error("GUIController: Pincel could not start the nametags");
+        nametagRenderer.reset();
     }
     FinishInit(true); // Loads the crosshair icons; the rest of the HUD is Pincel.
 }
@@ -358,9 +374,9 @@ void GUIController::LoadStandaloneIcons()
     foodHalfIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/food_half.png");
     experienceBackgroundIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/experience_bar_background.png");
     experienceProgressIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/experience_bar_progress.png");
-    armorEmptyIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/armor_empty.png"); 
-    armorFullIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/armor_full.png"); 
-    armorHalfIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/armor_half.png"); 
+    armorEmptyIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/armor_empty.png");
+    armorFullIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/armor_full.png");
+    armorHalfIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/armor_half.png");
     saturationOutlineIcon = LoadStandaloneIcon(guiTextures + "sprites/hud/food_empty.png", IM_COL32(255, 205, 40, 255));
 }
 
@@ -424,6 +440,11 @@ void GUIController::Shutdown()
 {
     if (!initialized) return;
 
+    if (nametagRenderer != nullptr)
+    {
+        nametagRenderer->Shutdown();
+        nametagRenderer.reset();
+    }
     if (hudRenderer != nullptr)
     {
         hudRenderer->Shutdown();
@@ -825,11 +846,14 @@ void GUIController::ApplyGUIScale()
     ImGuiIO& io = ImGui::GetIO();
     uint32_t setting = std::get<uint32_t>(state->config->Get("Graphics.GUIScale", uint32_t{0}));
 
-    // Auto: the largest scale that keeps at least a 640x360 layout.
+    // Auto: the display's density (2 on a Retina screen, 1.5 at Windows' 150% rounds up to 2), not as big as fits.
+    // A window too small for a 640x360 layout at that scale gets the largest that does fit.
     float scale = static_cast<float>(setting);
     if (setting == 0)
     {
-        scale = std::floor(std::min(io.DisplaySize.x / 640.0f, io.DisplaySize.y / 360.0f));
+        scale = std::round(Volcano::DisplayScale::windowScale.load());
+        float fits = std::floor(std::min(io.DisplaySize.x / 640.0f, io.DisplaySize.y / 360.0f));
+        scale = std::min(scale, fits);
     }
     scale = std::max(1.0f, scale);
     guiScale = scale;
@@ -961,8 +985,29 @@ void GUIController::Update(float deltaTime)
         chat.justOpened = chatInputJustOpened;
         chat.initialText = chatInputBuffer;
         chatInputJustOpened = false;
+
+        // New lines wake the log, which then holds for a while and fades out.
+        // chatFadeTimer counts seconds since the last wake; the box being open holds it at zero.
+        constexpr float CHAT_HOLD_SECONDS = 10.0f;
+        constexpr float CHAT_FADE_SECONDS = 1.0f;
+        static uint64_t seenChatRevision = 0;
+        uint64_t chatRevision = GUI::Chat::GetRevision();
+        if (chatRevision != seenChatRevision || chatInputOpen)
+        {
+            seenChatRevision = chatRevision;
+            chatFadeTimer = 0.0f;
+        }
+        else
+        {
+            chatFadeTimer += deltaTime;
+        }
+        chat.visible = chatVisible;
+        chat.alpha = std::clamp(1.0f - (chatFadeTimer - CHAT_HOLD_SECONDS) / CHAT_FADE_SECONDS, 0.0f, 1.0f);
         if (std::optional<std::string> submitted = hudRenderer->Update(guiScale, chat, guiExtent)) SubmitChatInput(*submitted);
         hudDrawn = true;
+
+        // Tick the chat fade timer.
+        chatFadeTimer += deltaTime;
     }
 
     // FPS calculation
@@ -1420,19 +1465,24 @@ void GUIController::DiscardFrame()
     ImGui::EndFrame();
 }
 
-void GUIController::RenderNametags(const Engine::SceneView& scene)
+// Runs between BuildSceneView and SubmitFrame, once the camera is known (the HUD canvas is built before it, which is
+// why the nametags have a canvas of their own). Picks which tags to draw, projects them, and hands them to Pincel.
+void GUIController::UpdateNametags(const Engine::SceneView& scene)
 {
+    if (nametagRenderer == nullptr || state == nullptr || state->renderEngine == nullptr) return;
+
     constexpr float MAX_DISTANCE = 100.0f;
     constexpr float MAX_DISTANCE_SQUARED = MAX_DISTANCE * MAX_DISTANCE;
-    constexpr float HEAD_MARGIN = 0.3f; // Blocks above the bounding box.
-    constexpr float NAMETAG_LIFT = 4.0f; // Pixels above the head, so a head tilted up doesn't cover it.
-    constexpr float SCREEN_MARGIN = 1.3f; // NDC extent kept, so wide tags near an edge still draw.
+    constexpr float FADE_DISTANCE = 20.0f;      // Tags fade out over the last stretch of their range.
+    constexpr float SCALE_REFERENCE = 12.0f;    // Blocks; tags are full size up to here, then shrink with distance.
+    constexpr float MIN_SCALE = 0.5f;
+    constexpr float HEAD_MARGIN = 0.3f;         // Blocks above the bounding box.
+    constexpr float SCREEN_MARGIN = 1.3f;       // NDC extent kept, so wide tags near an edge still draw.
     constexpr uint64_t PRUNE_INTERVAL = 120;
-    constexpr size_t MAX_TAGS = 24; // Nearest only; every tag is two lines of glyph quads plus shadows.
+    constexpr size_t MAX_TAGS = 24;             // Nearest only.
     constexpr float DETAIL_DISTANCE_SQUARED = 24.0f * 24.0f; // The coordinate line is dropped beyond this.
 
-    // Text and its measured width per entity; rebuilt only when the
-    // reported position (or the font size) changes, not every frame.
+    // Name and detail text per entity; rebuilt only when what it depends on changes, not every frame.
     struct TagText
     {
         glm::vec3 shownPosition{0.0f};
@@ -1440,11 +1490,9 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
         bool detailed = false;
         decltype(Entity::type) type{};
         bool debugText = false;
-        float fontSize = 0.0f;
-        std::string lines[2];
-        float widths[2]{};
-        std::vector<ChatSegment> nameSegments; // A player's team-decorated name; empty to draw lines[0].
-        bool hidden = false;                  // The team hides its members' tags.
+        std::vector<ChatSegment> segments; // The name, or a player's team-decorated name.
+        std::string detail;
+        bool hidden = false;               // The team hides its members' tags.
         uint32_t teamsVersion = 0;
         uint64_t lastUsed = 0;
     };
@@ -1453,28 +1501,32 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
         float distanceSquared;
         const Entity* entity;
         const std::string* name;
-        ImVec2 screen;
-    };
-    struct Visible
-    {
-        ImVec2 screen;
-        const TagText* text;
-        int lineCount;
+        glm::vec2 screen;
     };
     static std::unordered_map<uint32_t, TagText> cache;
     static std::vector<Candidate> candidates;
-    static std::vector<Visible> visible;
+    static std::vector<GUI::NametagRenderer::Tag> tags;
     static uint64_t frame = 0;
     frame++;
     candidates.clear();
-    visible.clear();
+    tags.clear();
+
+    const Engine::RenderExtent extent = state->renderEngine->GetExtent();
+    const bool wanted = activeScreen == nullptr && state->connectionPhase.load() == ConnectionPhase::Playing
+        && std::get<bool>(state->config->Get("Graphics.Nametags", true));
+    // Update still runs when there is nothing to draw, so the old tags are hidden and then dropped.
+    if (!wanted || extent.width == 0 || extent.height == 0)
+    {
+        nametagRenderer->Update(extent, tags, 0.0f);
+        return;
+    }
 
     glm::mat4 viewProj = scene.proj * scene.view;
-    ImVec2 display = ImGui::GetIO().DisplaySize;
-    float fontSize = ImGui::GetFontSize();
+    const float baseFontSize = ImGui::GetFontSize();
     auto now = std::chrono::steady_clock::now();
     int32_t localId = state->localEntityId.load();
     bool occlusionCulling = std::get<bool>(state->config->Get("Graphics.EntityOcclusionCulling", false));
+    bool scaling = std::get<bool>(state->config->Get("Graphics.NametagScaling", true));
     // Debug.EntityTags: every entity gets its type and coordinates. Otherwise only players are tagged, by name.
     bool debugTags = std::get<bool>(state->config->Get("Debug.EntityTags", false));
     const uint32_t teamsVersion = state->teamsVersion.load();
@@ -1501,7 +1553,7 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
         if (name == nullptr && occlusionCulling && occlusionSnapshot.IsEntityOccluded(feet, entity.boundingBox.x, entity.boundingBox.y)) return;
 
         candidates.push_back({ distanceSquared, &entity, name,
-            ImVec2((ndcX * 0.5f + 0.5f) * display.x, (ndcY * 0.5f + 0.5f) * display.y) });
+            glm::vec2((ndcX * 0.5f + 0.5f) * static_cast<float>(extent.width), (ndcY * 0.5f + 0.5f) * static_cast<float>(extent.height)) });
     };
 
     // We have no entity of our own; stand one in while the camera is off our head.
@@ -1546,6 +1598,7 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
             candidates.resize(MAX_TAGS);
         }
 
+        // The text is copied into the tags here, under the lock, so nothing points at an entity after it is released.
         for (const Candidate& candidate : candidates)
         {
             const Entity& entity = *candidate.entity;
@@ -1554,7 +1607,7 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
             TagText& text = cache[entity.id];
             text.lastUsed = frame;
             if (!text.built || text.teamsVersion != teamsVersion || text.type != entity.type || text.debugText != debugTags || text.detailed != detailed
-                || (detailed && text.shownPosition != entity.position) || text.fontSize != fontSize)
+                || (detailed && text.shownPosition != entity.position))
             {
                 bool typeChanged = !text.built || text.teamsVersion != teamsVersion || text.type != entity.type || text.debugText != debugTags;
                 text.teamsVersion = teamsVersion;
@@ -1562,25 +1615,25 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
                 text.built = true;
                 text.detailed = detailed;
                 text.shownPosition = entity.position;
-                text.fontSize = fontSize;
                 text.type = entity.type;
 
                 if (typeChanged)
                 {
+                    std::string line;
                     const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entity.type);
                     if (debugTags)
                     {
-                        text.lines[0] = info != nullptr ? info->name : "unknown";
-                        if (candidate.name != nullptr && !candidate.name->empty()) text.lines[0] += " '" + *candidate.name + "'";
+                        line = info != nullptr ? info->name : "unknown";
+                        if (candidate.name != nullptr && !candidate.name->empty()) line += " '" + *candidate.name + "'";
                     }
                     else
                     {
-                        text.lines[0] = candidate.name != nullptr ? *candidate.name : std::string();
+                        line = candidate.name != nullptr ? *candidate.name : std::string();
                     }
-                    text.widths[0] = ImGui::CalcTextSize(text.lines[0].c_str()).x;
+                    text.segments.clear();
+                    if (!line.empty()) text.segments.push_back(ChatSegment{ line, 0xFFFFFFu });
 
                     // Players wear their team's prefix, color and suffix.
-                    text.nameSegments.clear();
                     text.hidden = false;
                     if (!debugTags && candidate.name != nullptr && !candidate.name->empty())
                     {
@@ -1591,14 +1644,11 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
                         {
                             if (std::find(team.members.begin(), team.members.end(), *candidate.name) == team.members.end()) continue;
                             text.hidden = team.hideNameTag;
-                            text.nameSegments = team.prefix;
-                            text.nameSegments.push_back(ChatSegment{ *candidate.name, team.color >= 0 ? TEAM_COLORS[team.color] : 0xFFFFFFu });
-                            text.nameSegments.insert(text.nameSegments.end(), team.suffix.begin(), team.suffix.end());
+                            text.segments = team.prefix;
+                            text.segments.push_back(ChatSegment{ *candidate.name, team.color >= 0 ? TEAM_COLORS[team.color] : 0xFFFFFFu });
+                            text.segments.insert(text.segments.end(), team.suffix.begin(), team.suffix.end());
                             break;
                         }
-                        float width = 0.0f;
-                        for (const ChatSegment& segment : text.nameSegments) width += ImGui::CalcTextSize(segment.text.c_str()).x;
-                        if (!text.nameSegments.empty()) text.widths[0] = width;
                     }
                 }
 
@@ -1606,36 +1656,31 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
                 {
                     char buffer[96];
                     int length = std::snprintf(buffer, sizeof(buffer), "%.2f, %.2f, %.2f", entity.position.x, entity.position.y, entity.position.z);
-                    text.lines[1].assign(buffer, static_cast<size_t>(std::max(length, 0)));
-                    text.widths[1] = ImGui::CalcTextSize(text.lines[1].c_str()).x;
+                    text.detail.assign(buffer, static_cast<size_t>(std::max(length, 0)));
                 }
-            }
-
-            if (!text.hidden) visible.push_back({ candidate.screen, &text, detailed ? 2 : 1 });
-        }
-    }
-
-    ImDrawList* drawList = ImGui::GetForegroundDrawList();
-    for (const Visible& tag : visible)
-    {
-        for (int i = 0; i < tag.lineCount; i++)
-        {
-            const std::string& line = tag.text->lines[i];
-            float lineY = tag.screen.y - NAMETAG_LIFT - fontSize * static_cast<float>(tag.lineCount - i);
-            ImVec2 position(std::floor(tag.screen.x - tag.text->widths[i] * 0.5f), std::floor(lineY));
-            if (i == 0 && !tag.text->nameSegments.empty())
-            {
-                for (const ChatSegment& segment : tag.text->nameSegments)
+                else
                 {
-                    ImU32 color = IM_COL32((segment.colorRGB >> 16) & 0xFF, (segment.colorRGB >> 8) & 0xFF, segment.colorRGB & 0xFF, 255);
-                    drawList->AddText(nullptr, 0.0f, position, color, segment.text.data(), segment.text.data() + segment.text.size());
-                    position.x += ImGui::CalcTextSize(segment.text.c_str()).x;
+                    text.detail.clear();
                 }
-                continue;
             }
-            drawList->AddText(nullptr, 0.0f, position, IM_COL32_WHITE, line.data(), line.data() + line.size());
+
+            if (text.hidden || text.segments.empty()) continue;
+
+            float distance = std::sqrt(candidate.distanceSquared);
+            GUI::NametagRenderer::Tag tag;
+            tag.id = entity.id;
+            tag.x = candidate.screen.x;
+            tag.y = candidate.screen.y;
+            tag.distance = distance;
+            tag.scale = scaling ? std::clamp(SCALE_REFERENCE / std::max(distance, 0.001f), MIN_SCALE, 1.0f) : 1.0f;
+            tag.alpha = std::clamp((MAX_DISTANCE - distance) / FADE_DISTANCE, 0.0f, 1.0f);
+            tag.segments = text.segments;
+            if (detailed) tag.detail = text.detail;
+            tags.push_back(std::move(tag));
         }
     }
+
+    nametagRenderer->Update(extent, tags, baseFontSize);
 
     if (frame % PRUNE_INTERVAL == 0)
     {
@@ -1662,6 +1707,8 @@ void GUIController::Render(VkCommandBuffer commandBuffer, const Engine::SceneVie
     {
         controlRenderer->Record(frame);
     }
+    // Under the HUD, so the hotbar and chat stay on top of the tags.
+    if (activeScreen == nullptr && nametagRenderer != nullptr) nametagRenderer->Record(frame);
     if (activeScreen == nullptr && hudDrawn && hudRenderer != nullptr)
     {
         hudRenderer->Record(frame);
@@ -1696,6 +1743,7 @@ void GUIController::RenderD3D11(const Engine::SceneView* scene)
     {
         controlRenderer->Record(frame);
     }
+    if (activeScreen == nullptr && nametagRenderer != nullptr) nametagRenderer->Record(frame);
     if (activeScreen == nullptr && hudDrawn && hudRenderer != nullptr)
     {
         hudRenderer->Record(frame);
@@ -1746,12 +1794,6 @@ void GUIController::BuildDrawData(const Engine::SceneView* scene)
         RenderDebugOverlay();
         if (state->input->IsActive("PlayerList")) RenderPlayerListWindow();
         RenderCrosshair();
-
-        if (scene != nullptr && state->connectionPhase.load() == ConnectionPhase::Playing
-            && std::get<bool>(state->config->Get("Graphics.Nametags", true)))
-        {
-            RenderNametags(*scene);
-        }
 
         RenderHudElements();
         if (state->modLoader != nullptr) state->modLoader->Fire(EventType::HUD_RENDER);
@@ -2654,6 +2696,9 @@ void GUIController::OpenChatInput(const char* initialText)
     {
         state->pendingCursorMode.store(GLFW_CURSOR_NORMAL);
     }
+
+    chatVisible = true;
+    chatFadeTimer = 0.0f;
 }
 
 // Close the chat input box and re-capture the cursor for the fly-cam -

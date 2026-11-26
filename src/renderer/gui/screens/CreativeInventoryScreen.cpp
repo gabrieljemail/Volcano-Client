@@ -31,6 +31,16 @@ namespace Volcano::GUI {
 
 namespace {
 
+// Ctrl drops the whole stack. ImGui swaps Ctrl and Cmd on a Mac, where KeyCtrl is Cmd and KeySuper the Control key.
+bool DropStackModifierDown()
+{
+#ifdef __APPLE__
+    return ImGui::GetIO().KeySuper;
+#else
+    return ImGui::GetIO().KeyCtrl;
+#endif
+}
+
 using Pincel::Color;
 using Pincel::Element;
 using Pincel::Orientation;
@@ -900,7 +910,7 @@ void UpdateCreative(ControlRenderer& ui, Application* state, Screen& screen, Cre
     if (!typing)
     {
         drop = view.dropKey.Update(state->input->IsActive("DropItem"), state->input->IsActive("DropItemHold"),
-            state->input->IsActive("DropItemRelease"), ImGui::GetIO().KeyCtrl, ImGui::GetIO().DeltaTime);
+            state->input->IsActive("DropItemRelease"), DropStackModifierDown(), ImGui::GetIO().DeltaTime);
 
         for (int32_t hotbarSlot = 0; hotbarSlot < 9; hotbarSlot++)
         {

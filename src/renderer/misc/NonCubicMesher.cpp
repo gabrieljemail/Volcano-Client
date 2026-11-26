@@ -133,7 +133,7 @@ static Block GetBlockAcrossChunks(const Chunk& chunk, const World& world, int lx
 
     int worldX = chunk.getX() * CHUNK_SIZE_X + lx;
     int worldZ = chunk.getZ() * CHUNK_SIZE_Z + lz;
-    return world.GetBlock(worldX, ly + WORLD_MIN_Y, worldZ);
+    return world.GetBlockUnlocked(worldX, ly + WORLD_MIN_Y, worldZ); // MeshChunkSection holds the read lock.
 }
 
 // Same cross-chunk fallback, for the light sample at the block a face is
@@ -146,7 +146,7 @@ static LightSample GetLightAcrossChunks(const Chunk& chunk, const World& world, 
 
     int worldX = chunk.getX() * CHUNK_SIZE_X + lx;
     int worldZ = chunk.getZ() * CHUNK_SIZE_Z + lz;
-    return world.GetLightSample(worldX, ly + WORLD_MIN_Y, worldZ);
+    return world.GetLightSampleUnlocked(worldX, ly + WORLD_MIN_Y, worldZ);
 }
 
 // Four corners of one face of an axis-aligned box, in some consistent
@@ -197,7 +197,7 @@ static MiscTint TintFor(const std::string& textureName, int bx, int by, int bz) 
         if (!scope.grid) {
             scope.grid.emplace(*scope.biomes, scope.blendRadius, scope.sectionY, [&scope](int x, int y, int z) -> int {
                 if (x >= 0 && x < CHUNK_SIZE_X && z >= 0 && z < CHUNK_SIZE_Z) return scope.chunk.getBiome(x, y, z);
-                return scope.world.GetBiome(scope.chunk.getX() * CHUNK_SIZE_X + x, y + WORLD_MIN_Y,
+                return scope.world.GetBiomeUnlocked(scope.chunk.getX() * CHUNK_SIZE_X + x, y + WORLD_MIN_Y,
                     scope.chunk.getZ() * CHUNK_SIZE_Z + z);
             });
         }
@@ -489,6 +489,9 @@ static Mesh BuildMesh(const std::vector<MiscVertex>& vertices, const std::vector
 }
 
 NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk, const World& world, const TextureManager& textureManager, int sectionY) {
+    // Held for the whole section: a writer on another thread must not reallocate the chunk's storage mid-read.
+    World::ReadLock worldLock = world.LockForRead();
+
     std::vector<MiscVertex> cutoutVertices;
     std::vector<uint32_t> cutoutIndices;
     std::vector<MiscVertex> translucentVertices;

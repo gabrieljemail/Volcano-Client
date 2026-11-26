@@ -37,29 +37,39 @@ using namespace Theme;
 
 // Sizes are in UI units, which Units() multiplies by the GUI scale.
 // Minecraft.ttf is an 8 pixel font, so sizes that are multiples of 8 stay crisp.
-constexpr float FONT_SIZE = 16.0f;
+constexpr float FONT_SIZE = 18.0f; // The common size for body text; Inter at 18 reads well at 720p and below.
 constexpr float TITLE_SIZE = 24.0f;
 constexpr float BUTTON_WIDTH = 280.0f;
+constexpr float MENU_BUTTON_WIDTH = 480.0f;   // The main menu's buttons, and their look:
+constexpr float MENU_FONT_SIZE = 18.0f; // The design has 24 for a 720p frame; the same size as the rest keeps the screens consistent.
+constexpr float MENU_TITLE_SIZE = 24.0f; // The design's is 32, but it had no logo above it.
+constexpr float MENU_PADDING_X = 16.0f;
+constexpr float MENU_PADDING_Y = 8.0f;
+constexpr float MENU_RADIUS = 12.0f;
+constexpr float MENU_GAP = 8.0f;
 constexpr float CONTROL_WIDTH = 160.0f;
-constexpr float CONTROL_HEIGHT = 40.0f; // Sliders, fields and dropdowns.
-constexpr float BUTTON_PADDING_Y = 8.0f; // Above and below a button's text.
-constexpr float BUTTON_PADDING_X = 12.0f; // Left and right of it.
+constexpr float CONTROL_HEIGHT = 36.0f; // Buttons, sliders, fields and dropdowns.
+constexpr float BUTTON_PADDING_Y = 4.0f; // Above and below a button's text.
+constexpr float BUTTON_PADDING_X = 10.0f; // Left and right of it.
 constexpr float ITEM_GAP = 4.0f;
 constexpr float COLUMN_GAP = 16.0f;
 constexpr float LABEL_GAP = 12.0f;
 constexpr float TITLE_GAP = 12.0f;
 constexpr float SCREEN_MARGIN = 24.0f;
-constexpr float BUTTON_RADIUS = 12.0f;
-constexpr float FRAME_RADIUS = 12.0f;
+constexpr float BUTTON_RADIUS = 8.0f;
+constexpr float FRAME_RADIUS = 8.0f;
 constexpr float BUTTON_BORDER_SIZE = 1.0f;
-constexpr float FRAME_BORDER_SIZE = 2.0f;
-constexpr float FIELD_PADDING = 12.0f;
+constexpr float BUTTON_BORDER_HOVER_SIZE = 2.0f; // A hovered button's accent border.
+constexpr float FRAME_BORDER_SIZE = 1.0f;
+constexpr float FIELD_PADDING = 10.0f;
+constexpr float POPUP_PADDING = 4.0f;
+constexpr float ROW_RADIUS = 4.0f;
 constexpr float GRAB_WIDTH = 6.0f;
 constexpr float LOGO_SIZE = 128.0f;
 constexpr float TOOLTIP_WIDTH = 220.0f;
 constexpr float TOOLTIP_PADDING = 8.0f;
 constexpr float TOOLTIP_GAP = 12.0f;
-constexpr float OPTION_HEIGHT = 26.0f;
+constexpr float OPTION_HEIGHT = 28.0f;
 constexpr size_t OPTIONS_SHOWN = 8;
 constexpr float FADE_SECONDS = 0.1f;
 
@@ -67,6 +77,9 @@ constexpr const char* CLICK_SOUND = "minecraft:random/click_stereo";
 constexpr const char* LOGO_PATH = "resources/logo.png";
 constexpr const char* FONT_PATH = "resources/fonts/Minecraft.ttf";
 constexpr const char* FONT_NAME = "Minecraft";
+constexpr const char* MENU_FONT_PATH = "resources/fonts/Inter.ttf";
+constexpr const char* MENU_FONT_ITALIC_PATH = "resources/fonts/InterItalic.ttf";
+constexpr const char* MENU_FONT_NAME = "Inter";
 
 constexpr std::nullopt_t OMIT = std::nullopt;
 
@@ -93,30 +106,41 @@ bool IsLabeled(GUIComponent* component)
 // Loads the UI font, with the system fonts as fallbacks for characters it lacks.
 // Families are shared by everything using Pincel and can't be removed, so a second
 // call (after a restart of the GUI) reuses what is there.
-Pincel::FontFamily LoadUiFont()
+Pincel::FontFamily LoadFontWithFallbacks(const std::string& name, const std::string& path, const std::string& italicPath = "")
 {
-    if (auto existing = Pincel::FindFontFamily(FONT_NAME)) return *existing;
+    if (auto existing = Pincel::FindFontFamily(name)) return *existing;
 
-    auto family = Pincel::LoadFontFamilyFiles(FONT_NAME, FONT_PATH);
+    auto family = Pincel::LoadFontFamilyFiles(name, path, italicPath);
     if (!family)
     {
-        Log::Error(std::string("ControlRenderer: could not load ") + FONT_PATH + ": " + std::string(Pincel::LastError()));
+        Log::Error("ControlRenderer: could not load " + path + ": " + std::string(Pincel::LastError()));
         return Pincel::FontFamily::Sans;
     }
 
     // Pincel looks through a few families deep.
     Pincel::FontFamily last = *family;
     int index = 0;
-    for (const std::string& path : Platform::OS::GetFallbackFontPaths())
+    for (const std::string& fallbackPath : Platform::OS::GetFallbackFontPaths())
     {
         if (index == 3) break;
-        auto fallback = Pincel::LoadFontFamilyFiles(std::string(FONT_NAME) + " Fallback " + std::to_string(index), path);
+        auto fallback = Pincel::LoadFontFamilyFiles(name + " Fallback " + std::to_string(index), fallbackPath);
         if (!fallback) continue;
         Pincel::SetFontFallback(last, *fallback);
         last = *fallback;
         index++;
     }
     return *family;
+}
+
+Pincel::FontFamily LoadUiFont()
+{
+    return LoadFontWithFallbacks(FONT_NAME, FONT_PATH);
+}
+
+// Inter, for the menus and settings. The pixel font above stays for the screens drawn in art pixels.
+Pincel::FontFamily LoadMenuFont()
+{
+    return LoadFontWithFallbacks(MENU_FONT_NAME, MENU_FONT_PATH, MENU_FONT_ITALIC_PATH);
 }
 
 } // namespace
@@ -143,7 +167,7 @@ bool ControlRenderer::Init(Engine::RenderEngine& engine)
 
     canvas = std::make_unique<Pincel::Canvas>();
     canvas->SetBackground(Color{ 0, 0, 0, 0.0f });
-    canvas->SetForeground(LABEL_TEXT);
+    canvas->SetForeground(TEXT_PRIMARY);
     canvas->SetClipboard(
         [] { const char* text = ImGui::GetClipboardText(); return std::string(text != nullptr ? text : ""); },
         [](const std::string& text) { ImGui::SetClipboardText(text.c_str()); });
@@ -187,15 +211,19 @@ void ControlRenderer::PlayClick()
 void ControlRenderer::Build(Screen& screen)
 {
     builtScreen = &screen;
+    menuStyle = screen.mainMenu;
     builtComponents = screen.components;
     controls.clear();
     popupRows.clear();
     extraButtons.clear();
+    primaryButtons.clear();
     extraFields.clear();
     openDropdown = -1;
 
     Element root = canvas->Root();
     root.RemoveChildren();
+    // Art-pixel screens (inventory and the like) keep the pixel font; the rest use Inter, as the design does.
+    root.SetFontFamily(screen.fontInArtPixels ? LoadUiFont() : LoadMenuFont());
     int fontPixels = Units(FONT_SIZE);
     if (screen.fontSize > 0.0f) fontPixels = static_cast<int>(std::lround(screen.fontSize * static_cast<float>(screen.fontInArtPixels ? scale + 1 : scale)));
     root.SetFontSize(static_cast<std::uint16_t>(fontPixels));
@@ -211,16 +239,18 @@ void ControlRenderer::Build(Screen& screen)
         .SetPadding(static_cast<std::uint16_t>(Units(SCREEN_MARGIN)), 0, static_cast<std::uint16_t>(Units(SCREEN_MARGIN)), 0);
 
     column = wrapper.AddStack(Orientation::Vertical);
-    column.SetAlign(Align::Center, Align::Start).SetGap(static_cast<std::uint16_t>(Units(ITEM_GAP)));
+    column.SetAlign(Align::Center, Align::Start).SetGap(static_cast<std::uint16_t>(Units(menuStyle ? MENU_GAP : ITEM_GAP)));
 
     title = Element();
     if (screen.showTitle)
     {
         if (screen.showLogo) AddLogo(column);
-        if (!screen.showLogo || column.ChildCount() == 0)
+        // The main menu has the title text under its logo as well, as in the design but smaller, since the design had no logo.
+        if (!screen.showLogo || column.ChildCount() == 0 || menuStyle)
         {
             title = column.AddText(screen.title);
-            title.SetFontSize(static_cast<std::uint16_t>(Units(TITLE_SIZE)));
+            title.SetFontSize(static_cast<std::uint16_t>(Units(menuStyle ? MENU_TITLE_SIZE : TITLE_SIZE)));
+            if (menuStyle) title.SetForeground(TITLE_TEXT);
         }
         column.AddStack(Orientation::Vertical).SetSize(1, static_cast<std::uint16_t>(Units(TITLE_GAP)));
     }
@@ -251,8 +281,8 @@ void ControlRenderer::Build(Screen& screen)
         .SetPointerEvents(PointerEvents::None)
         .SetSize(static_cast<std::uint16_t>(Units(TOOLTIP_WIDTH)), 0)
         .SetPadding(static_cast<std::uint16_t>(Units(TOOLTIP_PADDING)))
-        .SetBackground(PANEL_DARK)
-        .SetBorder(static_cast<std::uint16_t>(Units(FRAME_BORDER_SIZE)), PANEL_LIGHT)
+        .SetBackground(SURFACE)
+        .SetBorder(static_cast<std::uint16_t>(Units(FRAME_BORDER_SIZE)), BORDER)
         .SetCornerRadius(static_cast<std::uint16_t>(Units(FRAME_RADIUS)))
         .SetVisible(false);
     tooltipText = tooltip.AddText("");
@@ -266,20 +296,25 @@ void ControlRenderer::AddLogo(Element parent)
     Sprite::Load(LOGO_PATH).Resized(target, target).AddTo(parent);
 }
 
-Element ControlRenderer::MakeButton(Element parent, const std::string& label, float buttonWidth, Element& text)
+Element ControlRenderer::MakeButton(Element parent, const std::string& label, float buttonWidth, Element& text, bool large)
 {
+    float paddingY = large ? MENU_PADDING_Y : BUTTON_PADDING_Y;
+    float paddingX = large ? MENU_PADDING_X : BUTTON_PADDING_X;
+
     Element body = parent.AddStack(Orientation::Vertical);
-    // The height is the text's plus the padding, so bigger text or padding makes a bigger button.
-    body.SetSize(static_cast<uint16_t>(Units(buttonWidth)), 0)
-        .SetPadding(static_cast<uint16_t>(Units(BUTTON_PADDING_Y)), static_cast<uint16_t>(Units(BUTTON_PADDING_X)),
-            static_cast<uint16_t>(Units(BUTTON_PADDING_Y)), static_cast<uint16_t>(Units(BUTTON_PADDING_X)))
+    // The text takes the body's color, so a pressed button can turn it black on the accent.
+    // A large button is as tall as its text and padding; a normal one is a fixed height.
+    body.SetSize(static_cast<uint16_t>(Units(buttonWidth)), large ? 0 : static_cast<uint16_t>(Units(CONTROL_HEIGHT)))
+        .SetPadding(static_cast<uint16_t>(Units(paddingY)), static_cast<uint16_t>(Units(paddingX)),
+            static_cast<uint16_t>(Units(paddingY)), static_cast<uint16_t>(Units(paddingX)))
         .SetAlign(Align::Center, Align::Center)
-        .SetBackground(BUTTON_FILL)
-        .SetBorder(static_cast<uint16_t>(Units(BUTTON_BORDER_SIZE)), BUTTON_BORDER)
-        .SetCornerRadius(static_cast<uint16_t>(Units(BUTTON_RADIUS)))
+        .SetBackground(SURFACE)
+        .SetForeground(TEXT_PRIMARY)
+        .SetBorder(static_cast<uint16_t>(Units(BUTTON_BORDER_SIZE)), BORDER)
+        .SetCornerRadius(static_cast<uint16_t>(Units(large ? MENU_RADIUS : BUTTON_RADIUS)))
         .SetTransition(FADE_SECONDS);
     text = body.AddText(label);
-    text.SetForeground(BUTTON_TEXT);
+    if (large) text.SetFontSize(static_cast<uint16_t>(Units(MENU_FONT_SIZE)));
     return body;
 }
 
@@ -293,8 +328,8 @@ ControlRenderer::Field ControlRenderer::MakeField(Element parent, float fieldWid
     field.body.SetSize(static_cast<uint16_t>(Units(fieldWidth)), static_cast<uint16_t>(Units(CONTROL_HEIGHT)))
         .SetAlign(Align::Start, Align::Center)
         .SetPadding(0, padding, 0, padding)
-        .SetBackground(PANEL_MID)
-        .SetBorder(border, PANEL_LIGHT)
+        .SetBackground(SURFACE)
+        .SetBorder(border, BORDER)
         .SetCornerRadius(static_cast<uint16_t>(Units(FRAME_RADIUS)))
         .SetTransition(FADE_SECONDS);
     field.input = field.body.AddInput(Pincel::InputKind::Text);
@@ -318,20 +353,55 @@ Element ControlRenderer::AddField(Element parent, float fieldWidth, const std::s
     return field.input;
 }
 
+Element ControlRenderer::AddMenuButton(Element parent, const std::string& label, float buttonWidth)
+{
+    Element text;
+    Element body = MakeButton(parent, label, buttonWidth, text, true);
+    extraButtons.push_back(body);
+    return body;
+}
+
+Element ControlRenderer::AddPrimaryButton(Element parent, const std::string& label, float buttonWidth)
+{
+    Element text;
+    Element body = MakeButton(parent, label, buttonWidth, text);
+    primaryButtons.push_back(body);
+    StylePrimaryButton(body);
+    return body;
+}
+
+// The design lights a hovered primary button from inside (an inner white glow at 20%, 50% when pressed), which Pincel
+// can't draw, so the fill is mixed toward white by the same amounts.
+void ControlRenderer::StylePrimaryButton(Element body)
+{
+    float mix = body.IsPressed(Pincel::MouseButton::Left) ? 0.5f : body.IsHovered() ? 0.2f : 0.0f;
+    auto lighter = [mix](std::uint8_t channel)
+    {
+        return static_cast<std::uint8_t>(std::lround(static_cast<float>(channel) + (255.0f - static_cast<float>(channel)) * mix));
+    };
+    Color fill{ lighter(ACCENT.r), lighter(ACCENT.g), lighter(ACCENT.b) };
+    body.SetBackground(fill);
+    body.SetForeground(TEXT_ON_ACCENT);
+    body.SetTextShadow(Color{ 0, 0, 0, 0.0f }, 0, 0); // A black shadow under black text only smudges it.
+    body.SetBorder(static_cast<uint16_t>(Units(BUTTON_BORDER_SIZE)), fill);
+}
+
 void ControlRenderer::StyleButton(Element body)
 {
     bool pressed = body.IsPressed(Pincel::MouseButton::Left);
     bool hovered = body.IsHovered();
-    body.SetBackground(pressed ? ORANGE_DIM : BUTTON_FILL);
-    body.SetBorder(static_cast<uint16_t>(Units(BUTTON_BORDER_SIZE)), hovered || pressed ? ORANGE_DIM : BUTTON_BORDER);
+    // Resting: dark with a grey border. Hovered: a 2px accent border. Pressed: filled with the accent, black text.
+    body.SetBackground(pressed ? ACCENT : SURFACE);
+    body.SetForeground(pressed ? TEXT_ON_ACCENT : TEXT_PRIMARY);
+    body.SetBorder(static_cast<uint16_t>(Units(hovered || pressed ? BUTTON_BORDER_HOVER_SIZE : BUTTON_BORDER_SIZE)),
+        hovered || pressed ? ACCENT : BORDER);
 }
 
 void ControlRenderer::StyleField(Field field)
 {
     if (field.body.WasClicked(Pincel::MouseButton::Left) && !field.input.IsFocused()) field.input.Focus();
     bool focused = field.input.IsFocused();
-    field.body.SetBackground(focused || field.body.IsHovered() ? PANEL_LIGHT : PANEL_MID);
-    field.body.SetBorder(static_cast<uint16_t>(Units(FRAME_BORDER_SIZE)), focused ? ORANGE : PANEL_LIGHT);
+    field.body.SetBorder(static_cast<uint16_t>(Units(FRAME_BORDER_SIZE)), focused ? ACCENT : BORDER);
 }
 
 // A run of labeled controls as columns of labels beside columns of controls, so
@@ -370,7 +440,8 @@ void ControlRenderer::BuildSingle(Element column, GUIComponent* component)
     {
         case GUIComponentType::BUTTON:
         {
-            control.row = control.body = MakeButton(column, component->GetLabel(), BUTTON_WIDTH, control.text);
+            control.row = control.body = MakeButton(column, component->GetLabel(),
+                menuStyle ? MENU_BUTTON_WIDTH : BUTTON_WIDTH, control.text, menuStyle);
             break;
         }
         case GUIComponentType::INPUT:
@@ -379,7 +450,7 @@ void ControlRenderer::BuildSingle(Element column, GUIComponent* component)
             control.row = column.AddStack(Orientation::Vertical);
             control.row.SetSize(static_cast<uint16_t>(Units(BUTTON_WIDTH)), 0).SetGap(static_cast<uint16_t>(Units(2.0f)));
             control.text = control.row.AddText(component->GetLabel());
-            control.text.SetForeground(TEXT_DIM);
+            control.text.SetForeground(TEXT_PRIMARY);
 
             Field field = MakeField(control.row, BUTTON_WIDTH);
             control.body = field.body;
@@ -412,8 +483,8 @@ void ControlRenderer::BuildLabeled(Element labels, Element controlsColumn, GUICo
 
     control.row = control.body = controlsColumn.AddStack(Orientation::Vertical);
     control.body.SetSize(static_cast<uint16_t>(Units(CONTROL_WIDTH)), height)
-        .SetBackground(PANEL_MID)
-        .SetBorder(border, PANEL_LIGHT)
+        .SetBackground(SURFACE)
+        .SetBorder(border, BORDER)
         .SetCornerRadius(static_cast<uint16_t>(Units(FRAME_RADIUS)))
         .SetTransition(FADE_SECONDS);
 
@@ -425,7 +496,7 @@ void ControlRenderer::BuildLabeled(Element labels, Element controlsColumn, GUICo
             control.grab.SetPosition(Position::Absolute)
                 .SetInsets(MakeInsets(0, 0, OMIT, 0))
                 .SetSize(static_cast<uint16_t>(std::max(1, Units(GRAB_WIDTH))), 0)
-                .SetBackground(ORANGE)
+                .SetBackground(ACCENT)
                 .SetPointerEvents(PointerEvents::None);
             control.text = control.body.AddText("");
             control.text.SetPosition(Position::Absolute)
@@ -450,7 +521,7 @@ void ControlRenderer::BuildLabeled(Element labels, Element controlsColumn, GUICo
             Element arrow = control.body.AddText("v");
             arrow.SetPosition(Position::Absolute)
                 .SetInsets(MakeInsets(OMIT, OMIT, padding, OMIT, false, true))
-                .SetForeground(TEXT_DIM)
+                .SetForeground(TEXT_MUTED)
                 .SetPointerEvents(PointerEvents::None);
             break;
         }
@@ -591,6 +662,7 @@ void ControlRenderer::React(Screen& screen)
     UpdateTooltip(screen);
 
     for (Element& button : extraButtons) StyleButton(button);
+    for (Element& button : primaryButtons) StylePrimaryButton(button);
     for (const Field& field : extraFields) StyleField(field);
     if (screen.update) screen.update(*this);
     accountPanel.Update(*this, state->accountManager, state->skinFetcher, state->connectionPhase.load() != ConnectionPhase::Playing);
@@ -652,8 +724,7 @@ void ControlRenderer::ReactNumber(Control& control)
     }
     control.wasFocused = focused;
 
-    control.body.SetBackground(focused || control.body.IsHovered() ? PANEL_LIGHT : PANEL_MID);
-    control.body.SetBorder(static_cast<uint16_t>(Units(FRAME_BORDER_SIZE)), focused ? ORANGE : PANEL_LIGHT);
+    control.body.SetBorder(static_cast<uint16_t>(Units(FRAME_BORDER_SIZE)), focused ? ACCENT : BORDER);
 }
 
 void ControlRenderer::ReactSlider(Control& control)
@@ -686,12 +757,14 @@ void ControlRenderer::ReactSlider(Control& control)
         static_cast<int>(std::lround(fraction * static_cast<float>(std::max(0, track)))), 0, OMIT, 0));
     control.text.SetText(std::to_string(slider->editValue) + slider->GetSuffix());
 
-    control.body.SetBackground(control.body.IsHovered() || pressed ? PANEL_LIGHT : PANEL_MID);
+    // The border stays 1px: the track's width above is worked out from it.
+    control.body.SetBorder(static_cast<uint16_t>(border), control.body.IsHovered() || pressed ? ACCENT : BORDER);
 }
 
 void ControlRenderer::ReactDropdown(Control& control, size_t index)
 {
-    control.body.SetBackground(control.body.IsHovered() ? PANEL_LIGHT : PANEL_MID);
+    bool hovered = control.body.IsHovered();
+    control.body.SetBorder(static_cast<uint16_t>(Units(hovered ? BUTTON_BORDER_HOVER_SIZE : FRAME_BORDER_SIZE)), hovered ? ACCENT : BORDER);
     if (control.body.WasClicked(Pincel::MouseButton::Left)) OpenDropdown(index);
 }
 
@@ -705,9 +778,10 @@ void ControlRenderer::OpenDropdown(size_t controlIndex)
 
     Element::Rect anchor = controls[controlIndex].body.GetRect();
     int rowHeight = Units(OPTION_HEIGHT);
-    int padding = Units(FRAME_BORDER_SIZE);
+    int padding = Units(POPUP_PADDING);
     int shown = static_cast<int>(std::min(options.size(), OPTIONS_SHOWN));
-    int listHeight = shown * rowHeight + 2 * padding;
+    int borderSize = Units(FRAME_BORDER_SIZE);
+    int listHeight = shown * rowHeight + 2 * (padding + borderSize);
 
     // Below the control, or above it when there is no room.
     int top = anchor.y + anchor.h + Units(2.0f);
@@ -724,13 +798,13 @@ void ControlRenderer::OpenDropdown(size_t controlIndex)
         .SetInsets(MakeInsets(anchor.x, top, OMIT, OMIT))
         .SetSize(static_cast<uint16_t>(anchor.w), static_cast<uint16_t>(listHeight))
         .SetPadding(static_cast<uint16_t>(padding))
-        .SetBackground(PANEL_DARK)
-        .SetBorder(static_cast<uint16_t>(Units(FRAME_BORDER_SIZE)), PANEL_LIGHT)
+        .SetBackground(SURFACE)
+        .SetBorder(static_cast<uint16_t>(borderSize), BORDER)
         .SetCornerRadius(static_cast<uint16_t>(Units(FRAME_RADIUS)))
         .SetOverflow(Pincel::Overflow::Scroll);
 
     size_t current = option->GetIndex();
-    int rowWidth = anchor.w - 4 * padding;
+    int rowWidth = anchor.w - 2 * (padding + borderSize);
     popupRows.clear();
     for (size_t i = 0; i < options.size(); i++)
     {
@@ -738,8 +812,9 @@ void ControlRenderer::OpenDropdown(size_t controlIndex)
         row.SetSize(static_cast<uint16_t>(rowWidth), static_cast<uint16_t>(rowHeight))
             .SetAlign(Align::Start, Align::Center)
             .SetPadding(0, static_cast<uint16_t>(Units(FIELD_PADDING)), 0, static_cast<uint16_t>(Units(FIELD_PADDING)))
-            .SetCornerRadius(static_cast<uint16_t>(Units(BUTTON_RADIUS)));
-        row.AddText(options[i]).SetForeground(i == current ? ORANGE : LABEL_TEXT);
+            .SetCornerRadius(static_cast<uint16_t>(Units(ROW_RADIUS)))
+            .SetForeground(i == current ? ACCENT : TEXT_PRIMARY);
+        row.AddText(options[i]);
         popupRows.push_back(row);
     }
     openDropdown = static_cast<int>(controlIndex);
@@ -760,7 +835,10 @@ void ControlRenderer::ReactPopup()
 
     for (size_t i = 0; i < popupRows.size(); i++)
     {
-        popupRows[i].SetBackground(popupRows[i].IsHovered() ? PANEL_LIGHT : Color{ 0, 0, 0, 0.0f });
+        // The hovered row is solid accent with black text; the chosen one's text is the accent.
+        bool hovered = popupRows[i].IsHovered();
+        popupRows[i].SetBackground(hovered ? ACCENT : Color{ 0, 0, 0, 0.0f });
+        popupRows[i].SetForeground(hovered ? TEXT_ON_ACCENT : i == option->GetIndex() ? ACCENT : TEXT_PRIMARY);
         if (popupRows[i].WasClicked(Pincel::MouseButton::Left))
         {
             option->Select(i);

@@ -50,6 +50,15 @@ public:
     int Units(float units) const;
     // A button `width` units wide. Hover and press are drawn for you; check WasClicked() on it.
     Pincel::Element AddButton(Pincel::Element parent, const std::string& label, float width);
+    // The accent-filled button for a screen's main action (Join Server, Add Server): black text, lighter on hover.
+    Pincel::Element AddPrimaryButton(Pincel::Element parent, const std::string& label, float width);
+    // The same, in the main menu's bigger style: 24 unit text, 12 unit corners, more padding.
+    Pincel::Element AddMenuButton(Pincel::Element parent, const std::string& label, float width);
+    // The main menu's top right corner: the margin to the edges, and the Quit button there, which the account button sits beside.
+    static constexpr float MENU_CORNER_MARGIN = 16.0f;
+    static constexpr float MENU_QUIT_WIDTH = 96.0f;
+    // Whether the screen being built is the main menu, so what is added to it can match.
+    bool MenuScreen() const { return menuStyle; }
     // A single-line text field `width` units wide; returns the Input, which you read and set.
     Pincel::Element AddField(Pincel::Element parent, float width, const std::string& hint = "");
     void PlayClick();
@@ -90,9 +99,11 @@ private:
         Pincel::Element body;
         Pincel::Element input;
     };
-    Pincel::Element MakeButton(Pincel::Element parent, const std::string& label, float width, Pincel::Element& text);
+    Pincel::Element MakeButton(Pincel::Element parent, const std::string& label, float width, Pincel::Element& text,
+        bool large = false);
     Field MakeField(Pincel::Element parent, float width);
     void StyleButton(Pincel::Element body);
+    void StylePrimaryButton(Pincel::Element body);
     void StyleField(Field field);
     void AddLogo(Pincel::Element parent);
 
@@ -123,6 +134,7 @@ private:
     const Screen* builtScreen = nullptr;
     std::vector<GUIComponent*> builtComponents;
     int scale = 1;
+    bool menuStyle = false; // The screen being built is the main menu.
     uint32_t width = 0;
     uint32_t height = 0;
 
@@ -130,6 +142,7 @@ private:
     Pincel::Element column;
     Pincel::Element title;
     std::vector<Pincel::Element> extraButtons; // From AddButton, restyled each frame.
+    std::vector<Pincel::Element> primaryButtons; // From AddPrimaryButton.
     std::vector<Field> extraFields;            // From AddField.
     std::vector<Control> controls;
     ImGuiInput input;

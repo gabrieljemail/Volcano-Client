@@ -113,7 +113,7 @@ static Block GetBlockAcrossChunks(const Chunk& chunk, const World& world, int lx
 
     int worldX = chunk.getX() * CHUNK_SIZE_X + lx;
     int worldZ = chunk.getZ() * CHUNK_SIZE_Z + lz;
-    return world.GetBlock(worldX, ly + WORLD_MIN_Y, worldZ);
+    return world.GetBlockUnlocked(worldX, ly + WORLD_MIN_Y, worldZ); // MeshChunkSection holds the read lock.
 }
 
 // Same cross-chunk fallback as GetBlockAcrossChunks, for the light sample at
@@ -126,7 +126,7 @@ static LightSample GetLightAcrossChunks(const Chunk& chunk, const World& world, 
 
     int worldX = chunk.getX() * CHUNK_SIZE_X + lx;
     int worldZ = chunk.getZ() * CHUNK_SIZE_Z + lz;
-    return world.GetLightSample(worldX, ly + WORLD_MIN_Y, worldZ);
+    return world.GetLightSampleUnlocked(worldX, ly + WORLD_MIN_Y, worldZ);
 }
 
 // One cell of the 2D mask swept across a chunk during greedy meshing: which
@@ -287,7 +287,7 @@ struct TintContext {
             if (!grid) {
                 grid.emplace(*biomes, blendRadius, sectionY, [this](int x, int y, int z) -> int {
                     if (x >= 0 && x < CHUNK_SIZE_X && z >= 0 && z < CHUNK_SIZE_Z) return chunk.getBiome(x, y, z);
-                    return world.GetBiome(chunk.getX() * CHUNK_SIZE_X + x, y + WORLD_MIN_Y, chunk.getZ() * CHUNK_SIZE_Z + z);
+                    return world.GetBiomeUnlocked(chunk.getX() * CHUNK_SIZE_X + x, y + WORLD_MIN_Y, chunk.getZ() * CHUNK_SIZE_Z + z);
                 });
             }
             rgb = grid->Color(face.tint, lx, ly, lz);
@@ -464,6 +464,9 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
 }
 
 Mesh ChunkMesher::MeshChunkSection(const Chunk& chunk, const World& world, const TextureManager& textureManager, int sectionY) {
+    // Held for the whole section: a writer on another thread must not reallocate the chunk's storage mid-read.
+    World::ReadLock worldLock = world.LockForRead();
+
     std::vector<PackedVertex> vertices;
     std::vector<uint32_t> indices;
 
