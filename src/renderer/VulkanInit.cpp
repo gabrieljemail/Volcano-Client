@@ -1312,6 +1312,9 @@ void Init(Application* state)
         }
     }
 
+    // Custom arrow; keeps the system cursor if the image is missing.
+    Volcano::Platform::OS::SetWindowCursor(window, "resources/cursor.png", 0, 0);
+
     glfwGetWindowPos(window, &g_windowedX, &g_windowedY);
     glfwGetWindowSize(window, &g_windowedWidth, &g_windowedHeight);
 

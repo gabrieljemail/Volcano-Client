@@ -153,6 +153,9 @@ void D3D11RenderEngine::Init()
         stbi_image_free(iconPixels);
     }
 
+    // Custom arrow; keeps the system cursor if the image is missing.
+    Volcano::Platform::OS::SetWindowCursor(state->window, "resources/cursor.png", 0, 0);
+
     ComPtr<IDXGIFactory1> factory;
     ThrowIfFailed(CreateDXGIFactory1(IID_PPV_ARGS(&factory)), "CreateDXGIFactory1");
 

@@ -485,6 +485,22 @@ void OS::AttachParentConsole()
     if (GetConsoleMode(console, &mode)) SetConsoleMode(console, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING); // The log colors.
 }
 
+int OS::GetSystemCursorSize(GLFWwindow* window)
+{
+    // CursorBaseSize is the Settings > Accessibility > Mouse pointer size slider (32 at the default); SM_CXCURSOR
+    // supplies the DPI-scaled default it multiplies.
+    HWND hwnd = glfwGetWin32Window(window);
+    UINT dpi = hwnd != nullptr ? GetDpiForWindow(hwnd) : 96;
+    int size = GetSystemMetricsForDpi(SM_CXCURSOR, dpi != 0 ? dpi : 96);
+    DWORD baseSize = 0, bytes = sizeof(baseSize);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Cursors", L"CursorBaseSize", RRF_RT_REG_DWORD, nullptr, &baseSize, &bytes) == ERROR_SUCCESS
+        && baseSize >= 32 && baseSize <= 512)
+    {
+        size = size * static_cast<int>(baseSize) / 32;
+    }
+    return size < 16 ? 16 : size;
+}
+
 void* OS::LoadObject(const std::string& path)
 {
     return reinterpret_cast<void*>(LoadLibraryA(path.c_str()));
