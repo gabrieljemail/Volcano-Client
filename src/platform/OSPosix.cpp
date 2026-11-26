@@ -18,6 +18,7 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <GLFW/glfw3.h>
 #include "OS.hpp"
 
 #ifdef __APPLE__
@@ -545,6 +546,19 @@ bool OS::ShowConsentDialog(const std::string& title, const std::string& message,
 }
 
 void OS::AttachParentConsole() {}
+
+int OS::GetSystemCursorSize(GLFWwindow* window)
+{
+    // XCURSOR_SIZE is what X11/Wayland desktops export for the cursor theme size (24 when unset).
+    int size = 24;
+    if (const char* env = std::getenv("XCURSOR_SIZE")) size = std::atoi(env) > 0 ? std::atoi(env) : size;
+    float scaleX = 1.0f, scaleY = 1.0f;
+#ifndef __APPLE__
+    if (window != nullptr) glfwGetWindowContentScale(window, &scaleX, &scaleY);
+#endif
+    size = static_cast<int>(size * (scaleX > 0.0f ? scaleX : 1.0f));
+    return size < 16 ? 16 : size;
+}
 
 void* OS::LoadObject(const std::string& path)
 {
