@@ -6,6 +6,17 @@
     // configuration, inside that folder.
     "configurations": [
         {
+            // Pincel's own example app (a notes app), built in-source by the Pincel tasks.
+            "name": "Run Pincel example (build first)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/../Pincel/build/PincelExample.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/../Pincel",
+            "console": "integratedTerminal",
+            "preLaunchTask": "Pincel: Build"
+        },
+        {
             // The debug build (-O0): locals are inspectable and stepping follows the source.
             "name": "Debug VolcanoClient (build first)",
             "type": "cppvsdbg",

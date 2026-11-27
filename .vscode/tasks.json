@@ -298,6 +298,68 @@
             "problemMatcher": []
         },
         {
+            // Removes Pincel's ninja outputs and its cargo build (../Pincel/cargo), so the next Pincel: Build is from scratch.
+            "label": "Pincel: Clean",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "ninja", "-t", "clean"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Pincel" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Pincel: Clean build",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Pincel: Clean", "Pincel: Build"],
+            "problemMatcher": []
+        },
+        {
+            // Pincel's Rust tests (layout, raster, XML loader, FFI, and that docs/XML.md is current).
+            "label": "Pincel: Test",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "cargo", "test", "--offline"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Pincel\\src\\pincel\\rust" },
+            "group": "test",
+            "problemMatcher": []
+        },
+        {
+            // Renders examples/layouts/showcase.xml to showcase.png with no window (canvas 640x480, animations at 0.4 s).
+            "label": "Pincel: Render XML demo",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "cargo", "run", "--example", "xml_demo", "--no-default-features", "--", "examples/layouts/showcase.xml", "showcase.png", "640", "480", "0.4"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Pincel\\src\\pincel\\rust" },
+            "problemMatcher": []
+        },
+        {
+            // Regenerates the attribute tables for Pincel's docs/XML.md (paste between its GENERATED REFERENCE markers).
+            "label": "Pincel: Print XML attribute reference",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-File", "${workspaceFolder}\\.vscode\\env.ps1", "cargo", "run", "--example", "xml_reference", "--no-default-features"],
+            "options": { "cwd": "${workspaceFolder}\\..\\Pincel\\src\\pincel\\rust" },
+            "problemMatcher": []
+        },
+        {
+            "label": "Debug: Clean build",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Debug: Clean", "Debug: Build"],
+            "problemMatcher": []
+        },
+        {
+            "label": "Release: Clean build",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Release: Clean", "Release: Build"],
+            "problemMatcher": []
+        },
+        {
+            // Everything from scratch: Pincel, then the debug client.
+            "label": "Clean build everything (Pincel + debug client)",
+            "dependsOrder": "sequence",
+            "dependsOn": ["Pincel: Clean build", "Debug: Clean build"],
+            "problemMatcher": []
+        },
+        {
             "label": "Clean",
             "type": "process",
             "command": "powershell",
