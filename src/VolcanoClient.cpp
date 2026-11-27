@@ -188,12 +188,11 @@ int main(int argc, char** argv)
     }
 
     Volcano::RenderThread renderer(&state);
-    // The splash screen is a Vulkan renderer of its own (SplashScreen.cpp
-    // drives VulkanInit's globals directly) - skip it on other backends
-    // until it's ported. SetProgress/Hide are already safe no-ops without it.
+    // The splash is a Pincel layout drawn straight to the Vulkan swapchain (SplashScreen.cpp) - skipped on other
+    // backends until it's ported. SetProgress/Hide are already safe no-ops without it.
     if (state.renderEngine->GetVulkan() != nullptr)
     {
-        Volcano::SplashScreen::Show();
+        Volcano::SplashScreen::Show(*state.renderEngine);
     }
     modLoader.Fire(Volcano::EventType::SPLASH_SCREEN);
 

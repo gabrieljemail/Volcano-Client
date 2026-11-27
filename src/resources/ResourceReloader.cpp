@@ -86,7 +86,7 @@ void Reload(Application* state)
     // Nothing may be in flight on the GPU before images start being destroyed.
     engine->WaitIdle();
 
-    if (engine->GetVulkan() != nullptr) SplashScreen::Show();
+    if (engine->GetVulkan() != nullptr) SplashScreen::Show(*engine);
     SplashScreen::SetProgress(0.02f);
 
     // The mesher reads layer indices and block visuals, so park it first.

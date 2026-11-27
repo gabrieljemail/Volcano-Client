@@ -17,6 +17,9 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/vulkan" "$app/Contents/F
 # The real executable and its resources live together, since the client reads both relative to its own folder.
 cp "$build/VolcanoClient" "$app/Contents/MacOS/VolcanoClient-bin"
 cp -R "$build/resources" "$app/Contents/MacOS/resources"
+# Pincel XML layouts, read by relative path like resources/ (the generated *Layout.hpp headers are build-time only).
+cp -R layouts "$app/Contents/MacOS/layouts"
+find "$app/Contents/MacOS/layouts" -name '*.hpp' -delete
 
 # Bundle the Homebrew libraries the executable links (OpenSSL, the Vulkan loader).
 dylibbundler -od -b -x "$app/Contents/MacOS/VolcanoClient-bin" -d "$app/Contents/Frameworks" \

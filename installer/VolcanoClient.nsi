@@ -91,7 +91,13 @@ Section "Volcano Client" SecMain
   File "${ROOT}resources\crosshair-entity.png"
   File "${ROOT}resources\splash-screen.png"
   File "${ROOT}resources\logo.png"          ; window + menu-screen logo
+  File "${ROOT}resources\logo_large.png"    ; main menu layout logo
   File "${ROOT}resources\commands.json"     ; chat command descriptions
+
+  ; Pincel XML screen layouts (layouts\*.xml), loaded at runtime by relative path. The generated *Layout.hpp
+  ; headers next to them are build-time only.
+  SetOutPath "$INSTDIR\layouts"
+  File /r /x "*.hpp" "${ROOT}layouts\*.*"
 
   ; Volcano's own shaders (compiled .spv plus GLSL sources).
   SetOutPath "$INSTDIR\resources\shaders"
@@ -158,6 +164,7 @@ Section "Uninstall"
   Delete "$INSTDIR\msvcp140_atomic_wait.dll"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir /r "$INSTDIR\resources"
+  RMDir /r "$INSTDIR\layouts"
   ; saves/mods/logs/screenshots keep user data — plain RMDir only removes
   ; them while empty, so worlds and logs survive an uninstall.
   RMDir "$INSTDIR\mods"

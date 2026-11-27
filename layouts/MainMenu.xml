@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Canvas foreground="#e8eaed" fontSize="15">
+	<!-- The same dimming the plain menu screens have, behind everything. -->
+	<Stack dock="fill" dock:to="screen" background="#0000008c" pointerEvents="none"/>
+	<Row cornerRadius="8" padding="12" anchor:right="screen" anchor:top="screen" gap="8" orientation="horizontal">
+		<Button id="accountsMenu" padding="6 10 6 10" cornerRadius="8" background="#2b2b2b">
+			<Text id="username" fontWeight="semibold">Username</Text>
+		</Button>
+		<Button id="quit" cornerRadius="8" padding="6 10 6 10" background="#2b2b2b">
+			<Text fontWeight="semibold">Quit</Text>
+		</Button>
+	</Row>
+	<Column cornerRadius="8" padding="12" gap="4" anchor:centerX="screen" anchor:centerY="screen" width="240" alignItems="center">
+		<Image src="../resources/logo_large.png" width="92" height="92" imageFilter="nearest"/>
+		<Text textShadow="2 2 #000000aa" fontWeight="semibold" fontSize="20" margin="0 0 16 0">Volcano Client</Text>
+		<Button id="singleplayer" background="#2b2b2b" width="fill" cornerRadius="8" padding="6">
+			<Text fontWeight="semibold">Singleplayer</Text>
+		</Button>
+		<Button id="multiplayer" background="#2b2b2b" width="fill" cornerRadius="8" padding="6">
+			<Text fontWeight="semibold">Multiplayer</Text>
+		</Button>
+		<Button id="settings" width="fill" padding="6" background="#2b2b2b" cornerRadius="8">
+			<Text fontWeight="semibold">Settings</Text>
+		</Button>
+	</Column>
+</Canvas>

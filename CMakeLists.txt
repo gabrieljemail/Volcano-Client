@@ -168,6 +168,11 @@ if(VOLCANO_DIST_LAYOUT)
         COMMAND ${CMAKE_COMMAND} -DLINK=${VOLCANO_DIST_DIR}/resources -DTARGET=${CMAKE_SOURCE_DIR}/resources
             -P ${CMAKE_SOURCE_DIR}/cmake/LinkDirectory.cmake
         VERBATIM)
+    # layouts/ (Pincel XML screens) the same way.
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -DLINK=${VOLCANO_DIST_DIR}/layouts -DTARGET=${CMAKE_SOURCE_DIR}/layouts
+            -P ${CMAKE_SOURCE_DIR}/cmake/LinkDirectory.cmake
+        VERBATIM)
 endif()
 
 # Windows exports only what is marked dllexport, so before each link a script
@@ -378,6 +383,7 @@ set_source_files_properties(
 if(NOT CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR AND NOT VOLCANO_DIST_LAYOUT)
     add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/resources ${CMAKE_BINARY_DIR}/resources
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/layouts ${CMAKE_BINARY_DIR}/layouts
     )
 endif()
 

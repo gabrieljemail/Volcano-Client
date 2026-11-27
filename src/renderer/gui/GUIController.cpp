@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <cctype>
 #include <chrono>
 #include <map>
@@ -2583,6 +2584,13 @@ GUI::Screen* GUIController::CreateScreen(const std::string& title, bool closable
     GUI::Screen* screen = new GUI::Screen{title, {}};
     screen->components = {};
     screen->closable = closable;
+    return screen;
+}
+
+GUI::Screen* GUIController::CreateScreen(const std::string& layoutPath)
+{
+    GUI::Screen* screen = CreateScreen(std::filesystem::path(layoutPath).stem().string(), /* closable */ false);
+    screen->layoutPath = layoutPath;
     return screen;
 }
 

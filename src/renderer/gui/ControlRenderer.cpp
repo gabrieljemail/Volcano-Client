@@ -65,6 +65,7 @@ constexpr float FADE_SECONDS = 0.1f;
 
 constexpr const char* CLICK_SOUND = "minecraft:random/click_stereo";
 constexpr const char* LOGO_PATH = "resources/logo.png";
+constexpr const char* LAYOUTS_DIR = "layouts/";
 constexpr const char* FONT_PATH = "resources/fonts/Minecraft.ttf";
 constexpr const char* FONT_NAME = "Minecraft";
 
@@ -128,7 +129,7 @@ Pincel::FontFamily ControlRenderer::UiFont()
 
 int ControlRenderer::Units(float units) const
 {
-    return std::max(0, static_cast<int>(std::lround(units * static_cast<float>(scale))));
+    return std::max(0, static_cast<int>(std::lround(layoutLoaded ? units : units * static_cast<float>(scale))));
 }
 
 bool ControlRenderer::Init(Engine::RenderEngine& engine)
@@ -170,6 +171,7 @@ void ControlRenderer::Shutdown()
     }
     builtScreen = nullptr;
     builtComponents.clear();
+    layoutLoaded = false;
 }
 
 void ControlRenderer::ReloadResources()
@@ -196,6 +198,50 @@ void ControlRenderer::Build(Screen& screen)
 
     Element root = canvas->Root();
     root.RemoveChildren();
+    wrapper = column = title = Element();
+
+    // The layout's sizes are in UI units and Pincel scales them; the components are sized in pixels here.
+    layoutLoaded = !screen.layoutPath.empty() && LoadLayout(screen);
+    canvas->SetScale(layoutLoaded ? static_cast<float>(scale) : 1.0f);
+    if (!layoutLoaded) BuildComponents(screen, root);
+
+    if (screen.build) screen.build(*this);
+    accountPanel.Build(*this, state->accountManager, state->skinFetcher);
+
+    // Over everything else, and never in the mouse's way.
+    tooltip = root.AddStack(Orientation::Vertical);
+    tooltip.SetPosition(Position::Fixed)
+        .SetPointerEvents(PointerEvents::None)
+        .SetSize(static_cast<std::uint16_t>(Units(TOOLTIP_WIDTH)), 0)
+        .SetPadding(static_cast<std::uint16_t>(Units(TOOLTIP_PADDING)))
+        .SetBackground(PANEL_DARK)
+        .SetBorder(static_cast<std::uint16_t>(Units(FRAME_BORDER_SIZE)), PANEL_LIGHT)
+        .SetCornerRadius(static_cast<std::uint16_t>(Units(FRAME_RADIUS)))
+        .SetVisible(false);
+    tooltipText = tooltip.AddText("");
+}
+
+// Replaces the canvas's content with the screen's layout file. The canvas keeps what a file doesn't say, so each
+// one starts from the same defaults. On failure nothing was loaded and the components are drawn instead.
+bool ControlRenderer::LoadLayout(const Screen& screen)
+{
+    canvas->SetBackground(Color{ 0, 0, 0, 0.0f });
+    canvas->SetForeground(LABEL_TEXT);
+    canvas->SetTextShadow(Color{ 0, 0, 0, 0.0f });
+    canvas->Root().SetFontSize(static_cast<std::uint16_t>(FONT_SIZE));
+
+    if (!canvas->LoadFrom(std::string(LAYOUTS_DIR) + screen.layoutPath))
+    {
+        Log::Error("ControlRenderer: could not load " + std::string(LAYOUTS_DIR) + screen.layoutPath + ": "
+            + std::string(Pincel::LastError()));
+        return false;
+    }
+    canvas->Root().SetFontFamily(LoadUiFont());
+    return true;
+}
+
+void ControlRenderer::BuildComponents(Screen& screen, Element root)
+{
     int fontPixels = Units(FONT_SIZE);
     if (screen.fontSize > 0.0f) fontPixels = static_cast<int>(std::lround(screen.fontSize * static_cast<float>(screen.fontInArtPixels ? scale + 1 : scale)));
     root.SetFontSize(static_cast<std::uint16_t>(fontPixels));
@@ -213,7 +259,6 @@ void ControlRenderer::Build(Screen& screen)
     column = wrapper.AddStack(Orientation::Vertical);
     column.SetAlign(Align::Center, Align::Start).SetGap(static_cast<std::uint16_t>(Units(ITEM_GAP)));
 
-    title = Element();
     if (screen.showTitle)
     {
         if (screen.showLogo) AddLogo(column);
@@ -242,20 +287,6 @@ void ControlRenderer::Build(Screen& screen)
             i++;
         }
     }
-    if (screen.build) screen.build(*this);
-    accountPanel.Build(*this, state->accountManager, state->skinFetcher);
-
-    // Over everything else, and never in the mouse's way.
-    tooltip = root.AddStack(Orientation::Vertical);
-    tooltip.SetPosition(Position::Fixed)
-        .SetPointerEvents(PointerEvents::None)
-        .SetSize(static_cast<std::uint16_t>(Units(TOOLTIP_WIDTH)), 0)
-        .SetPadding(static_cast<std::uint16_t>(Units(TOOLTIP_PADDING)))
-        .SetBackground(PANEL_DARK)
-        .SetBorder(static_cast<std::uint16_t>(Units(FRAME_BORDER_SIZE)), PANEL_LIGHT)
-        .SetCornerRadius(static_cast<std::uint16_t>(Units(FRAME_RADIUS)))
-        .SetVisible(false);
-    tooltipText = tooltip.AddText("");
 }
 
 // The logo is a big image that Pincel would shrink every time it drew, so it is
@@ -711,7 +742,7 @@ void ControlRenderer::OpenDropdown(size_t controlIndex)
 
     // Below the control, or above it when there is no room.
     int top = anchor.y + anchor.h + Units(2.0f);
-    if (top + listHeight > static_cast<int>(height)) top = std::max(0, anchor.y - Units(2.0f) - listHeight);
+    if (top + listHeight > Height()) top = std::max(0, anchor.y - Units(2.0f) - listHeight);
 
     Element root = canvas->Root();
 
@@ -811,7 +842,7 @@ void ControlRenderer::UpdateTooltip(const Screen& screen)
     int tooltipHeight = tooltip.GetRect().h;
     int gap = Units(TOOLTIP_GAP);
     int roomLeft = item.x - gap;
-    int roomRight = static_cast<int>(width) - (item.x + item.w) - gap;
+    int roomRight = Width() - (item.x + item.w) - gap;
 
     // The outer side of a multi-column grid is preferred, unless it doesn't fit there.
     bool onLeft = screen.columns > 1 && hovered->labelCell.IsValid() && hovered->column == 0;
@@ -820,8 +851,8 @@ void ControlRenderer::UpdateTooltip(const Screen& screen)
 
     int x = onLeft ? item.x - gap - tooltipWidth : item.x + item.w + gap;
     int y = item.y + (item.h - tooltipHeight) / 2;
-    x = std::clamp(x, 0, std::max(0, static_cast<int>(width) - tooltipWidth));
-    y = std::clamp(y, 0, std::max(0, static_cast<int>(height) - tooltipHeight));
+    x = std::clamp(x, 0, std::max(0, Width() - tooltipWidth));
+    y = std::clamp(y, 0, std::max(0, Height() - tooltipHeight));
 
     tooltip.SetInsets(MakeInsets(x, y, OMIT, OMIT));
     tooltip.SetVisible(true);

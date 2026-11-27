@@ -32,6 +32,12 @@ struct Screen {
     float fontSize = 0.0f;
     bool fontInArtPixels = false;
 
+    // A Pincel XML layout in layouts/ (e.g. "MainMenu.xml") that is drawn instead of the components above, set by
+    // GUIController::CreateScreen(layoutPath). The layout's sizes are in UI units. `build` runs after each load
+    // to look up its elements by id (ControlRenderer::Find) and `update` every frame to react to them. If the
+    // file can't be loaded the components are drawn instead, so give the screen some when it has to be usable.
+    std::string layoutPath;
+
     // Escape hatch for content the generic TEXT/BUTTON/INPUT component stack
     // can't express
     std::function<void()> customContent;

@@ -139,7 +139,10 @@ public:
     // Screen API:
     // Create a fullscreen, Minecraft-like menu screen. It isn't shown until
     // passed to OpenScreen.
-    static GUI::Screen* CreateScreen(const std::string& title, bool closable = true);
+    static GUI::Screen* CreateScreen(const std::string& title, bool closable);
+    // A screen drawn from a Pincel XML layout instead of components: `layoutPath` is relative to layouts/. Not
+    // closable with Esc (set `closable` afterwards if it should be).
+    static GUI::Screen* CreateScreen(const std::string& layoutPath);
     // Show the given screen fullscreen, hiding every other window (e.g. the
     // debug HUD) and the game's own inputs until it closes. Also releases
     // the mouse cursor so ImGui can drive it.

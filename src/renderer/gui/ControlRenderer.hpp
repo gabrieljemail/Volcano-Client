@@ -3,6 +3,7 @@
 #define VOLCANO_GUI_CONTROL_RENDERER_H
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <Pincel/Pincel.hpp>
@@ -43,11 +44,17 @@ public:
     // The canvas's root, for elements placed over the whole screen (Fixed), and the dimmed backdrop behind everything.
     Pincel::Element Overlay() const { return canvas->Root(); }
     Pincel::Element Backdrop() const { return wrapper; }
-    // The canvas size in pixels.
-    int Width() const { return static_cast<int>(width); }
-    int Height() const { return static_cast<int>(height); }
-    // Pixels for a size in UI units (GUI scale applied).
+    // The canvas size in pixels, or in UI units while a layout is drawn (Pincel applies the scale then).
+    int Width() const { return layoutLoaded ? canvas->GetLogicalSize().width : static_cast<int>(width); }
+    int Height() const { return layoutLoaded ? canvas->GetLogicalSize().height : static_cast<int>(height); }
+    // What Pincel takes for a size in UI units: pixels (GUI scale applied), or the units themselves while a layout
+    // is drawn, since the canvas's scale does that.
     int Units(float units) const;
+    // An element of the screen's layout by its id, after it was loaded; nothing if there isn't one.
+    std::optional<Pincel::Element> Find(const std::string& id) const
+    {
+        return canvas != nullptr ? canvas->Find(id) : std::nullopt;
+    }
     // A button `width` units wide. Hover and press are drawn for you; check WasClicked() on it.
     Pincel::Element AddButton(Pincel::Element parent, const std::string& label, float width);
     // A single-line text field `width` units wide; returns the Input, which you read and set.
@@ -97,6 +104,8 @@ private:
     void AddLogo(Pincel::Element parent);
 
     void Build(Screen& screen);
+    bool LoadLayout(const Screen& screen);
+    void BuildComponents(Screen& screen, Pincel::Element root);
     void BuildRun(Pincel::Element column, Screen& screen, size_t first, size_t last);
     void BuildSingle(Pincel::Element column, GUIComponent* component);
     void BuildLabeled(Pincel::Element labels, Pincel::Element controlsColumn, GUIComponent* component, int columnIndex);
@@ -121,6 +130,7 @@ private:
     bool ready = false;
 
     const Screen* builtScreen = nullptr;
+    bool layoutLoaded = false; // The built screen is its XML layout, not its components.
     std::vector<GUIComponent*> builtComponents;
     int scale = 1;
     uint32_t width = 0;

@@ -56,6 +56,7 @@ void AccountPanel::Build(ControlRenderer& ui, MSAccountManager* accounts, SkinFe
     toggleButton = addButton = cancelButton = copyCodeButton = copyPageButton = Element();
     offlineInput = Element();
     root = Element();
+    layoutToggle = false;
     if (accounts == nullptr) return;
 
     std::vector<MicrosoftAccount> list = accounts->Snapshot();
@@ -98,8 +99,21 @@ void AccountPanel::Build(ControlRenderer& ui, MSAccountManager* accounts, SkinFe
 
     std::string label = current.has_value() && *current < list.size() ? list[*current].GetProfileName()
                                                                       : accounts->OfflineUsername() + " (offline)";
-    toggleButton = ui.AddButton(root, label + (open ? " ^" : " v"), FULL_WIDTH);
-    if (current.has_value() && *current < list.size()) AddHead(toggleButton, list[*current]);
+    // A layout that has an "accountsMenu" button (with a "username" text in it) places the toggle itself, and the
+    // list opens under it, once Update has found where the button went.
+    std::optional<Element> layoutButton = ui.Find("accountsMenu");
+    if (layoutButton.has_value())
+    {
+        layoutToggle = true;
+        toggleButton = *layoutButton;
+        if (std::optional<Element> name = ui.Find("username")) name->SetText(label + (open ? " ^" : " v"));
+        root.SetVisible(false);
+    }
+    else
+    {
+        toggleButton = ui.AddButton(root, label + (open ? " ^" : " v"), FULL_WIDTH);
+        if (current.has_value() && *current < list.size()) AddHead(toggleButton, list[*current]);
+    }
     if (!open && !Signing(login)) return;
 
     Element panel = root.AddStack(Orientation::Vertical);
@@ -150,7 +164,17 @@ void AccountPanel::Build(ControlRenderer& ui, MSAccountManager* accounts, SkinFe
 void AccountPanel::Update(ControlRenderer& ui, MSAccountManager* accounts, SkinFetcher* skins, bool visible)
 {
     if (accounts == nullptr || !root.IsValid()) return;
-    root.SetVisible(visible);
+    if (layoutToggle)
+    {
+        toggleButton.SetVisible(visible);
+        Element::Rect rect = toggleButton.GetRect();
+        root.SetInsets(Pincel::Insets{ .top = rect.y + rect.h + ui.Units(PANEL_GAP), .right = ui.Width() - (rect.x + rect.w) });
+        root.SetVisible(visible && rect.w > 0);
+    }
+    else
+    {
+        root.SetVisible(visible);
+    }
     if (!visible) return;
 
     bool changed = false;
