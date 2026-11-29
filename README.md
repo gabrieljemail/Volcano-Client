@@ -26,7 +26,7 @@ A Volcano mod is a native library (a `.dll` on Windows, a `.so` on Linux) that t
 **Build the example mod** (it's in `sdk/examples/hello_mod`):
 ```powershell
 cmake -DVOLCANO_BUILD_EXAMPLES=ON .
-powershell .\ninja.ps1
+ninja
 ```
 `mods/hello_mod.dll` appears. Start the client and look for `[+] hello_mod.dll` in the mod summary. To build your own, use `volcano_add_mod(name SOURCES ...)` from `sdk/VolcanoMod.cmake`; it builds with the client's flags and puts the result in `mods/`.
 

@@ -8,7 +8,7 @@
 
 ```powershell
 cmake -DVOLCANO_BUILD_EXAMPLES=ON .
-powershell .\ninja.ps1
+ninja
 ```
 
 `mods/hello_mod.dll` appears; start the client and look for `[+] hello_mod.dll` in the mod summary.
