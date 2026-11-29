@@ -1,3 +1,5 @@
+#include <condition_variable>
+#include <deque>
 #include "NetworkClient.hpp"
 #include "VarInt.hpp"
 #include "SlotSkipper.hpp"
@@ -343,7 +345,10 @@ void SetServerPosition(Entity& entity, const glm::vec3& serverPosition, std::chr
 {
     entity.serverPosition = serverPosition;
     if (!entity.simulated) {
-        entity.previousPosition = entity.position;
+        // Blend from where the entity is drawn now, so a packet that lands mid-blend doesn't make it jump; a far
+        // move (a teleport) has no blend at all.
+        glm::vec3 drawn = entity.InterpolatedPosition(now);
+        entity.previousPosition = glm::length(drawn - serverPosition) > 8.0f ? serverPosition : drawn;
         entity.position = serverPosition;
         entity.lastUpdateTime = now;
         return;
@@ -1054,6 +1059,75 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         ~PlayTapScope() { PacketEvents::SetPlayActive(false); }
     } playTapScope;
 
+    // Chunk, light and unload packets are parsed on their own thread. Decoding a chunk's palettes is real work, and
+    // done here it held up every packet behind it: damage, entity movement and keep-alives arrived in bursts after
+    // each chunk. One thread and one queue keep these three in the order they came, so an unload can't pass the chunk
+    // it unloads.
+    struct BulkPacket
+    {
+        int32_t packetId = 0;
+        std::vector<uint8_t> payload;
+    };
+    std::mutex bulkMutex;
+    std::condition_variable_any bulkWake;
+    std::deque<BulkPacket> bulkQueue;
+    auto queueBulk = [&](int32_t id, const std::vector<uint8_t>& bytes) {
+        {
+            std::lock_guard lock(bulkMutex);
+            bulkQueue.push_back({ id, bytes });
+        }
+        bulkWake.notify_one();
+    };
+    std::jthread bulkWorker([&](std::stop_token token) {
+        while (true) {
+            BulkPacket packet;
+            {
+                std::unique_lock lock(bulkMutex);
+                bulkWake.wait(lock, token, [&] { return !bulkQueue.empty(); });
+                if (token.stop_requested()) return;
+                packet = std::move(bulkQueue.front());
+                bulkQueue.pop_front();
+            }
+            PacketReader reader(packet.payload.data(), packet.payload.size());
+            if (packet.packetId == PlayS2C::UpdateLight) {
+                try {
+                    PendingLightUpdate update = ChunkParser::ParseLightUpdatePacket(reader);
+                    std::lock_guard lock(state->networkInbox.mutex);
+                    state->networkInbox.pendingLightUpdates.push_back(std::move(update));
+                } catch (const std::exception& e) {
+                    Log::Error(std::string("[NET] Failed to parse Update Light packet: ") + e.what());
+                }
+            } else if (packet.packetId == PlayS2C::ChunkDataAndUpdateLight) {
+                try {
+                    auto chunk = ChunkParser::ParseChunkDataPacket(reader);
+                    std::lock_guard lock(state->networkInbox.mutex);
+                    state->networkInbox.chunks.push(std::move(chunk));
+                } catch (const std::exception& e) {
+                    Log::Error(std::string("[NET] Failed to parse chunk data packet: ") + e.what());
+                }
+            } else if (packet.packetId == PlayS2C::UnloadChunk) {
+                try {
+                    int32_t chunkZ = reader.ReadInt();
+                    int32_t chunkX = reader.ReadInt();
+
+                    std::lock_guard lock(state->networkInbox.mutex);
+                    // Drop any not-yet-meshed copy of this chunk still queued,
+                    // so it can't be inserted after the unload is processed.
+                    auto& queue = state->networkInbox.chunks;
+                    for (size_t i = 0, n = queue.size(); i < n; i++) {
+                        std::unique_ptr<Chunk> queued = std::move(queue.front());
+                        queue.pop();
+                        if (queued->getX() != chunkX || queued->getZ() != chunkZ) queue.push(std::move(queued));
+                    }
+                    state->networkInbox.pendingUnloads.emplace_back(chunkX, chunkZ);
+                    SignTextStore::Instance().RemoveChunk(chunkX, chunkZ);
+                } catch (const std::exception& e) {
+                    Log::Error(std::string("[NET] Failed to parse unload chunk packet: ") + e.what());
+                }
+            }
+        }
+    });
+
     while (!stopToken.stop_requested() && !state->shouldClose) {
         networkStats.SetLoopPhase(1);
         // TickLoop::Tick() (and with it, sending PlayC2S::PlayerLoaded and
@@ -1133,13 +1207,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         }
 
         if (packetId == PlayS2C::UpdateLight) {
-            try {
-                PendingLightUpdate update = ChunkParser::ParseLightUpdatePacket(reader);
-                std::lock_guard lock(state->networkInbox.mutex);
-                state->networkInbox.pendingLightUpdates.push_back(std::move(update));
-            } catch (const std::exception& e) {
-                Log::Error(std::string("[NET] Failed to parse Update Light packet: ") + e.what());
-            }
+            queueBulk(packetId, payload); // Parsed by bulkWorker.
             continue;
         }
 
@@ -1745,35 +1813,12 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         }
 
         if (packetId == PlayS2C::ChunkDataAndUpdateLight) {
-            try {
-                auto chunk = ChunkParser::ParseChunkDataPacket(reader);
-                std::lock_guard lock(state->networkInbox.mutex);
-                state->networkInbox.chunks.push(std::move(chunk));
-            } catch (const std::exception& e) {
-                Log::Error(std::string("[NET] Failed to parse chunk data packet: ") + e.what());
-            }
+            queueBulk(packetId, payload);
             continue;
         }
 
         if (packetId == PlayS2C::UnloadChunk) {
-            try {
-                int32_t chunkZ = reader.ReadInt();
-                int32_t chunkX = reader.ReadInt();
-
-                std::lock_guard lock(state->networkInbox.mutex);
-                // Drop any not-yet-meshed copy of this chunk still queued,
-                // so it can't be inserted after the unload is processed.
-                auto& queue = state->networkInbox.chunks;
-                for (size_t i = 0, n = queue.size(); i < n; i++) {
-                    std::unique_ptr<Chunk> queued = std::move(queue.front());
-                    queue.pop();
-                    if (queued->getX() != chunkX || queued->getZ() != chunkZ) queue.push(std::move(queued));
-                }
-                state->networkInbox.pendingUnloads.emplace_back(chunkX, chunkZ);
-                SignTextStore::Instance().RemoveChunk(chunkX, chunkZ);
-            } catch (const std::exception& e) {
-                Log::Error(std::string("[NET] Failed to parse unload chunk packet: ") + e.what());
-            }
+            queueBulk(packetId, payload); // In the same queue as the chunks, so it can't overtake one.
             continue;
         }
 
@@ -1947,7 +1992,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 entity.hasHeadYaw = true;
                 entity.pitch = entity.previousPitch = PitchByteToRadians(spawnPitchByte);
                 entity.velocity = spawnVelocity;
-                entity.lastUpdateTime = std::chrono::steady_clock::now();
+                entity.lastUpdateTime = entity.lastRotationTime = entity.lastHeadTime = std::chrono::steady_clock::now();
 
                 const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entityType);
                 if (info) {
@@ -2020,12 +2065,9 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                             + " delta=" + std::to_string(delta.x) + "," + std::to_string(delta.y) + "," + std::to_string(delta.z),
                         before, entity->position);
                     if (hasRotation) {
-                        entity->previousYaw = entity->yaw;
-                        entity->yaw = AngleByteToRadians(yawByte);
-                        entity->previousPitch = entity->pitch;
-                        entity->pitch = PitchByteToRadians(pitchByte);
+                        entity->SetRotationTarget(AngleByteToRadians(yawByte), PitchByteToRadians(pitchByte),
+                            std::chrono::steady_clock::now());
                     }
-                    entity->lastUpdateTime = std::chrono::steady_clock::now();
                 }
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Move Entity Pos(Rot): ") + e.what());
@@ -2039,9 +2081,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 int8_t headByte = static_cast<int8_t>(reader.ReadByte());
                 std::lock_guard lock(state->entitiesMutex);
                 if (Entity* entity = state->FindEntity(entityId); entity != nullptr) {
-                    entity->previousHeadYaw = entity->hasHeadYaw ? entity->headYaw : AngleByteToRadians(headByte);
-                    entity->headYaw = AngleByteToRadians(headByte);
-                    entity->hasHeadYaw = true;
+                    entity->SetHeadYawTarget(AngleByteToRadians(headByte), std::chrono::steady_clock::now());
                 }
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Set Head Rotation: ") + e.what());
@@ -2058,11 +2098,8 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
 
                 std::lock_guard lock(state->entitiesMutex);
                 if (Entity* entity = state->FindEntity(entityId); entity != nullptr && !entity->locallyControlled) {
-                    entity->previousYaw = entity->yaw;
-                    entity->yaw = AngleByteToRadians(yawByte);
-                    entity->previousPitch = entity->pitch;
-                    entity->pitch = PitchByteToRadians(lookPitchByte);
-                    entity->lastUpdateTime = std::chrono::steady_clock::now();
+                    entity->SetRotationTarget(AngleByteToRadians(yawByte), PitchByteToRadians(lookPitchByte),
+                        std::chrono::steady_clock::now());
                 }
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Move Entity Rot: ") + e.what());
@@ -2087,11 +2124,8 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     TraceEntity(state, "SYNC", packetId, payload, entityId,
                         "pos=" + std::to_string(newPosition.x) + "," + std::to_string(newPosition.y) + "," + std::to_string(newPosition.z),
                         before, entity->position);
-                    entity->previousYaw = entity->yaw;
-                    entity->yaw = -glm::radians(yawDegrees); // Same turn direction as AngleByteToRadians.
-                    entity->previousPitch = entity->pitch;
-                    entity->pitch = glm::radians(pitchDegrees);
-                    entity->lastUpdateTime = std::chrono::steady_clock::now();
+                    entity->SetRotationTarget(-glm::radians(yawDegrees), // Same turn direction as AngleByteToRadians.
+                        glm::radians(pitchDegrees), std::chrono::steady_clock::now());
                 }
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Sync Entity Position: ") + e.what());
@@ -2131,11 +2165,9 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                             + " relativeBits=" + std::to_string(relative),
                         before, entity->position);
                     float yaw = -glm::radians(yawDegrees); // Same turn direction as AngleByteToRadians.
-                    entity->previousYaw = entity->yaw;
-                    entity->yaw = (relative & 0x08u) ? entity->yaw + yaw : yaw;
-                    entity->previousPitch = entity->pitch;
-                    entity->pitch = (relative & 0x10u) ? entity->pitch + glm::radians(teleportPitchDegrees) : glm::radians(teleportPitchDegrees);
-                    entity->lastUpdateTime = std::chrono::steady_clock::now();
+                    entity->SetRotationTarget((relative & 0x08u) ? entity->yaw + yaw : yaw,
+                        (relative & 0x10u) ? entity->pitch + glm::radians(teleportPitchDegrees) : glm::radians(teleportPitchDegrees),
+                        std::chrono::steady_clock::now());
                 }
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Teleport Entity: ") + e.what());

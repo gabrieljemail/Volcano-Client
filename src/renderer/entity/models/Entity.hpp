@@ -83,6 +83,29 @@ struct Entity {
     std::chrono::steady_clock::time_point correctionTime{};
     float interpSeconds = 3.0f / 20.0f; // Blend window from previousPosition to position.
     std::chrono::steady_clock::time_point lastUpdateTime{};
+    // Rotation and head turn blend on their own clocks, so a packet that only turns the entity doesn't restart the
+    // blend of its position (and the reverse): restarting it made every entity stutter whenever both kinds arrived.
+    std::chrono::steady_clock::time_point lastRotationTime{};
+    std::chrono::steady_clock::time_point lastHeadTime{};
+
+    // Aims at new angles. The blend starts from where the entity is drawn right now, not from the last target, so a
+    // packet that lands mid-blend doesn't make it jump.
+    void SetRotationTarget(float newYaw, float newPitch, std::chrono::steady_clock::time_point now)
+    {
+        previousYaw = InterpolatedYaw(now);
+        previousPitch = InterpolatedPitch(now);
+        yaw = newYaw;
+        pitch = newPitch;
+        lastRotationTime = now;
+    }
+
+    void SetHeadYawTarget(float newHeadYaw, std::chrono::steady_clock::time_point now)
+    {
+        previousHeadYaw = hasHeadYaw ? InterpolatedHeadYaw(now) : newHeadYaw;
+        headYaw = newHeadYaw;
+        hasHeadYaw = true;
+        lastHeadTime = now;
+    }
 
     // Placeholder visuals until real per-type models/skins exist: a
     // Minecraft-player-sized box tinted a flat color. Sized from
@@ -169,22 +192,27 @@ struct Entity {
     // update that crosses the +-pi wraparound doesn't spin the long way.
     float InterpolatedYaw(std::chrono::steady_clock::time_point now) const
     {
-        float alpha = InterpolationAlpha(now);
-        return Math::InterpolateAngle(previousYaw, yaw, alpha);
+        return Math::InterpolateAngle(previousYaw, yaw, RotationAlpha(now, lastRotationTime));
     }
 
     float InterpolatedHeadYaw(std::chrono::steady_clock::time_point now) const
     {
         if (!hasHeadYaw) return InterpolatedYaw(now);
-        return Math::InterpolateAngle(previousHeadYaw, headYaw, InterpolationAlpha(now));
+        return Math::InterpolateAngle(previousHeadYaw, headYaw, RotationAlpha(now, lastHeadTime));
     }
 
     float InterpolatedPitch(std::chrono::steady_clock::time_point now) const
     {
-        return Math::InterpolateAngle(previousPitch, pitch, InterpolationAlpha(now));
+        return Math::InterpolateAngle(previousPitch, pitch, RotationAlpha(now, lastRotationTime));
     }
 
 private:
+    float RotationAlpha(std::chrono::steady_clock::time_point now, std::chrono::steady_clock::time_point since) const
+    {
+        float elapsed = std::chrono::duration<float>(now - since).count();
+        return std::clamp(elapsed / interpSeconds, 0.0f, 1.0f);
+    }
+
     float InterpolationAlpha(std::chrono::steady_clock::time_point now) const
     {
         float elapsed = std::chrono::duration<float>(now - lastUpdateTime).count();

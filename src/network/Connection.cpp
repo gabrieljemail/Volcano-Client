@@ -6,6 +6,8 @@
 #include "models/PacketEvent.hpp"
 #include <openssl/evp.h>
 #include <zlib.h>
+#include <algorithm>
+#include <cstring>
 #include <filesystem>
 #include <iomanip>
 #include <sstream>
@@ -81,14 +83,41 @@ void Connection::EnableEncryption(const std::array<uint8_t, 16>& sharedSecret)
         throw std::runtime_error("Couldn't start the connection's encryption");
     }
     cipher = std::move(created);
+    // Anything already buffered arrived after the key exchange, so it is ciphertext too.
+    DecryptInPlace(readBuffer.data() + readPos, readEnd - readPos);
+}
+
+void Connection::DecryptInPlace(uint8_t* data, size_t count)
+{
+    if (cipher == nullptr || count == 0) return;
+    int written = 0;
+    EVP_DecryptUpdate(cipher->decrypt, data, &written, data, static_cast<int>(count));
 }
 
 void Connection::ReadExact(uint8_t* destination, size_t count)
 {
-    asio::read(socket, asio::buffer(destination, count));
-    if (cipher == nullptr || count == 0) return;
-    int written = 0;
-    EVP_DecryptUpdate(cipher->decrypt, destination, &written, destination, static_cast<int>(count));
+    while (count > 0)
+    {
+        if (readPos == readEnd)
+        {
+            // A read as big as the buffer goes straight to the caller; anything smaller refills the buffer.
+            if (count >= READ_BUFFER_SIZE)
+            {
+                asio::read(socket, asio::buffer(destination, count));
+                DecryptInPlace(destination, count);
+                return;
+            }
+            size_t received = socket.read_some(asio::buffer(readBuffer.data(), readBuffer.size()));
+            DecryptInPlace(readBuffer.data(), received);
+            readPos = 0;
+            readEnd = received;
+        }
+        size_t take = std::min(count, readEnd - readPos);
+        std::memcpy(destination, readBuffer.data() + readPos, take);
+        readPos += take;
+        destination += take;
+        count -= take;
+    }
 }
 
 void Connection::WriteAll(const std::vector<uint8_t>& data)
@@ -206,6 +235,9 @@ int32_t Connection::ReadPacket(std::vector<uint8_t>& outPayload)
 
 bool Connection::WaitForReadable(std::chrono::milliseconds timeout)
 {
+    // Bytes already read ahead count as readable; the socket itself would report nothing for them.
+    if (readPos < readEnd) return true;
+
     auto& ctx = static_cast<asio::io_context&>(socket.get_executor().context());
     asio::steady_timer timer(ctx);
     timer.expires_after(timeout);
@@ -330,18 +362,36 @@ void Connection::LogPacket(const char* direction, int32_t packetId, const uint8_
 
     if (!packetLogFile.has_value()) return;
 
-    double elapsedMs = std::chrono::duration<double, std::milli>(
-        std::chrono::steady_clock::now() - packetLogStartTime).count();
+    auto now = std::chrono::steady_clock::now();
+    double elapsedMs = std::chrono::duration<double, std::milli>(now - packetLogStartTime).count();
 
-    std::ostringstream oss;
-    oss << "t=" << std::fixed << std::setprecision(2) << elapsedMs << "ms "
-        << direction << " id=0x" << std::hex << std::setw(2) << std::setfill('0') << packetId
-        << " len=" << std::dec << size << " ";
-    oss << std::hex << std::setfill('0');
-    for (size_t i = 0; i < size; i++) oss << std::setw(2) << static_cast<int>(data[i]) << ' ';
+    // Only the first LOG_BYTES of a payload are dumped (len= still gives the real size): the chunk and light packets
+    // are most of the traffic, and hex-formatting them whole stalled the network thread.
+    constexpr size_t LOG_BYTES = 256;
+    static constexpr char HEX[] = "0123456789abcdef";
+    std::string line;
+    line.reserve(64 + std::min(size, LOG_BYTES) * 3);
+    char head[96];
+    std::snprintf(head, sizeof(head), "t=%.2fms %s id=0x%02x len=%zu ", elapsedMs, direction,
+        static_cast<unsigned>(packetId), size);
+    line += head;
+    size_t shown = std::min(size, LOG_BYTES);
+    for (size_t i = 0; i < shown; i++)
+    {
+        line += HEX[data[i] >> 4];
+        line += HEX[data[i] & 15];
+        line += ' ';
+    }
+    if (shown < size) line += "...";
+    line += "\n";
+    *packetLogFile << line;
 
-    *packetLogFile << oss.str() << '\n';
-    packetLogFile->flush();
+    // Flushing every packet was a disk write per packet; a quarter-second is soon enough for a log read afterwards.
+    if (now - packetLogLastFlush >= std::chrono::milliseconds(250))
+    {
+        packetLogFile->flush();
+        packetLogLastFlush = now;
+    }
 }
 
 } // namespace Volcano

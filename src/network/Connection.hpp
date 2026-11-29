@@ -133,6 +133,15 @@ private:
     struct Cipher;
     std::unique_ptr<Cipher> cipher;
     void ReadExact(uint8_t* destination, size_t count);
+
+    // Bytes read off the socket ahead of the parser, already decrypted. One recv() fills this with whatever has arrived,
+    // so a packet no longer costs a system call per length byte plus one for the body, and the cipher runs once per
+    // block rather than once per byte. NETWORK THREAD ONLY, like every read.
+    static constexpr size_t READ_BUFFER_SIZE = 64 * 1024;
+    std::vector<uint8_t> readBuffer = std::vector<uint8_t>(READ_BUFFER_SIZE);
+    size_t readPos = 0;
+    size_t readEnd = 0;
+    void DecryptInPlace(uint8_t* data, size_t count);
     void WriteAll(const std::vector<uint8_t>& data);
 
     uint8_t ReadByteBlocking();
@@ -149,6 +158,7 @@ private:
 
     // t=0 for every line's leading timestamp
     std::chrono::steady_clock::time_point packetLogStartTime;
+    std::chrono::steady_clock::time_point packetLogLastFlush;
 };
 
 } // namespace Volcano

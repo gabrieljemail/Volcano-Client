@@ -200,7 +200,7 @@ RideController::Result RideController::Step(const Input& input)
             vehicle->yaw = -yawDeg * DEG_TO_RAD;
             vehicle->velocity = velocity;
             vehicle->correction = glm::vec3(0.0f);
-            vehicle->lastUpdateTime = std::chrono::steady_clock::now();
+            vehicle->lastUpdateTime = vehicle->lastRotationTime = std::chrono::steady_clock::now();
             vehicle->interpSeconds = STEP_SECONDS;
         }
     }
