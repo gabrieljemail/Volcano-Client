@@ -10,6 +10,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "ItemRenderer.hpp"
 #include "HandScene.hpp"
+#include "../engine/vulkan/passes/MapPass.hpp"
+#include "../engine/RenderEngine.hpp"
+#include "../../MapManager.hpp"
 #include "../VulkanInit.hpp"
 #include "../entity/EntityRenderer.hpp"
 #include "../entity/models/EntityJsonModel.hpp"
@@ -270,6 +273,12 @@ void HandModel::Record(Engine::FrameContext& frame)
     {
         state->itemRenderer->RecordItem(cmd, item.name, item.context, item.placement, hands.proj,
             item.pivotRotation, item.darkness, item.glint);
+    }
+
+    if (!hands.maps.empty())
+    {
+        auto* mapPass = dynamic_cast<Engine::Passes::MapPass*>(frame.engine->FindPass(Engine::Passes::MapPass::NAME));
+        if (mapPass != nullptr) mapPass->DrawQuads(cmd, state->maps, hands.maps);
     }
 
     VkViewport fullViewport{ 0.0f, 0.0f, width, height, 0.0f, 1.0f };

@@ -76,7 +76,17 @@ void ModeledBERenderer::Run()
             world->ForEachBlockEntityInBox(center - extent, center + extent,
                 [&found](glm::ivec3 position, const Block& block)
                 {
+                    // Sugar cane is recognized as a block entity, but the chunk mesh already draws all of it.
+                    if (block.blockEntityKind == Block::SUGAR_CANE_ENTITY_KIND) return;
+
                     EntityRenderer::ModeledBEDraw draw;
+                    draw.data = block.blockEntityData;
+                    draw.block = position;
+                    if (block.blockEntityKind >= Block::FIRST_SIGN_ENTITY_KIND && block.blockEntityKind < Block::SUGAR_CANE_ENTITY_KIND)
+                    {
+                        draw.sign = SignTextStore::Instance().Get(position);
+                        if (draw.sign == nullptr) return; // Nothing to draw until the server sends the text.
+                    }
                     draw.position = glm::vec3(position.x + 0.5f, static_cast<float>(position.y), position.z + 0.5f);
                     draw.yaw = YawForFacing(block.blockEntityData & 3);
                     draw.kind = block.blockEntityKind;

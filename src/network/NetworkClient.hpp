@@ -4,8 +4,11 @@
 
 #include <asio.hpp>
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <stop_token>
 #include <string>
+#include <vector>
 #include <glm/glm.hpp>
 #include "Connection.hpp"
 #include "microsoft/MSAccountManager.hpp"
@@ -18,6 +21,8 @@ import Volcano;
 #include "../interaction/InteractionTypes.hpp"
 
 namespace Volcano {
+
+class PacketReader;
 
 // Protocol 775 = Minecraft 26.1
 constexpr int32_t PROTOCOL_VERSION = 775;
@@ -32,8 +37,23 @@ public:
     //
     // With a `session` the client logs in as that Microsoft account and answers an online-mode server's Encryption Request
     // through `accounts`; without one it logs in offline as `username` and fails if the server wants authentication.
+    // `transferred` is for a connection the previous server asked for with a Transfer packet: the handshake says so,
+    // and the cookies it stored (SetCookies) can be read back.
     bool ConnectAndLogin(const std::string& host, uint16_t port, const std::string& username,
-        const LoginSession* session = nullptr, MSAccountManager* accounts = nullptr);
+        const LoginSession* session = nullptr, MSAccountManager* accounts = nullptr, bool transferred = false);
+
+    // What the server stored with Store Cookie (key -> data). A transfer carries them to the next server.
+    using CookieStore = std::map<std::string, std::vector<uint8_t>>;
+    void SetCookies(CookieStore stored) { cookies = std::move(stored); }
+    CookieStore TakeCookies() { return std::move(cookies); }
+
+    // Where the server sent us with a Transfer packet, if it did. NetworkThread reconnects there.
+    struct TransferTarget
+    {
+        std::string host;
+        uint16_t port = 25565;
+    };
+    std::optional<TransferTarget> TakeTransfer() { auto target = std::move(pendingTransfer); pendingTransfer.reset(); return target; }
 
     // Runs Configuration state to completion, then pumps the Play state
     // packet loop until disconnected or stopToken is cancelled. Parsed
@@ -61,6 +81,14 @@ private:
     std::string loginTextures; // The "textures" profile property from Login Success, if the server sent one.
     std::string fallbackSkinUrl; // The signed-in account's own skin, used when the server sent no textures property.
     bool fallbackSkinSlim = false;
+    CookieStore cookies;
+    std::optional<TransferTarget> pendingTransfer;
+    bool reconfigure = false; // The Play loop ended on Start Configuration: run Configuration again on this connection.
+
+    // Cookie Request and Store Cookie, the same in Login, Configuration and Play except for the packet ids.
+    void AnswerCookieRequest(PacketReader& reader, int32_t responseId);
+    void StoreCookie(PacketReader& reader);
+    void RequestTransfer(PacketReader& reader);
 
     // Reads Graphics.RenderDistance from state->config for the Client
     // Information packet

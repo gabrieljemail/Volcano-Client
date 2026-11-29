@@ -15,6 +15,7 @@
 #include "ServerList.hpp"
 #include "../ControlRenderer.hpp"
 #include "../GUIController.hpp"
+#include "../models/Button.hpp"
 #include "../../../Logger.hpp"
 #include "../../../network/ServerPing.hpp"
 
@@ -43,18 +44,19 @@ struct ListState {
         Pincel::Element icon;
         Pincel::Element check;    // The checkbox overlaid on the icon.
         Pincel::Element checkBox;
+        Pincel::Element info;     // The name and text column; sized to the room beside the buttons each frame.
+        Pincel::Element right;    // The signal icon and buttons.
+        int infoWidthShown = -1;
         Pincel::Element name;
-        Pincel::Element motd;
+        Pincel::Element motd;     // Rich text: the server's MOTD.
+        Pincel::Element detail;   // Rich text: its address and version.
         Pincel::Element pingIcon; // Signal bars, colored by latency.
-        Pincel::Element pingText; // Players online and latency.
         Pincel::Element join;
         Pincel::Element edit;
         Pincel::Element remove;
         bool hasIcon = false;     // Whether `icon` was created.
         bool iconShown = false;   // Whether it shows the server's own icon rather than the placeholder.
         int pingTierShown = -1;   // Which signal icon is showing.
-        std::string motdShown;    // What the text elements show now, so a frame only sets them on a change.
-        std::string pingShown;
     };
 
     // Pings run on worker threads and land here, keyed by address. The update callback reads them each frame.
@@ -71,6 +73,7 @@ struct ListState {
     std::vector<Row> rows;       // In display order: grouped by category.
     std::vector<size_t> order;   // rows[i] is servers[order[i]].
     std::vector<char> selected;  // One per server: whether its checkbox is ticked.
+    Pincel::Element container;   // The layout's "serverList" column, where the cards go.
     Pincel::Element addButton;
     Pincel::Element directButton;
     Pincel::Element backButton;
@@ -100,26 +103,15 @@ struct ListState {
     Pincel::Element cancelButton;
 };
 
-constexpr float ROW_WIDTH_FRACTION = 0.75f; // Of the window.
 constexpr float FORM_WIDTH = 480.0f;
 constexpr float ROW_GAP = 4.0f;
-constexpr float ROW_PADDING = 10.0f;
-constexpr float SMALL_BUTTON = 76.0f;
-constexpr float REMOVE_BUTTON = 108.0f;
-constexpr float RIGHT_WIDTH = 2.0f * SMALL_BUTTON + REMOVE_BUTTON + 2.0f * ROW_GAP;
-constexpr float ICON_SIZE = 40.0f;
-constexpr float ICON_PADDING = 4.0f;
-constexpr float PING_ICON_SIZE = 20.0f;
 constexpr float FIELD_GAP = 6.0f;
 constexpr float MENU_BUTTON_WIDTH = 240.0f;
-constexpr float CARD_RADIUS = 8.0f;
-constexpr float ICON_RADIUS = 6.0f;
 constexpr float CHECK_SIZE = 18.0f;
+constexpr int ICON_BOX = 64;   // The server icon's width in a card.
+constexpr int CARD_INSET = 9;  // A card's padding (8) and border (1), and the same again for the gaps between its columns, in units.
 constexpr float BAR_HEIGHT = 56.0f;
 constexpr float BAR_BUTTON = 110.0f;
-constexpr float CARD_HEIGHT_ESTIMATE = 76.0f;
-constexpr float LABEL_HEIGHT_ESTIMATE = 28.0f;
-constexpr float CHROME_HEIGHT = 300.0f; // Title and buttons around the list, and room for the command bar.
 
 // Pings the address in the background unless it already has been this session.
 void StartPing(ListState& list, const std::string& address)
@@ -146,17 +138,27 @@ std::optional<ServerStatus> GetPing(ListState& list, const std::string& address)
     return found->second;
 }
 
+// Drops legacy formatting codes (a section sign and the character after it) that servers leave in text.
+std::string StripFormatting(const std::string& text)
+{
+    std::string out;
+    for (size_t i = 0; i < text.size(); i++)
+    {
+        if (static_cast<unsigned char>(text[i]) == 0xC2 && i + 2 < text.size() && static_cast<unsigned char>(text[i + 1]) == 0xA7)
+        {
+            i += 2; // The code letter.
+            continue;
+        }
+        out += text[i];
+    }
+    return out;
+}
+
 std::string MotdText(const std::optional<ServerStatus>& status)
 {
     if (!status) return "Pinging...";
     if (!status->online) return "Can't connect to server";
-    return status->motd.empty() ? status->version : status->motd;
-}
-
-std::string PingText(const std::optional<ServerStatus>& status)
-{
-    if (!status || !status->online) return "";
-    return std::to_string(status->playersOnline) + "/" + std::to_string(status->playersMax) + "  " + std::to_string(status->latencyMs) + "ms";
+    return StripFormatting(status->motd.empty() ? status->version : status->motd);
 }
 
 // 0 for no answer (yet), then 1 (slow) to 3 (fast).
@@ -217,14 +219,91 @@ std::vector<size_t> DisplayOrder(const std::vector<ServerEntry>& servers)
     return order;
 }
 
-// Shows the add/edit form in place of the list.
-void BuildEdit(ControlRenderer& ui, ListState& list)
+using Attributes = std::initializer_list<std::pair<const char*, const char*>>;
+
+// Sets layout attributes by name, as the same attributes of the XML would.
+void Apply(Pincel::Element element, Attributes attributes)
+{
+    for (const auto& [name, value] : attributes)
+    {
+        if (!element.Set(name, value))
+            Log::Warn(std::string("ServerList: ") + name + "=\"" + value + "\": " + std::string(Pincel::LastError()));
+    }
+}
+
+// A button the way ServerList.xml and ServerListItem.model.xml write them: orange when primary, dark otherwise.
+// `icon` is a file name in resources/volcano/icons/ (e.g. "play"), or empty for none.
+Pincel::Element AddStyledButton(Pincel::Element parent, const char* label, bool primary, const char* icon = "")
+{
+    Pincel::Element button = parent.AddButton(label);
+    if (icon[0] != '\0')
+    {
+        if (std::optional<Pincel::Element> image = button.AddImageFile(std::string("resources/volcano/icons/") + icon + ".png"))
+        {
+            image->MoveTo(button, 0);
+            Apply(*image, { { "height", "15" }, { "imageFilter", "smooth" } });
+            Apply(button, { { "gap", "6" }, { "alignItems", "center" } });
+        }
+    }
+    if (primary)
+    {
+        Apply(button, { { "background", "#F97636" }, { "padding", "8 10 8 10" }, { "cornerRadius", "8" },
+            { "borderWidth", "1" }, { "borderColor", "#F97636" }, { "background:hover", "#FB8A4F" }, { "background:pressed", "#DC5F26" } });
+    }
+    else
+    {
+        Apply(button, { { "background", "#1e1e1e" }, { "padding", "8 10 8 10" }, { "cornerRadius", "8" },
+            { "borderWidth", "1" }, { "borderColor", "#464646" }, { "background:hover", "#2C2C2C" }, { "background:pressed", "#141414" } });
+    }
+    if (std::optional<Pincel::Element> text = button.Child(icon[0] != '\0' ? 1 : 0))
+        Apply(*text, { { "foreground", primary ? "#000000" : "#f7f7f7" }, { "fontWeight", "semibold" } });
+    return button;
+}
+
+// The second line of a card: the address, then the server's version once it answers.
+std::vector<Pincel::TextSpan> DetailSpans(const std::string& address, const std::optional<ServerStatus>& status)
 {
     using Pincel::Color;
+    std::vector<Pincel::TextSpan> spans;
+    Pincel::TextSpan addressSpan;
+    addressSpan.text = address;
+    addressSpan.color = Color{ 172, 172, 172 };
+    spans.push_back(addressSpan);
+    if (status && status->online && !status->version.empty())
+    {
+        Pincel::TextSpan divider;
+        divider.text = " | ";
+        divider.color = Color{ 172, 172, 172 };
+        spans.push_back(divider);
+        Pincel::TextSpan version;
+        version.text = StripFormatting(status->version);
+        version.color = Color{ 205, 205, 205 };
+        spans.push_back(version);
+    }
+    return spans;
+}
+
+std::vector<Pincel::TextSpan> MotdSpans(const std::optional<ServerStatus>& status)
+{
+    Pincel::TextSpan span;
+    span.text = MotdText(status);
+    span.color = Pincel::Color{ 247, 247, 247 };
+    return { span };
+}
+
+// Shows the add/edit form over the list.
+void BuildEdit(ControlRenderer& ui, ListState& list)
+{
+    using Pincel::Align;
+    using Pincel::Color;
+    using Pincel::Orientation;
 
     auto units = [&ui](float value) { return static_cast<uint16_t>(ui.Units(value)); };
-    Pincel::Element column = ui.Column();
-    list.rows.clear();
+    Pincel::Element column = ui.Overlay().AddStack(Orientation::Vertical);
+    column.SetPosition(Pincel::Position::Fixed)
+        .SetInsets(Pincel::Insets{ .left = 0, .top = 0, .right = 0, .bottom = 0 })
+        .SetAlign(Align::Center, Align::Center)
+        .SetBackground(Color{ 0, 0, 0, 0.85f });
 
     column.AddText(list.editing == ListState::ADDING ? "Add Server" : "Edit Server");
     auto addLabeled = [&](const char* label, const std::string& value, const char* hint)
@@ -238,8 +317,8 @@ void BuildEdit(ControlRenderer& ui, ListState& list)
     list.editAddressInput = addLabeled("Address", list.editAddress, "host:port");
     list.editCategoryInput = addLabeled("Category", list.editCategory, "None");
 
-    column.AddStack(Pincel::Orientation::Vertical).SetSize(1, units(8.0f));
-    Pincel::Element buttons = column.AddStack(Pincel::Orientation::Horizontal);
+    column.AddStack(Orientation::Vertical).SetSize(1, units(8.0f));
+    Pincel::Element buttons = column.AddStack(Orientation::Horizontal);
     buttons.SetGap(units(FIELD_GAP));
     list.saveButton = ui.AddButton(buttons, list.editing == ListState::ADDING ? "Add" : "Save", MENU_BUTTON_WIDTH / 2.0f);
     list.cancelButton = ui.AddButton(buttons, "Cancel", MENU_BUTTON_WIDTH / 2.0f);
@@ -248,51 +327,38 @@ void BuildEdit(ControlRenderer& ui, ListState& list)
     list.errorText.SetForeground(Color{ 255, 102, 102 }).SetVisible(!list.error.empty());
 }
 
-// The saved servers grouped by category (one card each, selectable), Add Server, Direct Connect and Back,
-// and a command bar at the bottom for acting on several selected servers at once.
+// The saved servers grouped by category, one card each as ServerListItem.model.xml lays it out, inside the
+// layout's "serverList" column; and a command bar at the bottom for acting on several selected servers at once.
 void BuildList(ControlRenderer& ui, ListState& list)
 {
     using Pincel::Align;
     using Pincel::Color;
     using Pincel::Orientation;
 
-    if (list.editing != ListState::NOT_EDITING)
+    list.rows.clear();
+    std::optional<Pincel::Element> container = ui.Find("serverList");
+    std::optional<Pincel::Element> addServer = ui.Find("addServer");
+    std::optional<Pincel::Element> directConnect = ui.Find("directConnect");
+    if (!container || !addServer || !directConnect)
     {
-        BuildEdit(ui, list);
+        Log::Error("ServerList: layouts/ServerList.xml is missing its serverList, addServer or directConnect element");
         return;
     }
+    list.addButton = *addServer;
+    list.directButton = *directConnect;
+    list.container = *container;
 
     auto units = [&ui](float value) { return static_cast<uint16_t>(ui.Units(value)); };
-    Pincel::Element column = ui.Column();
-
     list.selected.resize(list.servers.size(), 0);
     list.order = DisplayOrder(list.servers);
 
-    // Cards are three quarters of the window wide.
-    const float rowWidth = std::max(ROW_WIDTH_FRACTION * static_cast<float>(ui.Width()) / static_cast<float>(ui.Units(1.0f)), 2.0f * RIGHT_WIDTH);
-    const float iconBoxSize = ICON_SIZE + 2.0f * ICON_PADDING;
+    // Back sits beside the layout's buttons, in the same style as Direct Connect.
+    if (std::optional<Pincel::Element> buttonRow = addServer->Parent())
+        list.backButton = AddStyledButton(*buttonRow, "Back", false);
 
-    // The scroll area spans the screen and is as tall as its cards need, up to what the screen has room for.
-    size_t labelCount = 0;
-    for (size_t k = 0; k < list.order.size(); k++)
-    {
-        const std::string& category = list.servers[list.order[k]].category;
-        if (!category.empty() && (k == 0 || CategoryKey(category) != CategoryKey(list.servers[list.order[k - 1]].category))) labelCount++;
-    }
-    const float wanted = std::max<float>(1.0f, static_cast<float>(list.servers.size())) * (CARD_HEIGHT_ESTIMATE + ROW_GAP)
-        + static_cast<float>(labelCount) * LABEL_HEIGHT_ESTIMATE;
-    const int boxHeight = std::min(ui.Units(wanted), std::max(ui.Units(2.0f * CARD_HEIGHT_ESTIMATE), ui.Height() - ui.Units(CHROME_HEIGHT)));
-    Pincel::Element box = column.AddStack(Orientation::Vertical);
-    box.SetSize(static_cast<uint16_t>(ui.Width()), static_cast<uint16_t>(boxHeight))
-        .SetAlign(Align::Center, Align::Start)
-        .SetGap(units(ROW_GAP))
-        .SetOverflow(Pincel::Overflow::Scroll);
-
-    list.rows.clear();
     if (list.servers.empty())
     {
-        box.SetAlign(Align::Center, Align::Center);
-        box.AddText("No servers saved. Add one below.").SetForeground(Color{ 153, 153, 153 });
+        Apply(container->AddText("No servers saved. Add one below."), { { "foreground", "#999999" } });
     }
     for (size_t k = 0; k < list.order.size(); k++)
     {
@@ -300,28 +366,19 @@ void BuildList(ControlRenderer& ui, ListState& list)
 
         // A label whenever the category changes.
         if (!server.category.empty() && (k == 0 || CategoryKey(server.category) != CategoryKey(list.servers[list.order[k - 1]].category)))
-        {
-            Pincel::Element label = box.AddStack(Orientation::Horizontal);
-            label.SetSize(units(rowWidth), 0).SetAlign(Align::Start, Align::Center).SetPadding(units(ROW_GAP), units(ROW_PADDING), 0, units(ROW_PADDING));
-            label.AddText(server.category).SetForeground(Color{ 255, 170, 0 });
-        }
-
-        ListState::Row entry;
-        entry.card = box.AddStack(Orientation::Horizontal);
-        entry.card.SetSize(units(rowWidth), 0)
-            .SetAlign(Align::Start, Align::Start)
-            .SetPadding(units(ROW_PADDING))
-            .SetGap(units(ROW_GAP))
-            .SetBackground(Color{ 16, 16, 16, 0.85f })
-            .SetBorder(units(1.0f), Color{ 0, 0, 0, 0.0f })
-            .SetCornerRadius(units(CARD_RADIUS));
+            Apply(container->AddText(server.category), { { "foreground", "#ffaa00" } });
 
         StartPing(list, server.address);
         std::optional<ServerStatus> status = GetPing(list, server.address);
 
-        // The server's icon, or a grey square until it arrives (or if it sends none), with a little padding.
+        ListState::Row entry;
+        entry.card = container->AddStack(Orientation::Horizontal);
+        Apply(entry.card, { { "background", "#ffffff1A" }, { "cornerRadius", "8" }, { "padding", "8" }, { "gap", "8" },
+            { "width", "fill" }, { "borderColor", "#ffffff33" }, { "borderWidth", "1" }, { "alignItems:y", "center" } });
+
+        // The server's icon, or a grey square until it arrives, with a checkbox laid over it.
         Pincel::Element iconBox = entry.card.AddStack(Orientation::Vertical);
-        iconBox.SetSize(units(iconBoxSize), units(iconBoxSize)).SetPadding(units(ICON_PADDING));
+        iconBox.SetSize(units(64.0f), units(64.0f));
         const bool hasIcon = status && !status->icon.empty();
         std::vector<uint8_t> blank(64 * 64 * 4, 60);
         std::optional<Pincel::Element> icon = hasIcon
@@ -330,20 +387,16 @@ void BuildList(ControlRenderer& ui, ListState& list)
         if (icon)
         {
             entry.icon = *icon;
-            entry.icon.SetSize(units(ICON_SIZE), units(ICON_SIZE))
-                .SetImageFilter(Pincel::ImageFilter::Nearest)
-                .SetCornerRadius(units(ICON_RADIUS));
+            entry.icon.SetSize(units(64.0f), units(64.0f)).SetImageFilter(Pincel::ImageFilter::Nearest).SetCornerRadius(units(8.0f));
             entry.iconShown = hasIcon;
             entry.hasIcon = true;
         }
-
-        // Laid over the icon: a checkbox button, shown while the card is hovered or anything is selected.
         entry.check = iconBox.AddStack(Orientation::Vertical);
         entry.check.SetPosition(Pincel::Position::Absolute)
             .SetInsets(Pincel::Insets{ .left = 0, .top = 0, .right = 0, .bottom = 0 })
             .SetAlign(Align::Center, Align::Center)
             .SetBackground(Color{ 0, 0, 0, 0.55f })
-            .SetCornerRadius(units(ICON_RADIUS))
+            .SetCornerRadius(units(8.0f))
             .SetVisible(false);
         entry.checkBox = entry.check.AddStack(Orientation::Vertical);
         entry.checkBox.SetSize(units(CHECK_SIZE), units(CHECK_SIZE))
@@ -351,46 +404,39 @@ void BuildList(ControlRenderer& ui, ListState& list)
             .SetBorder(units(2.0f), Color{ 255, 255, 255 })
             .SetCornerRadius(units(3.0f));
 
+        // Name and the two lines of text.
         Pincel::Element info = entry.card.AddStack(Orientation::Vertical);
-        info.SetSize(units(rowWidth - 2.0f * ROW_PADDING - iconBoxSize - RIGHT_WIDTH - 2.0f * ROW_GAP), 0);
+        Apply(info, { { "cornerRadius", "8" }, { "width", "fill" }, { "alignItems:y", "center" } });
+        entry.info = info;
         entry.name = info.AddText(server.name);
-        entry.motdShown = MotdText(status);
-        entry.motd = info.AddText(entry.motdShown);
-        entry.motd.SetForeground(Color{ 160, 160, 160 });
+        Apply(entry.name, { { "foreground", "#f7f7f7" }, { "fontSize", "22" }, { "fontWeight", "semibold" }, { "margin", "0 0 4 0" } });
+        entry.motd = info.AddRichText(MotdSpans(status));
+        entry.detail = info.AddRichText(DetailSpans(server.address, status));
 
-        // Buttons in the top half of the right side, ping stats in the bottom half.
+        // The signal icon over the buttons.
         Pincel::Element right = entry.card.AddStack(Orientation::Vertical);
-        right.SetSize(units(RIGHT_WIDTH), 0).SetAlign(Align::End, Align::Start).SetGap(units(ROW_GAP));
-
-        Pincel::Element buttons = right.AddStack(Orientation::Horizontal);
-        buttons.SetAlign(Align::End, Align::Center).SetGap(units(ROW_GAP));
-        entry.join = ui.AddButton(buttons, "Join", SMALL_BUTTON);
-        entry.edit = ui.AddButton(buttons, "Edit", SMALL_BUTTON);
-        entry.remove = ui.AddButton(buttons, "Remove", REMOVE_BUTTON);
-
-        Pincel::Element stats = right.AddStack(Orientation::Horizontal);
-        stats.SetAlign(Align::End, Align::Center).SetGap(units(ROW_GAP));
-        entry.pingShown = PingText(status);
-        entry.pingText = stats.AddText(entry.pingShown);
-        entry.pingText.SetForeground(Color{ 160, 160, 160 });
+        entry.right = right;
+        Apply(right, { { "cornerRadius", "8" }, { "gap", "4" }, { "alignItems:x", "right" }, { "alignItems:y", "center" } });
         entry.pingTierShown = PingTier(status);
         std::vector<uint8_t> signal = PingIconPixels(entry.pingTierShown);
-        if (std::optional<Pincel::Element> pingIcon = stats.AddImage(signal.data(), 16, 16))
+        if (std::optional<Pincel::Element> pingIcon = right.AddImage(signal.data(), 16, 16))
         {
             entry.pingIcon = *pingIcon;
-            entry.pingIcon.SetSize(units(PING_ICON_SIZE), units(PING_ICON_SIZE)).SetImageFilter(Pincel::ImageFilter::Nearest);
+            entry.pingIcon.SetSize(units(24.0f), units(24.0f)).SetImageFilter(Pincel::ImageFilter::Smooth);
         }
+        Pincel::Element buttons = right.AddStack(Orientation::Horizontal);
+        buttons.SetGap(units(8.0f)).SetAlign(Align::Start, Align::Center);
+        entry.join = AddStyledButton(buttons, "Join Server", true);
+        entry.edit = AddStyledButton(buttons, "Edit", false, "pencil");
+        entry.remove = AddStyledButton(buttons, "Delete", false, "trash-can");
+
         list.rows.push_back(entry);
     }
 
-    column.AddStack(Orientation::Vertical).SetSize(1, units(ROW_GAP));
-    list.errorText = column.AddText(list.error);
+    // Under the layout's own content: what went wrong, if anything.
+    Pincel::Element errorParent = container->Parent().value_or(*container);
+    list.errorText = errorParent.AddText(list.error);
     list.errorText.SetForeground(Color{ 255, 102, 102 }).SetVisible(!list.error.empty());
-
-    column.AddStack(Orientation::Vertical).SetSize(1, units(8.0f));
-    list.addButton = ui.AddButton(column, "Add Server", MENU_BUTTON_WIDTH);
-    list.directButton = ui.AddButton(column, "Direct Connect", MENU_BUTTON_WIDTH);
-    list.backButton = ui.AddButton(column, "Back", MENU_BUTTON_WIDTH);
 
     // The command bar, over the bottom edge. Only shown with two or more servers selected.
     list.bar = ui.Overlay().AddStack(Orientation::Horizontal);
@@ -402,9 +448,9 @@ void BuildList(ControlRenderer& ui, ListState& list)
         .SetBackground(Color{ 16, 16, 16, 0.85f })
         .SetVisible(false);
     list.barText = list.bar.AddText("");
-    list.moveUpButton = ui.AddButton(list.bar, "Move Up", BAR_BUTTON);
-    list.moveDownButton = ui.AddButton(list.bar, "Move Down", BAR_BUTTON);
-    list.barRemoveButton = ui.AddButton(list.bar, "Remove", BAR_BUTTON);
+    list.moveUpButton = ui.AddButton(list.bar, "Move Up", BAR_BUTTON, "resources/volcano/icons/chevron-up.png");
+    list.moveDownButton = ui.AddButton(list.bar, "Move Down", BAR_BUTTON, "resources/volcano/icons/chevron-down.png");
+    list.barRemoveButton = ui.AddButton(list.bar, "Remove", BAR_BUTTON, "resources/volcano/icons/trash-can.png");
 
     // The ping tooltip follows the mouse over a signal icon.
     list.tip = ui.Overlay().AddStack(Orientation::Vertical);
@@ -417,6 +463,8 @@ void BuildList(ControlRenderer& ui, ListState& list)
         .SetVisible(false);
     for (Pincel::Element& line : list.tipLines) line = list.tip.AddText("");
     list.tipShown.clear();
+
+    if (list.editing != ListState::NOT_EDITING) BuildEdit(ui, list);
 }
 
 int SelectedCount(const ListState& list)
@@ -531,12 +579,19 @@ void UpdateList(ControlRenderer& ui, ListState& list, const ServerListActions& a
         ListState::Row& row = list.rows[i];
         const size_t server = list.order[i];
         std::optional<ServerStatus> status = GetPing(list, list.servers[server].address);
-        std::string motd = MotdText(status);
-        std::string ping = PingText(status);
         if (row.hasIcon && !row.iconShown && status && !status->icon.empty())
             row.iconShown = row.icon.SetImage(status->icon.data(), status->iconWidth, status->iconHeight);
-        if (motd != row.motdShown && row.motd.SetText(motd)) row.motdShown = motd;
-        if (ping != row.pingShown && row.pingText.SetText(ping)) row.pingShown = ping;
+        // The text column takes the card's width less the icon and buttons, so its text wraps there and the
+        // card grows with it, rather than squeezing the buttons.
+        Pincel::Element::Rect cardRect = row.card.GetRect();
+        Pincel::Element::Rect rightRect = row.right.GetRect();
+        if (cardRect.w > 0 && rightRect.w > 0)
+        {
+            int infoWidth = std::max(64, cardRect.w - rightRect.w - ICON_BOX - 4 * CARD_INSET);
+            if (infoWidth != row.infoWidthShown && row.info.Set("width", std::to_string(infoWidth))) row.infoWidthShown = infoWidth;
+        }
+        row.motd.SetSpans(MotdSpans(status)); // The same spans cost nothing.
+        row.detail.SetSpans(DetailSpans(list.servers[server].address, status));
         const int tier = PingTier(status);
         if (tier != row.pingTierShown)
         {
@@ -545,7 +600,7 @@ void UpdateList(ControlRenderer& ui, ListState& list, const ServerListActions& a
         }
 
         const bool selected = list.selected[server] != 0;
-        row.card.SetBorder(static_cast<uint16_t>(ui.Units(1.0f)), selected ? Color{ 255, 170, 0 } : Color{ 0, 0, 0, 0.0f });
+        row.card.SetBorder(static_cast<uint16_t>(ui.Units(1.0f)), selected ? Color{ 255, 170, 0 } : Color{ 255, 255, 255, 0.2f });
         row.check.SetVisible(selected || selectedCount > 0 || row.card.IsHovered());
         row.checkBox.SetBackground(selected ? Color{ 255, 170, 0 } : Color{ 0, 0, 0, 0.6f });
         if (row.pingIcon.IsHovered()) hoveredPing = static_cast<int>(i);
@@ -722,7 +777,13 @@ bool SaveServers(const std::vector<ServerEntry>& servers)
 
 Screen* CreateServerList(ServerListActions actions)
 {
-    Screen* screen = GUIController::CreateScreen("Multiplayer", /* closable */ false);
+    Screen* screen = GUIController::CreateScreen("ServerList.xml");
+    screen->title = "Multiplayer";
+
+    // Used instead of the layout if layouts/ServerList.xml can't be loaded, so the screen can still be left.
+    auto* back = new Button("Back");
+    back->AddClickHandler(new std::function<void()>([actions] { if (actions.back) actions.back(); }));
+    screen->components.push_back(back);
 
     auto list = std::make_shared<ListState>();
     list->servers = GetServers();

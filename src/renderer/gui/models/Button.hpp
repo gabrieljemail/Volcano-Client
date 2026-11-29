@@ -45,12 +45,17 @@ public:
         }
     };
 
+    // A PNG shown left of the label (e.g. "resources/volcano/icons/wrench.png"); empty for none.
+    Button* SetIcon(const std::string& path) { icon = path; return this; }
+    const std::string& GetIcon() const { return icon; }
+
     ButtonPriority GetPriority() { return priority; }
     std::vector<std::function<void()>*> GetClickHandlers() { return clickHandlers; }
 
 private:
     ButtonPriority priority;
     ButtonHoverState hoverState;
+    std::string icon;
     std::vector<std::function<void()>*> clickHandlers;
 };
 

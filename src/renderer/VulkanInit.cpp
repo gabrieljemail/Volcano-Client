@@ -14,6 +14,7 @@ import Volcano;
 #include "Application.hpp"
 #endif
 #include "Logger.hpp"
+#include "WindowDefaults.hpp"
 #include "VulkanInit.hpp"
 #include "RenderThread.hpp"
 #include "gui/GUIController.hpp"
@@ -1287,8 +1288,8 @@ void Init(Application* state)
     // config must be ready before the window is created
     g_application = state;
 
-    uint32_t windowWidth = std::get<uint32_t>(state->config->Get("Window.Width", uint32_t{854}));
-    uint32_t windowHeight = std::get<uint32_t>(state->config->Get("Window.Height", uint32_t{480}));
+    uint32_t windowWidth = std::get<uint32_t>(state->config->Get("Window.Width", WindowDefaults::Width()));
+    uint32_t windowHeight = std::get<uint32_t>(state->config->Get("Window.Height", WindowDefaults::Height()));
 
     // Create the window.
     window = glfwCreateWindow(static_cast<int>(windowWidth), static_cast<int>(windowHeight), APP_NAME, nullptr, nullptr);

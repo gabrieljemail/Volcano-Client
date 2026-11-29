@@ -18,6 +18,7 @@ import Volcano;
 #include "../VulkanInit.hpp"
 #include "PincelSprite.hpp"
 #include "Theme.hpp"
+#include "models/Button.hpp"
 #include "models/NumberInput.hpp"
 #include "models/OptionButton.hpp"
 #include "models/Slider.hpp"
@@ -36,9 +37,8 @@ using Pincel::Position;
 using namespace Theme;
 
 // Sizes are in UI units, which Units() multiplies by the GUI scale.
-// Minecraft.ttf is an 8 pixel font, so sizes that are multiples of 8 stay crisp.
-constexpr float FONT_SIZE = 16.0f;
-constexpr float TITLE_SIZE = 24.0f;
+constexpr float FONT_SIZE = 20.0f;
+constexpr float TITLE_SIZE = 28.0f;
 constexpr float BUTTON_WIDTH = 280.0f;
 constexpr float CONTROL_WIDTH = 160.0f;
 constexpr float CONTROL_HEIGHT = 40.0f; // Sliders, fields and dropdowns.
@@ -52,6 +52,8 @@ constexpr float SCREEN_MARGIN = 24.0f;
 constexpr float BUTTON_RADIUS = 12.0f;
 constexpr float FRAME_RADIUS = 12.0f;
 constexpr float BUTTON_BORDER_SIZE = 1.0f;
+constexpr float ICON_HEIGHT = 16.0f; // Of a button's icon, beside its label.
+constexpr float ICON_GAP = 6.0f;
 constexpr float FRAME_BORDER_SIZE = 2.0f;
 constexpr float FIELD_PADDING = 12.0f;
 constexpr float GRAB_WIDTH = 6.0f;
@@ -68,6 +70,8 @@ constexpr const char* LOGO_PATH = "resources/logo.png";
 constexpr const char* LAYOUTS_DIR = "layouts/";
 constexpr const char* FONT_PATH = "resources/fonts/Minecraft.ttf";
 constexpr const char* FONT_NAME = "Minecraft";
+constexpr const char* MENU_FONT_PATH = "resources/fonts/Inter.ttc";
+constexpr const char* MENU_FONT_NAME = "Inter";
 
 constexpr std::nullopt_t OMIT = std::nullopt;
 
@@ -91,7 +95,23 @@ bool IsLabeled(GUIComponent* component)
     return type == GUIComponentType::SLIDER || type == GUIComponentType::NUMBER || type == GUIComponentType::OPTION;
 }
 
-// Loads the UI font, with the system fonts as fallbacks for characters it lacks.
+// Chains the system fonts behind `family` for characters it lacks. Pincel looks through a few families deep.
+void AddFallbackFonts(Pincel::FontFamily family, const std::string& name)
+{
+    Pincel::FontFamily last = family;
+    int index = 0;
+    for (const std::string& path : Platform::OS::GetFallbackFontPaths())
+    {
+        if (index == 3) break;
+        auto fallback = Pincel::LoadFontFamilyFiles(name + " Fallback " + std::to_string(index), path);
+        if (!fallback) continue;
+        Pincel::SetFontFallback(last, *fallback);
+        last = *fallback;
+        index++;
+    }
+}
+
+// Loads the pixel font the HUD, signs and splash use, with the system fonts as fallbacks for characters it lacks.
 // Families are shared by everything using Pincel and can't be removed, so a second
 // call (after a restart of the GUI) reuses what is there.
 Pincel::FontFamily LoadUiFont()
@@ -104,19 +124,22 @@ Pincel::FontFamily LoadUiFont()
         Log::Error(std::string("ControlRenderer: could not load ") + FONT_PATH + ": " + std::string(Pincel::LastError()));
         return Pincel::FontFamily::Sans;
     }
+    AddFallbackFonts(*family, FONT_NAME);
+    return *family;
+}
 
-    // Pincel looks through a few families deep.
-    Pincel::FontFamily last = *family;
-    int index = 0;
-    for (const std::string& path : Platform::OS::GetFallbackFontPaths())
+// The font of the menus: Inter, all its weights from the collection. Falls back to the pixel font if it can't load.
+Pincel::FontFamily LoadMenuFont()
+{
+    if (auto existing = Pincel::FindFontFamily(MENU_FONT_NAME)) return *existing;
+
+    auto family = Pincel::LoadFontFamilyCollectionFile(MENU_FONT_NAME, MENU_FONT_PATH, "Inter");
+    if (!family)
     {
-        if (index == 3) break;
-        auto fallback = Pincel::LoadFontFamilyFiles(std::string(FONT_NAME) + " Fallback " + std::to_string(index), path);
-        if (!fallback) continue;
-        Pincel::SetFontFallback(last, *fallback);
-        last = *fallback;
-        index++;
+        Log::Error(std::string("ControlRenderer: could not load ") + MENU_FONT_PATH + ": " + std::string(Pincel::LastError()));
+        return LoadUiFont();
     }
+    AddFallbackFonts(*family, MENU_FONT_NAME);
     return *family;
 }
 
@@ -129,7 +152,7 @@ Pincel::FontFamily ControlRenderer::UiFont()
 
 int ControlRenderer::Units(float units) const
 {
-    return std::max(0, static_cast<int>(std::lround(layoutLoaded ? units : units * static_cast<float>(scale))));
+    return std::max(0, static_cast<int>(std::lround(layoutLoaded ? units : units * scale)));
 }
 
 bool ControlRenderer::Init(Engine::RenderEngine& engine)
@@ -151,7 +174,7 @@ bool ControlRenderer::Init(Engine::RenderEngine& engine)
 
     // The default text style for everything under the canvas.
     Element root = canvas->Root();
-    root.SetFontFamily(LoadUiFont());
+    root.SetFontFamily(LoadMenuFont());
     root.SetFontSize(static_cast<std::uint16_t>(FONT_SIZE));
 
     ready = true;
@@ -202,7 +225,7 @@ void ControlRenderer::Build(Screen& screen)
 
     // The layout's sizes are in UI units and Pincel scales them; the components are sized in pixels here.
     layoutLoaded = !screen.layoutPath.empty() && LoadLayout(screen);
-    canvas->SetScale(layoutLoaded ? static_cast<float>(scale) : 1.0f);
+    canvas->SetScale(layoutLoaded ? scale : 1.0f);
     if (!layoutLoaded) BuildComponents(screen, root);
 
     if (screen.build) screen.build(*this);
@@ -236,16 +259,16 @@ bool ControlRenderer::LoadLayout(const Screen& screen)
             + std::string(Pincel::LastError()));
         return false;
     }
-    canvas->Root().SetFontFamily(LoadUiFont());
+    canvas->Root().SetFontFamily(LoadMenuFont());
     return true;
 }
 
 void ControlRenderer::BuildComponents(Screen& screen, Element root)
 {
     int fontPixels = Units(FONT_SIZE);
-    if (screen.fontSize > 0.0f) fontPixels = static_cast<int>(std::lround(screen.fontSize * static_cast<float>(screen.fontInArtPixels ? scale + 1 : scale)));
+    if (screen.fontSize > 0.0f) fontPixels = static_cast<int>(std::lround(screen.fontSize * (screen.fontInArtPixels ? scale + 1.0f : scale)));
     root.SetFontSize(static_cast<std::uint16_t>(fontPixels));
-    int shadow = screen.fontInArtPixels ? scale + 1 : Units(2.0f);
+    int shadow = screen.fontInArtPixels ? static_cast<int>(std::lround(scale + 1.0f)) : Units(2.0f);
     canvas->SetTextShadow(SHADOW, shadow, shadow);
 
     // The darkened backdrop, as tall as the screen: what doesn't fit scrolls.
@@ -297,7 +320,8 @@ void ControlRenderer::AddLogo(Element parent)
     Sprite::Load(LOGO_PATH).Resized(target, target).AddTo(parent);
 }
 
-Element ControlRenderer::MakeButton(Element parent, const std::string& label, float buttonWidth, Element& text)
+Element ControlRenderer::MakeButton(Element parent, const std::string& label, float buttonWidth, Element& text,
+    const std::string& icon)
 {
     Element body = parent.AddStack(Orientation::Vertical);
     // The height is the text's plus the padding, so bigger text or padding makes a bigger button.
@@ -311,6 +335,19 @@ Element ControlRenderer::MakeButton(Element parent, const std::string& label, fl
         .SetTransition(FADE_SECONDS);
     text = body.AddText(label);
     text.SetForeground(BUTTON_TEXT);
+
+    // An icon goes left of the label, in a row with it.
+    if (!icon.empty())
+    {
+        if (std::optional<Element> image = body.AddImageFile(icon))
+        {
+            Element line = body.AddStack(Orientation::Horizontal);
+            line.SetAlign(Align::Center, Align::Center).SetGap(static_cast<uint16_t>(Units(ICON_GAP)));
+            image->MoveTo(line);
+            text.MoveTo(line);
+            image->SetSize(0, static_cast<uint16_t>(Units(ICON_HEIGHT))).SetImageFilter(Pincel::ImageFilter::Smooth);
+        }
+    }
     return body;
 }
 
@@ -333,10 +370,10 @@ ControlRenderer::Field ControlRenderer::MakeField(Element parent, float fieldWid
     return field;
 }
 
-Element ControlRenderer::AddButton(Element parent, const std::string& label, float buttonWidth)
+Element ControlRenderer::AddButton(Element parent, const std::string& label, float buttonWidth, const std::string& icon)
 {
     Element text;
-    Element body = MakeButton(parent, label, buttonWidth, text);
+    Element body = MakeButton(parent, label, buttonWidth, text, icon);
     extraButtons.push_back(body);
     return body;
 }
@@ -401,7 +438,8 @@ void ControlRenderer::BuildSingle(Element column, GUIComponent* component)
     {
         case GUIComponentType::BUTTON:
         {
-            control.row = control.body = MakeButton(column, component->GetLabel(), BUTTON_WIDTH, control.text);
+            std::string icon = static_cast<Button*>(component)->GetIcon();
+            control.row = control.body = MakeButton(column, component->GetLabel(), BUTTON_WIDTH, control.text, icon);
             break;
         }
         case GUIComponentType::INPUT:
@@ -493,7 +531,7 @@ void ControlRenderer::BuildLabeled(Element labels, Element controlsColumn, GUICo
 
 void ControlRenderer::FeedInput()
 {
-    input.Feed(*canvas, static_cast<float>(scale));
+    input.Feed(*canvas, scale);
 }
 
 // What the components say now: labels, visibility and values. Safe to call
@@ -542,7 +580,7 @@ void ControlRenderer::Update(Screen& screen, float guiScale, const Engine::Rende
     height = extent.height;
     canvas->SetSize(width, height);
 
-    int newScale = std::max(1, static_cast<int>(std::lround(guiScale)));
+    float newScale = std::max(1.0f, guiScale);
     if (builtScreen != &screen || newScale != scale || builtComponents != screen.components)
     {
         scale = newScale;
@@ -560,6 +598,7 @@ void ControlRenderer::Update(Screen& screen, float guiScale, const Engine::Rende
     Pincel::DrawData drawData = canvas->BuildDrawData();
     auto drawEnd = Clock::now();
     React(screen);
+    ApplyCursor();
     if (rasterizer == nullptr) return;
     uint64_t versionBefore = rasterizer->UploadedVersion();
     rasterizer->Upload(drawData);
@@ -588,6 +627,29 @@ void ControlRenderer::Update(Screen& screen, float guiScale, const Engine::Rende
             windowStart = uploadEnd;
         }
     }
+}
+
+void ControlRenderer::ApplyCursor()
+{
+    if (state == nullptr || state->window == nullptr) return;
+
+    // Always the custom arrow, unless Pincel wants something other than its default or the hand (both ignored).
+    int shape = 0;
+    switch (canvas->GetCursor())
+    {
+        case Pincel::Cursor::Text: shape = GLFW_IBEAM_CURSOR; break;
+        case Pincel::Cursor::Crosshair: shape = GLFW_CROSSHAIR_CURSOR; break;
+        case Pincel::Cursor::ResizeHorizontal: shape = GLFW_RESIZE_EW_CURSOR; break;
+        case Pincel::Cursor::ResizeVertical: shape = GLFW_RESIZE_NS_CURSOR; break;
+        case Pincel::Cursor::ResizeNwse: shape = GLFW_RESIZE_NWSE_CURSOR; break;
+        case Pincel::Cursor::ResizeNesw: shape = GLFW_RESIZE_NESW_CURSOR; break;
+        case Pincel::Cursor::Move: shape = GLFW_RESIZE_ALL_CURSOR; break;
+        case Pincel::Cursor::NotAllowed: shape = GLFW_NOT_ALLOWED_CURSOR; break;
+        default: break;
+    }
+    if (shape == appliedCursorShape) return;
+    appliedCursorShape = shape;
+    Platform::OS::SetStandardCursor(state->window, shape);
 }
 
 void ControlRenderer::Record(Engine::FrameContext& frame)

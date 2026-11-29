@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 #include "../entity/models/EntityJsonModel.hpp"
 #include "../engine/FrameContext.hpp"
+#include "MapScene.hpp"
 
 namespace Volcano {
 
@@ -45,6 +46,7 @@ public:
         float handLight = 1.0f; // Brightness at the player; the arm's shade.
         std::vector<Arm> arms;
         std::vector<Item> items;
+        std::vector<MapQuad> maps; // Held filled maps, in the hand's view space (drawn with `proj`).
     };
 
     // False when nothing should be drawn this frame (not playing, spectator,

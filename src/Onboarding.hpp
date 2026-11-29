@@ -18,6 +18,7 @@ import Volcano;
 #endif
 #include "KeyBindings.hpp"
 #include "renderer/gui/GUIController.hpp"
+#include "renderer/gui/GUIScale.hpp"
 #include "renderer/gui/models/Button.hpp"
 #include "renderer/gui/models/OptionButton.hpp"
 #include "renderer/gui/models/Screen.hpp"
@@ -170,9 +171,9 @@ private:
         screen->components.push_back(WithTooltip(MakeSlider("FOV", "Graphics.FOV", 30, 110, 100),
             "Field of view in degrees. Higher shows more around you; lower zooms in."));
 
-        screen->components.push_back(WithTooltip(new GUI::OptionButton("GUI Scale", { "Auto", "1x", "2x", "3x", "4x" },
-            [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.GUIScale", uint32_t{0})), 4)); },
-            [config](size_t index) { config->Set("Graphics.GUIScale", static_cast<uint32_t>(index)); }),
+        screen->components.push_back(WithTooltip(new GUI::OptionButton("GUI Scale", GUI::GUIScale::Labels(),
+            [config] { return GUI::GUIScale::Index(config); },
+            [config](size_t index) { GUI::GUIScale::SetIndex(config, index); }),
             "How big menus and the HUD are. Auto picks one for your screen."));
 
         screen->components.push_back(WithTooltip(MakeSlider("Gamma", "Graphics.Brightness", 0, 100, 50, "%"),

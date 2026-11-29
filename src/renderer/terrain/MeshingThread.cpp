@@ -80,6 +80,8 @@ SectionMeshTiming MeshAndUpsertSection(Application* state, const TextureManager*
     return timing;
 }
 
+MeshingThread* activeMeshing = nullptr; // The thread pauseMeshingHook acts on.
+
 } // namespace
 
 void ReleaseMeshSlabs(const Mesh& mesh)
@@ -93,9 +95,23 @@ MeshingThread::MeshingThread(Application* stateIn, const TextureManager* texture
     // Application::ResetWorldState can't include the meshers itself (NetDiag
     // builds Application without them), so it calls through this hook.
     releaseMeshSlabsHook = &ReleaseMeshSlabs;
+
+    // Clearing the world (disconnect, server switch) frees chunks a section being meshed still references, so
+    // ResetWorldState parks this thread around it.
+    activeMeshing = this;
+    pauseMeshingHook = [](bool pause)
+    {
+        if (activeMeshing == nullptr) return;
+        if (pause) activeMeshing->Pause();
+        else activeMeshing->Resume();
+    };
 }
 
-MeshingThread::~MeshingThread() = default;
+MeshingThread::~MeshingThread()
+{
+    pauseMeshingHook = nullptr;
+    activeMeshing = nullptr;
+}
 
 void MeshingThread::Start()
 {

@@ -64,6 +64,9 @@ class BlockSounds;
 class EntitySounds;
 class CombatSounds;
 class RideController;
+class PistonSimulator;
+class ServerSwitchTransition;
+class MapManager;
 class LightEngine;
 class ItemRenderer;
 namespace Engine::D3D11 { class D3D11ItemRenderer; }
@@ -173,6 +176,10 @@ struct LocalMotionInbox {
 // cleared meshes' slab regions back without Application depending on the
 // meshers (NetDiag builds this header without them - null there).
 inline void (*releaseMeshSlabsHook)(const Mesh&) = nullptr;
+
+// Set by MeshingThread: true parks the meshing thread between sections, false lets it run again. ResetWorldState
+// pauses it around clearing the world, since a section being meshed holds references into the chunks.
+inline void (*pauseMeshingHook)(bool pause) = nullptr;
 
 struct Application {
     // Owns the client's settings
@@ -455,6 +462,15 @@ struct Application {
     // Steers the ridden vehicle; owned by main, see RideController.hpp.
     RideController* rideController = nullptr;
 
+    // Pushes the player with moving pistons; owned by main, see PistonSimulator.hpp.
+    PistonSimulator* pistons = nullptr;
+
+    // The blurred hand-over between two servers; owned by main, see ServerSwitchTransition.hpp.
+    ServerSwitchTransition* serverSwitch = nullptr;
+
+    // The maps the server has sent; owned by main, see MapManager.hpp.
+    MapManager* maps = nullptr;
+
     // Our own username, as confirmed by Login Success. Written by
     // NetworkThread, read by the render thread for the third-person nametag.
     std::string localUsername;
@@ -688,14 +704,13 @@ public:
         configStorage.Load();
         config = &configStorage;
 
-        resolution.x = static_cast<uint16_t>(std::get<uint32_t>(config->Get("Window.Width", uint32_t{854})));
-        resolution.y = static_cast<uint16_t>(std::get<uint32_t>(config->Get("Window.Height", uint32_t{480})));
         targetFPS = static_cast<uint16_t>(std::get<uint32_t>(config->Get("Graphics.TargetFPS", uint32_t{60})));
     }
 
     // Drops every trace of the current world
     void ResetWorldState()
     {
+        if (pauseMeshingHook) pauseMeshingHook(true);
         worldReady.store(false);
         ridingEntityId.store(-1);
         world->Clear();
@@ -730,6 +745,7 @@ public:
             networkInbox.pendingLightUpdates.clear();
             networkInbox.pendingUnloads.clear();
         }
+        if (pauseMeshingHook) pauseMeshingHook(false);
     }
 
     // The signed-in Microsoft accounts and which one connections use. Owned by main(); every method is thread safe.

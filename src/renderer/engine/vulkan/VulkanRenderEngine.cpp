@@ -16,6 +16,7 @@
 #include "passes/SkyboxPass.hpp"
 #include "passes/CloudPass.hpp"
 #include "passes/ParticlePass.hpp"
+#include "passes/MapPass.hpp"
 #include "passes/ShadowPass.hpp"
 #include "passes/TerrainPass.hpp"
 #include "../../VulkanInit.hpp"
@@ -331,6 +332,7 @@ void VulkanRenderEngine::RegisterBuiltInPasses()
     AddPass(std::make_unique<Passes::ModeledBEPass>());
     AddPass(std::make_unique<Passes::ItemPass>());
     AddPass(std::make_unique<Passes::NonCubicPass>());
+    AddPass(std::make_unique<Passes::MapPass>());
     AddPass(std::make_unique<Passes::ParticlePass>());
     AddPass(std::make_unique<Passes::CloudPass>());
     AddPass(std::make_unique<Passes::SelectionPass>());
@@ -713,6 +715,7 @@ void VulkanRenderEngine::FinishScreenshot()
         rgba[i * 4 + 3] = 255;
     }
 
+    if (DeliverFrameCapture(rgba, screenshotExtent.width, screenshotExtent.height)) return;
     Screenshot::SaveAsync(std::move(rgba), screenshotExtent.width, screenshotExtent.height,
         state->config->ResolvePath("screenshots"));
 }

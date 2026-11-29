@@ -1,26 +1,39 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Canvas foreground="#e8eaed" fontSize="15">
-	<!-- The same dimming the plain menu screens have, behind everything. -->
+<Canvas foreground="#e8eaed" fontSize="19">
+	<Animation name="menuIn" duration="0.6s" easing="ease-out" fill="both">
+		<Keyframe at="from" opacity="0"/>
+		<Keyframe at="to" opacity="1"/>
+	</Animation>
+	<Animation name="curtainOut" duration="0.8s" easing="ease-out" fill="both">
+		<Keyframe at="from" opacity="1"/>
+		<Keyframe at="to" opacity="0"/>
+	</Animation>
 	<Stack dock="fill" dock:to="screen" background="#0000008c" pointerEvents="none"/>
-	<Row cornerRadius="8" padding="12" anchor:right="screen" anchor:top="screen" gap="8" orientation="horizontal">
-		<Button id="accountsMenu" padding="6 10 6 10" cornerRadius="8" background="#2b2b2b">
-			<Text id="username" fontWeight="semibold">Username</Text>
+	<Row id="accountRow" cornerRadius="8" padding="12" anchor:right="screen" anchor:top="screen" gap="8" orientation="horizontal">
+		<Button id="accountsMenu" padding="8 10 8 10" cornerRadius="8" background="#2b2b2b">
+			<Text id="username" fontWeight="semibold" fontSize="24">Username</Text>
 		</Button>
-		<Button id="quit" cornerRadius="8" padding="6 10 6 10" background="#2b2b2b">
-			<Text fontWeight="semibold">Quit</Text>
+		<Button id="quit" cornerRadius="8" padding="8 10 8 10" background="#2b2b2b" gap="8" alignItems="center">
+			<Image src="../resources/volcano/icons/right-from-bracket.png" height="20" imageFilter="smooth"/>
+			<Text fontWeight="semibold" fontSize="24">Quit</Text>
 		</Button>
 	</Row>
-	<Column cornerRadius="8" padding="12" gap="4" anchor:centerX="screen" anchor:centerY="screen" width="240" alignItems="center">
-		<Image src="../resources/logo_large.png" width="92" height="92" imageFilter="nearest"/>
-		<Text textShadow="2 2 #000000aa" fontWeight="semibold" fontSize="20" margin="0 0 16 0">Volcano Client</Text>
-		<Button id="singleplayer" background="#2b2b2b" width="fill" cornerRadius="8" padding="6">
-			<Text fontWeight="semibold">Singleplayer</Text>
+	<Column id="menuColumn" cornerRadius="8" padding="12" gap="4" anchor:centerX="screen" anchor:centerY="screen" width="360" alignItems="center">
+		<Image src="../resources/logo_large.png" width="128" height="128" imageFilter="nearest"/>
+		<Text textShadow="2 2 #000000aa" fontWeight="semibold" fontSize="34" margin="0 0 16 0">Volcano Client</Text>
+		<Button id="singleplayer" background="#2b2b2b" width="fill" cornerRadius="8" padding="8" gap="8" alignItems="center">
+			<Image src="../resources/volcano/icons/user.png" height="20" imageFilter="smooth"/>
+			<Text fontWeight="semibold" fontSize="24">Singleplayer</Text>
 		</Button>
-		<Button id="multiplayer" background="#2b2b2b" width="fill" cornerRadius="8" padding="6">
-			<Text fontWeight="semibold">Multiplayer</Text>
+		<Button id="multiplayer" background="#2b2b2b" width="fill" cornerRadius="8" padding="8" gap="8" alignItems="center">
+			<Image src="../resources/volcano/icons/users.png" height="20" imageFilter="smooth"/>
+			<Text fontWeight="semibold" fontSize="24">Multiplayer</Text>
 		</Button>
-		<Button id="settings" width="fill" padding="6" background="#2b2b2b" cornerRadius="8">
-			<Text fontWeight="semibold">Settings</Text>
+		<Button id="settings" width="fill" padding="8" background="#2b2b2b" cornerRadius="8" gap="8" alignItems="center">
+			<Image src="../resources/volcano/icons/wrench.png" height="20" imageFilter="smooth"/>
+			<Text fontWeight="semibold" fontSize="24">Settings</Text>
 		</Button>
 	</Column>
+	<!-- Black over everything at startup: the splash screen fades out into it, and it fades away over the panorama. Shown by code, once. -->
+	<Stack id="curtain" visible="false" dock="fill" dock:to="screen" background="#000000" pointerEvents="none"/>
 </Canvas>

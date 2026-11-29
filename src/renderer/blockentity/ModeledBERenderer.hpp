@@ -13,7 +13,7 @@ namespace Volcano {
 
 class World;
 
-// Finds block entities that draw as a model (the chest family so far) near
+// Finds block entities that draw as a model (chests, and sign text) near
 // the camera and hands the render thread a ready-to-draw list. A background
 // thread rescans the world every half second, so placed or broken ones show
 // up within that window. New kinds (signs, beds, banners, shulker boxes...)

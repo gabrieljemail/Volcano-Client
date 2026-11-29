@@ -44,6 +44,21 @@ Screen* CreateMainMenuScreen(Application* state, Screen* singleplayerScreen, Scr
     mainMenuScreen->build = [buttons](ControlRenderer& ui)
     {
         for (LayoutButton& button : *buttons) button.element = ui.Find(button.id);
+
+        // At startup only, the splash screen's fade to black is followed by the panorama fading in, with the menu a
+        // moment behind it. The layout defines the animations; later builds (coming back from Settings) show it plain.
+        static bool startup = true;
+        if (startup)
+        {
+            startup = false;
+            if (std::optional<Pincel::Element> curtain = ui.Find("curtain"))
+            {
+                curtain->SetVisible(true);
+                curtain->Set("animation", "curtainOut");
+            }
+            if (std::optional<Pincel::Element> column = ui.Find("menuColumn")) column->Set("animation", "menuIn 0.6s 0.35s");
+            if (std::optional<Pincel::Element> row = ui.Find("accountRow")) row->Set("animation", "menuIn 0.6s 0.5s");
+        }
     };
     mainMenuScreen->update = [buttons](ControlRenderer& ui)
     {

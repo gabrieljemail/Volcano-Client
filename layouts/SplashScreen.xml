@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Canvas background="$background" foreground="#e8eaed" fontSize="15">
+<Canvas background="$background" foreground="#e8eaed" fontSize="19">
 	<Var name="accent" value="#3b82f6"/>
 	<Var name="background" value="#1e1e1e"/>
 	<Var name="shaded" value="#262626"/>
@@ -11,15 +11,19 @@
 		<Keyframe at="from" opacity="0"/>
 		<Keyframe at="to" opacity="1"/>
 	</Animation>
+	<Animation name="fadeOut" duration="0.4s" easing="ease-in" fill="forwards">
+		<Keyframe at="from" opacity="1"/>
+		<Keyframe at="to" opacity="0"/>
+	</Animation>
 	<Theme>
 		<Button background="$accent" background:hover="#60a5fa" cornerRadius="8" padding="8 14" transition="0.12s ease-out"/>
 		<Class name="card" background="#1f2329" cornerRadius="12" padding="16" gap="8" shadow="0 8 20 0 #00000099"/>
-		<Class name="muted" foreground="#8b93a1" fontSize="13"/>
+		<Class name="muted" foreground="#8b93a1" fontSize="17"/>
 	</Theme>
 
-	<Image width="fill" height="fill" background="#2a2f37" cornerRadius="6" src="../resources/splash-screen.png"/>
+	<Image id="splashArt" animation="fade 0.5s" width="fill" height="fill" background="#2a2f37" cornerRadius="6" src="../resources/splash-screen.png"/>
 	<Text id="loadingState" animation="fade" animation:delay="1s" anchor:bottom="screen" width="240" height="24" anchor:centerX="screen" textAlign="center" below="@loadingBarContainer" anchor:biasY="0.25">Loading...</Text>
-	<Row id="loadingBarContainer" background="$shaded" anchor:centerX="screen" anchor:centerY="screen" translateY="172" padding="2" width="480" height="20" cornerRadius="4">
+	<Row id="loadingBarContainer" animation="fade 0.5s" background="$shaded" anchor:centerX="screen" anchor:centerY="screen" translateY="172" padding="2" width="480" height="20" cornerRadius="4">
 		<Row id="loadingBar" background="#f97636" cornerRadius="4" padding="12" width="50%" height="fill"/>
 	</Row>
 </Canvas>

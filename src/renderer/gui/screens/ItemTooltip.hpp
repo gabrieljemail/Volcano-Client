@@ -55,7 +55,10 @@ inline std::vector<TooltipLine> TooltipLines(const ItemStack& item)
     const ItemRegistry::ItemTypeInfo* info = ItemRegistry::Lookup(item.itemId);
     if (info == nullptr) return lines;
 
-    lines.push_back({ info->displayName.empty() ? info->name : info->displayName, RarityColor(info->name) });
+    // The server's name wins (custom_name, then item_name); either carries its own colours.
+    if (!item.customName.empty()) lines.push_back({ item.customName, Color{ 255, 255, 255 } });
+    else if (!item.itemName.empty()) lines.push_back({ item.itemName, Color{ 255, 255, 255 } });
+    else lines.push_back({ info->displayName.empty() ? info->name : info->displayName, RarityColor(info->name) });
 
     char buffer[96];
     if (info->edible)
@@ -74,6 +77,10 @@ inline std::vector<TooltipLine> TooltipLines(const ItemStack& item)
         std::snprintf(buffer, sizeof(buffer), "Durability: %d / %d", remaining, maxDurability);
         lines.push_back({ buffer, fraction > 0.5f ? Color{ 85, 255, 85 } : fraction > 0.2f ? Color{ 255, 255, 85 } : Color{ 255, 85, 85 } });
     }
+
+    // Lore: a run left white is taken as unstyled and drawn in vanilla's default dark purple.
+    for (const std::string& line : item.lore)
+        lines.push_back({ line.empty() ? " " : line, Color{ 170, 0, 170 } });
 
     AttackStats attack = AttackStatsForItem(info->name);
     if (attack.valid)
@@ -109,6 +116,19 @@ inline std::vector<Pincel::TextSpan> SpansOf(const TooltipLine& line)
     {
         bool sectionSign = static_cast<unsigned char>(line.text[i]) == 0xC2 && i + 2 < line.text.size()
             && static_cast<unsigned char>(line.text[i + 1]) == 0xA7;
+        if (sectionSign && line.text[i + 2] == '#' && i + 8 < line.text.size())
+        {
+            // A colour as six hex digits. White stands for "no colour given" in a flattened component.
+            unsigned int rgb = 0;
+            if (std::sscanf(line.text.substr(i + 3, 6).c_str(), "%6x", &rgb) == 1)
+            {
+                flush();
+                color = rgb == 0xFFFFFFu ? line.color : Color{ static_cast<uint8_t>((rgb >> 16) & 0xFF),
+                    static_cast<uint8_t>((rgb >> 8) & 0xFF), static_cast<uint8_t>(rgb & 0xFF) };
+                i += 8;
+                continue;
+            }
+        }
         if (sectionSign)
         {
             char code = line.text[i + 2];

@@ -243,6 +243,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
         state->ForEachEntity([&](uint32_t id, const Entity& entity)
         {
             if (!entity.visible) return;
+            if (entity.frameFacing >= 0) return; // Item frames: the map pass draws the picture; no frame model yet, so no box.
             const PlayerEntity* player = state->FindPlayerEntity(id);
             if (player && player->invisible) return;
 

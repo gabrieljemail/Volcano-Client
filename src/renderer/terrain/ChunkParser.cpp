@@ -2,6 +2,7 @@
 #include "DimensionTypes.hpp"
 #include "models/BlockRegistry.hpp"
 #include "../../network/NBT.hpp"
+#include "../blockentity/SignText.hpp"
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -207,14 +208,9 @@ std::unique_ptr<Chunk> ParseChunkDataPacket(PacketReader& reader)
         chunk->AddBlockEntity(packedXZ >> 4, y - WORLD_MIN_Y, packedXZ & 0x0F);
         reader.ReadVarInt(); // type, unused
 
-        // Network NBT (no name field)
-        auto tagType = static_cast<NBT::TagType>(reader.ReadByte());
-        if (tagType != NBT::TagType::End) {
-            std::string buffer(reinterpret_cast<const char*>(reader.Cursor()), reader.Remaining());
-            std::istringstream stream(buffer, std::ios::binary);
-            NBT::ReadPayload(stream, tagType);
-            reader.Skip(static_cast<size_t>(stream.tellg()));
-        }
+        // Network NBT (no name field); sign text goes to the sign store.
+        SignTextStore::Instance().SetFromPacket(
+            glm::ivec3(chunkX * 16 + (packedXZ >> 4), y, chunkZ * 16 + (packedXZ & 0x0F)), reader);
     }
 
     // Light: the dimension's sections plus one boundary section below and

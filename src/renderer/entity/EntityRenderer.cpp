@@ -34,6 +34,7 @@
 #include "models/CowModel.hpp"
 #include "../terrain/models/BlockRegistry.hpp"
 #include "../terrain/models/World.hpp"
+#include "../blockentity/SignTextAtlas.hpp"
 #include "../terrain/OcclusionSnapshot.hpp"
 #include "../VulkanInit.hpp"
 #include "../../Helpers.hpp"
@@ -181,6 +182,13 @@ VkDescriptorPool g_playerSkinPool = VK_NULL_HANDLE;
 // Chests: meshes by type (single/left/right), skins by [kind-1][type].
 EntityModelMesh g_chestMeshes[3];
 SkinTexture g_chestSkins[3][3];
+
+// Sign text: one quad mesh for every atlas slot, and a GPU copy of the CPU
+// atlas per frame slot (a frame still in flight keeps reading its own).
+EntityModelMesh g_signMesh;
+SkinTexture g_signAtlases[3];
+uint64_t g_signAtlasVersions[3] = {};
+std::unique_ptr<SignTextAtlas> g_signText;
 
 // A textured draw waiting to be batched: one part of one entity.
 struct TexturedItem {
@@ -559,6 +567,29 @@ SkinTexture LoadSkinTexture(const std::string& path, bool smooth = false)
     }
 }
 
+// Overwrites a whole skin texture in place (same size, same descriptor set).
+// The caller must know no frame in flight still reads it.
+void UpdateTexturePixels(SkinTexture& skin, const uint8_t* pixels, int width, int height)
+{
+    VkDeviceSize imageBytes = static_cast<VkDeviceSize>(width) * height * 4;
+    AllocatedBuffer staging = CreateOwnedBuffer(imageBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
+    void* mapped;
+    vmaMapMemory(vmaAllocator, staging.allocation, &mapped);
+    memcpy(mapped, pixels, static_cast<size_t>(imageBytes));
+    vmaUnmapMemory(vmaAllocator, staging.allocation);
+
+    VkCommandBuffer cmd = BeginOneShotCommands();
+    TransitionImageLayout(cmd, skin.image.image, 0, 1, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    VkBufferImageCopy region{};
+    region.imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1 };
+    region.imageExtent = { static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1 };
+    vkCmdCopyBufferToImage(cmd, staging.buffer, skin.image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    TransitionImageLayout(cmd, skin.image.image, 0, 1, 0, 1,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    EndOneShotCommands(cmd);
+    vmaDestroyBuffer(vmaAllocator, staging.buffer, staging.allocation);
+}
+
 // This client has no real skin fetching (no Mojang session-server lookup -
 // see NetworkClient's own comment on why it doesn't attempt signed chat/
 // online-mode auth either), so every player and mannequin uses the same
@@ -925,7 +956,7 @@ void CreateDescriptorLayoutAndPool()
 
     // One descriptor per distinct skin, plus one per cached block-entity texture (see MAX_BLOCK_TEXTURES), the armor
     // sheets, the two glint sheets and the ten block-break crack textures.
-    constexpr uint32_t MAX_SKIN_TEXTURES = 8 + static_cast<uint32_t>(MAX_BLOCK_TEXTURES) + 96;
+    constexpr uint32_t MAX_SKIN_TEXTURES = 8 + static_cast<uint32_t>(MAX_BLOCK_TEXTURES) + 96 + 3;
     VkDescriptorPoolSize texturePoolSize{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_SKIN_TEXTURES };
     VkDescriptorPoolCreateInfo texturePoolInfo{};
     texturePoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -1654,6 +1685,12 @@ void EntityRenderer::Init(const Engine::ShaderLibrary& shaders)
 
     // Humanoid path
     UploadBlockMesh();
+    {
+        std::vector<EntityJsonModel::Vertex> vertices;
+        std::vector<uint32_t> indices;
+        SignTextAtlas::BuildMesh(vertices, indices);
+        UploadTexturedMesh(vertices, indices, g_signMesh);
+    }
     UploadJsonMesh("resources/volcano/models/entity/chest.json", g_chestMeshes[0]);
     UploadJsonMesh("resources/volcano/models/entity/chest_left.json", g_chestMeshes[1]);
     UploadJsonMesh("resources/volcano/models/entity/chest_right.json", g_chestMeshes[2]);
@@ -1686,6 +1723,8 @@ void EntityRenderer::ReloadTextures()
     }
     for (auto& [stateId, texture] : g_blockTextures) DestroySkin(texture);
     g_blockTextures.clear();
+    for (SkinTexture& atlas : g_signAtlases) DestroySkin(atlas);
+    for (uint64_t& atlasVersion : g_signAtlasVersions) atlasVersion = 0;
 
     // Every skin set came from this pool and all were just dropped.
     if (g_textureDescriptorPool != VK_NULL_HANDLE) vkResetDescriptorPool(GetDevice(), g_textureDescriptorPool, 0);
@@ -1894,6 +1933,8 @@ void EntityRenderer::Shutdown()
     }
     for (auto& [stateId, texture] : g_blockTextures) DestroySkin(texture);
     g_blockTextures.clear();
+    for (SkinTexture& atlas : g_signAtlases) DestroySkin(atlas);
+    g_signText.reset();
 
     for (auto& [key, playerSkin] : g_playerSkins) DestroySkin(playerSkin.texture);
     g_playerSkins.clear();
@@ -1915,7 +1956,7 @@ void EntityRenderer::Shutdown()
         g_textureSetLayout = VK_NULL_HANDLE;
     }
 
-    std::vector<EntityModelMesh*> meshes = { &g_blockMesh, &g_chestMeshes[0], &g_chestMeshes[1], &g_chestMeshes[2] };
+    std::vector<EntityModelMesh*> meshes = { &g_blockMesh, &g_signMesh, &g_chestMeshes[0], &g_chestMeshes[1], &g_chestMeshes[2] };
     for (auto& [key, cached] : g_meshCache) meshes.push_back(&cached);
     for (EntityModelMesh* mesh : meshes)
     {
@@ -2097,7 +2138,7 @@ void EntityRenderer::RecordDraw(VkCommandBuffer cmd, uint32_t frameIndex, Applic
 
 
 uint64_t EntityRenderer::RecordBlockEntities(VkCommandBuffer cmd, uint32_t frameIndex, const std::vector<ModeledBEDraw>& draws,
-    const glm::mat4& viewProj, bool indirect, Engine::Vulkan::VulkanRenderEngine* vulkan)
+    const glm::mat4& viewProj, bool indirect, Engine::Vulkan::VulkanRenderEngine* vulkan, Application* state)
 {
     if (draws.empty() || g_humanoidPipeline == VK_NULL_HANDLE) return 0;
 
@@ -2113,6 +2154,45 @@ uint64_t EntityRenderer::RecordBlockEntities(VkCommandBuffer cmd, uint32_t frame
         TexturedInstance instance{};
         instance.positionYaw = glm::vec4(draw.position, draw.yaw);
         AddTextured(BATCH_BLOCK_ENTITIES, *model.mesh, model.skin->descriptorSet, model.mesh->indexCount, 0, instance);
+    }
+
+    // Sign text: quads sampling the atlas, uploaded to this frame slot's copy when it is out of date.
+    if (g_signText == nullptr) g_signText = std::make_unique<SignTextAtlas>();
+    static std::vector<SignTextAtlas::Quad> signQuads;
+    signQuads.clear();
+    g_signText->BeginFrame();
+    g_signText->Collect(draws, signQuads);
+    if (!signQuads.empty() && g_signMesh.indexCount != 0)
+    {
+        const size_t atlasSlot = frameIndex % FRAMES_IN_FLIGHT;
+        SkinTexture& atlas = g_signAtlases[atlasSlot];
+        try
+        {
+            if (atlas.descriptorSet == VK_NULL_HANDLE)
+            {
+                atlas = CreateTextureFromPixels(g_signText->Pixels(), SignTextAtlas::WIDTH, SignTextAtlas::HEIGHT, "sign_atlas");
+                g_signAtlasVersions[atlasSlot] = g_signText->Version();
+            }
+            else if (g_signAtlasVersions[atlasSlot] != g_signText->Version())
+            {
+                UpdateTexturePixels(atlas, g_signText->Pixels(), SignTextAtlas::WIDTH, SignTextAtlas::HEIGHT);
+                g_signAtlasVersions[atlasSlot] = g_signText->Version();
+            }
+        }
+        catch (const std::exception& e)
+        {
+            Log::Error(std::string("[WARN] Sign text atlas upload failed: ") + e.what());
+            signQuads.clear();
+        }
+        for (const SignTextAtlas::Quad& quad : signQuads)
+        {
+            if (!SphereInFrustum(frustumPlanes, quad.position, 1.0f)) continue;
+            TexturedInstance instance{};
+            instance.positionYaw = glm::vec4(quad.position, quad.yaw);
+            instance.partOffset = glm::vec4(0.0f, 0.0f, 0.0f,
+                quad.glowing || state == nullptr ? 255.0f : EntityLight(state, quad.position));
+            AddTextured(BATCH_BLOCK_ENTITIES, g_signMesh, atlas.descriptorSet, 6, quad.firstIndex, instance);
+        }
     }
     return FlushTextured(BATCH_BLOCK_ENTITIES, cmd, frameIndex, vulkan, indirect);
 }

@@ -100,6 +100,11 @@ struct Entity {
     // 0 until the metadata arrives, and for every non-item entity.
     int32_t itemId = 0;
 
+    // Item frames only: the map the frame shows (-1 for none or another item) and the direction it faces
+    // (0 down, 1 up, 2 north, 3 south, 4 west, 5 east; the spawn packet's object data, -1 for other entities).
+    int32_t mapId = -1;
+    int8_t frameFacing = -1;
+
     // Set by the Damage Event packet. The hit flash lasts vanilla's 10-tick
     // hurtTime
     std::chrono::steady_clock::time_point lastHurtTime{};

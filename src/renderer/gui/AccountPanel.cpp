@@ -18,8 +18,10 @@ using namespace Theme;
 constexpr float EDGE_MARGIN = 8.0f;
 constexpr float ROW_WIDTH = 220.0f;
 constexpr float REMOVE_WIDTH = 24.0f;
-constexpr float HEAD_SIZE = 18.0f;
-constexpr float HEAD_INSET = 8.0f;
+constexpr float CHEVRON_HEIGHT = 20.0f;
+constexpr float CHEVRON_GAP = 6.0f;
+constexpr const char* CHEVRON_UP = "resources/volcano/icons/chevron-up.png";
+constexpr const char* CHEVRON_DOWN = "resources/volcano/icons/chevron-down.png";
 constexpr float PANEL_PADDING = 8.0f;
 constexpr float PANEL_GAP = 4.0f;
 constexpr float FULL_WIDTH = ROW_WIDTH + REMOVE_WIDTH + PANEL_GAP; // A whole account row.
@@ -68,28 +70,9 @@ void AccountPanel::Build(ControlRenderer& ui, MSAccountManager* accounts, SkinFe
 
     auto units = [&ui](float value) { return static_cast<std::uint16_t>(ui.Units(value)); };
 
-    // The account's face at the left edge of `button`; nothing until it downloads (or if the account has no skin).
-    auto AddHead = [&](Element button, const MicrosoftAccount& account)
-    {
-        std::vector<uint8_t> pixels;
-        const std::string key = "head:" + account.GetUuid();
-        if (skins != nullptr && !account.GetSkinUrl().empty())
-        {
-            skins->Request(key, account.GetSkinUrl(), account.GetSkinSlim());
-            skins->TryGetHead(key, pixels);
-        }
-        if (pixels.empty()) return;
-        // An overlay stretched over the button, so the face can be centered vertically at its left edge.
-        Element overlay = button.AddStack(Orientation::Horizontal);
-        overlay.SetPosition(Position::Absolute)
-            .SetInsets(Pincel::Insets{ .left = 0, .top = 0, .right = 0, .bottom = 0 })
-            .SetAlign(Align::Start, Align::Center)
-            .SetPadding(0, 0, 0, units(HEAD_INSET));
-        if (std::optional<Element> head = overlay.AddImage(pixels.data(), 8, 8))
-        {
-            head->SetSize(units(HEAD_SIZE), units(HEAD_SIZE)).SetImageFilter(Pincel::ImageFilter::Nearest);
-        }
-    };
+    // Only a layout's own "accountsMenu" button places the switcher (the main menu); other screens have none.
+    std::optional<Element> layoutButton = ui.Find("accountsMenu");
+    if (!layoutButton.has_value()) return;
 
     root = ui.Overlay().AddStack(Orientation::Vertical);
     root.SetPosition(Position::Fixed)
@@ -99,21 +82,16 @@ void AccountPanel::Build(ControlRenderer& ui, MSAccountManager* accounts, SkinFe
 
     std::string label = current.has_value() && *current < list.size() ? list[*current].GetProfileName()
                                                                       : accounts->OfflineUsername() + " (offline)";
-    // A layout that has an "accountsMenu" button (with a "username" text in it) places the toggle itself, and the
-    // list opens under it, once Update has found where the button went.
-    std::optional<Element> layoutButton = ui.Find("accountsMenu");
-    if (layoutButton.has_value())
+    // The list opens under the button, once Update has found where it went.
+    layoutToggle = true;
+    toggleButton = *layoutButton;
+    if (std::optional<Element> name = ui.Find("username")) name->SetText(label);
+    if (std::optional<Element> chevron = toggleButton.AddImageFile(open ? CHEVRON_UP : CHEVRON_DOWN))
     {
-        layoutToggle = true;
-        toggleButton = *layoutButton;
-        if (std::optional<Element> name = ui.Find("username")) name->SetText(label + (open ? " ^" : " v"));
-        root.SetVisible(false);
+        chevron->SetSize(0, units(CHEVRON_HEIGHT)).SetImageFilter(Pincel::ImageFilter::Smooth);
+        toggleButton.SetAlign(Align::Center, Align::Center).SetGap(units(CHEVRON_GAP));
     }
-    else
-    {
-        toggleButton = ui.AddButton(root, label + (open ? " ^" : " v"), FULL_WIDTH);
-        if (current.has_value() && *current < list.size()) AddHead(toggleButton, list[*current]);
-    }
+    root.SetVisible(false);
     if (!open && !Signing(login)) return;
 
     Element panel = root.AddStack(Orientation::Vertical);

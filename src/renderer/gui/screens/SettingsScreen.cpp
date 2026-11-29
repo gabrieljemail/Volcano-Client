@@ -4,6 +4,7 @@
 #include <vector>
 #include <GLFW/glfw3.h>
 #include "SettingsScreen.hpp"
+#include "../GUIScale.hpp"
 #include "KeyBindsScreen.hpp"
 #include "ResourcePacksScreen.hpp"
 #include "../GUIController.hpp"
@@ -32,10 +33,12 @@ T* WithTooltip(T* component, const std::string& text)
     return component;
 }
 
-Button* MakeNavButton(const std::string& label, std::function<void()> onClick)
+// `icon` is a file name in resources/volcano/icons/ (e.g. "wrench"), or empty for none.
+Button* MakeNavButton(const std::string& label, std::function<void()> onClick, const std::string& icon = "")
 {
     auto* button = new Button(label);
     button->AddClickHandler(new std::function<void()>(std::move(onClick)));
+    if (!icon.empty()) button->SetIcon("resources/volcano/icons/" + icon + ".png");
     return button;
 }
 
@@ -147,10 +150,10 @@ Screen* CreateVideoScreen(Application* state, Screen* settingsScreen)
     Screen* display = CreateVideoCategory("Display");
     {
         Screen* screen = display;
-    screen->components.push_back(WithTooltip(new OptionButton("GUI Scale", { "Auto", "1x", "2x", "3x", "4x" },
-        [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.GUIScale", uint32_t{0})), 4)); },
-        [config](size_t index) { config->Set("Graphics.GUIScale", static_cast<uint32_t>(index)); }),
-        "Size of menus and the HUD. Auto picks the largest size that fits the window."));
+    screen->components.push_back(WithTooltip(new OptionButton("GUI Scale", GUIScale::Labels(),
+        [config] { return GUIScale::Index(config); },
+        [config](size_t index) { GUIScale::SetIndex(config, index); }),
+        "Size of menus and the HUD. Auto matches your display's scale (125% on a display set to 125%)."));
     screen->components.push_back(WithTooltip(MakeSlider(config, "FOV", "Graphics.FOV", 30, 110, 100),
         "Field of view in degrees. Higher shows more around you; lower zooms in."));
     screen->components.push_back(WithTooltip(MakeSlider(config, "FOV Effects", "Graphics.FOVEffects", 0, 20, 5),
@@ -298,11 +301,11 @@ Screen* CreateSettingsScreen(Application* state)
     Screen* controlsScreen = CreateControlsScreen(state, screen);
     Screen* resourcePacksScreen = CreateResourcePacksScreen(state, [screen] { GUIController::OpenScreen(screen); });
 
-    screen->components.push_back(MakeNavButton("Video", [videoScreen] { GUIController::OpenScreen(videoScreen); }));
-    screen->components.push_back(MakeNavButton("Window", [windowScreen] { GUIController::OpenScreen(windowScreen); }));
-    screen->components.push_back(MakeNavButton("Audio", [audioScreen] { GUIController::OpenScreen(audioScreen); }));
-    screen->components.push_back(MakeNavButton("Controls", [controlsScreen] { GUIController::OpenScreen(controlsScreen); }));
-    screen->components.push_back(MakeNavButton("Resource Packs", [resourcePacksScreen] { GUIController::OpenScreen(resourcePacksScreen); }));
+    screen->components.push_back(MakeNavButton("Video", [videoScreen] { GUIController::OpenScreen(videoScreen); }, "display"));
+    screen->components.push_back(MakeNavButton("Window", [windowScreen] { GUIController::OpenScreen(windowScreen); }, "window"));
+    screen->components.push_back(MakeNavButton("Audio", [audioScreen] { GUIController::OpenScreen(audioScreen); }, "volume"));
+    screen->components.push_back(MakeNavButton("Controls", [controlsScreen] { GUIController::OpenScreen(controlsScreen); }, "gamepad"));
+    screen->components.push_back(MakeNavButton("Resource Packs", [resourcePacksScreen] { GUIController::OpenScreen(resourcePacksScreen); }, "image"));
     screen->components.push_back(MakeNavButton("Back", []
     {
         if (returnScreen != nullptr) GUIController::OpenScreen(returnScreen);

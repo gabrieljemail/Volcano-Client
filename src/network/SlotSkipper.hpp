@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Volcano {
 
@@ -15,6 +16,10 @@ struct SlotComponentValues {
     int32_t maxDamage = -1;
     bool enchanted = false;      // Has enchantments or stored enchantments.
     int8_t glintOverride = -1;   // enchantment_glint_override: 0/1, -1 when absent.
+    int32_t mapId = -1;          // map_id: which map a filled map shows.
+    std::string customName;      // custom_name, item_name and lore as styled text: runs led by a section-sign colour code.
+    std::string itemName;
+    std::vector<std::string> lore;
 };
 
 // Skips data component payloads in a protocol Slot by walking the protodef

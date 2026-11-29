@@ -41,6 +41,8 @@ namespace ConfigS2C { // Configuration state, clientbound (server -> client)
 }
 
 namespace PlayC2S { // Play state, serverbound (client -> server)
+    constexpr int32_t CookieResponse = 0x15;    // string key, bool present, [varint length, bytes].
+    constexpr int32_t ConfigurationAcknowledged = 0x10; // Empty: answers Start Configuration.
     constexpr int32_t ConfirmTeleportation = 0x00;
     constexpr int32_t CustomClickAction = 0x44; // A dialog button with a custom action.
     constexpr int32_t KeepAlive = 0x1C;
@@ -178,6 +180,10 @@ namespace PlayC2S { // Play state, serverbound (client -> server)
 }
 
 namespace PlayS2C { // Play state, clientbound (server -> client)
+    constexpr int32_t CookieRequest = 0x15;     // string key.
+    constexpr int32_t StartConfiguration = 0x76; // Empty: a proxy switching servers sends the client back to Configuration.
+    constexpr int32_t StoreCookie = 0x78;       // string key, varint length, bytes.
+    constexpr int32_t Transfer = 0x81;          // string host, varint port: reconnect there.
     constexpr int32_t EntityEffect = 0x84;         // Mob effect applied to an entity.
     constexpr int32_t RemoveEntityEffect = 0x4E;
     constexpr int32_t ClearTitles = 0x0E;          // bool reset.
@@ -203,6 +209,15 @@ namespace PlayS2C { // Play state, clientbound (server -> client)
 
     // BLOCK_UPDATE
     constexpr int32_t BlockUpdate = 0x08;
+
+    // BLOCK_ENTITY_DATA: position, varint block entity type, network NBT (sign text and the like).
+    constexpr int32_t BlockEntityData = 0x06;
+
+    // MAP (map_item_data): varint map id, i8 scale, bool locked, optional icons, then a colour patch.
+    constexpr int32_t Map = 0x33;
+
+    // BLOCK_ACTION: position, u8 action, u8 parameter, varint block id.
+    constexpr int32_t BlockAction = 0x07;
 
     // MULTI_BLOCK_CHANGE (0x54 per protocol.json)
     constexpr int32_t MultiBlockChange = 0x54;

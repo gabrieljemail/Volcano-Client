@@ -110,6 +110,9 @@ public:
     // source image's pixels). The image is scaled to the user's cursor size, so its dimensions don't matter, and a
     // .ico isn't needed. Returns false and leaves the system cursor in place if the file can't be read or decoded.
     static bool SetWindowCursor(GLFWwindow* window, const std::string& path, int hotspotX, int hotspotY);
+    // Shows one of GLFW's standard cursors (GLFW_IBEAM_CURSOR, ...) on `window`, or the custom arrow from
+    // SetWindowCursor again for 0.
+    static void SetStandardCursor(GLFWwindow* window, int glfwShape);
 
     // Mod library extension for this platform, with the dot (".dll" / ".so").
     static const char* GetObjectExtension();

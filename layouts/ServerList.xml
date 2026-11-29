@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Canvas foreground="#e8eaed" fontSize="19">
+	<Stack dock="fill" dock:to="screen" background="#00000080" pointerEvents="none" padding="24" alignItems="start" alignItems:x="center" gap="16">
+		<Text fontSize="34" fontWeight="semibold" textShadow="2 2 #000000aa">Multiplayer</Text>
+		<Column id="serverList" cornerRadius="8" padding="16" gap="8" minHeight="48" width="fill" height="1" weight="1" overflow="scroll" background="#00000080"/>
+		<Row cornerRadius="8" padding="8" gap="8" width="fill" background="#00000080" alignItems="center">
+			<Button id="addServer" background="#f97636" background:hover="#FB8A4F" background:pressed="#DC5F26" padding="8 10 8 10" cornerRadius="8">
+				<Text foreground="#000000" fontWeight="semibold">Add Server</Text>
+			</Button>
+			<Button id="directConnect" background:hover="#2C2C2C" background:pressed="#141414" padding="8 10 8 10" background="#1e1e1e" borderWidth="1" borderColor="#464646" cornerRadius="8" gap="6" alignItems="center">
+				<Image src="../resources/volcano/icons/plug.png" height="15" imageFilter="smooth"/>
+				<Text foreground="#f7f7f7" fontWeight="semibold">Direct Connect</Text>
+			</Button>
+		</Row>
+	</Stack>
+</Canvas>

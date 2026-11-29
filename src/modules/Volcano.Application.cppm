@@ -24,6 +24,7 @@ using Volcano::ConnectionPhase;
 using Volcano::LocalMotionEvent;
 using Volcano::LocalMotionInbox;
 using Volcano::releaseMeshSlabsHook;
+using Volcano::pauseMeshingHook;
 using Volcano::Application;
 
 // Application.hpp forward-declares these so its pointer members compile; code
@@ -39,6 +40,9 @@ using Volcano::BlockSounds;
 using Volcano::EntitySounds;
 using Volcano::CombatSounds;
 using Volcano::RideController;
+using Volcano::PistonSimulator;
+using Volcano::ServerSwitchTransition;
+using Volcano::MapManager;
 using Volcano::LightEngine;
 using Volcano::ItemRenderer;
 using Volcano::ParticleSystem;

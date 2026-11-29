@@ -456,7 +456,7 @@ if(GLSLANG_VALIDATOR)
         endif()
     endif()
 
-    add_custom_target(Shaders DEPENDS ${SHADER_BINARIES} ${SHADER_HLSL})
+    add_custom_target(Shaders ALL DEPENDS ${SHADER_BINARIES} ${SHADER_HLSL})
     add_dependencies(${PROJECT_NAME} Shaders)
 else()
     message(WARNING "glslangValidator not found; shaders will not be recompiled.")

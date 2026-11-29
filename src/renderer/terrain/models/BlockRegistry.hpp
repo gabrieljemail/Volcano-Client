@@ -174,6 +174,9 @@ Block ResolveStateId(int32_t stateId);
 // to predict block placement from the held item's name.
 int32_t DefaultStateIdForName(const std::string& blockName);
 
+// Whether a block registry id (as in Block Action packets) is a piston or sticky piston.
+bool IsPistonBlockId(int32_t blockId);
+
 } // namespace Volcano::BlockRegistry
 
 #endif

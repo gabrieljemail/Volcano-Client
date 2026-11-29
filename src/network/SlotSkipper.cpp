@@ -1,5 +1,7 @@
 #include "SlotSkipper.hpp"
+#include "TextComponent.hpp"
 #include <nlohmann/json.hpp>
+#include <cstdio>
 #include <fstream>
 #include <stdexcept>
 #include <unordered_map>
@@ -13,6 +15,21 @@ namespace {
 
 constexpr const char* PROTOCOL_JSON_PATH = "resources/minecraft-data/data/pc/26.1/protocol.json";
 constexpr int MAX_DEPTH = 64;
+
+// A flattened text component as one string: each run led by a section sign, '#' and its colour as six hex digits
+// (the form ItemTooltip.hpp's SpansOf reads).
+std::string StyledText(const std::vector<ChatSegment>& segments)
+{
+    std::string out;
+    char code[10];
+    for (const ChatSegment& segment : segments)
+    {
+        std::snprintf(code, sizeof(code), "Â§#%06X", segment.colorRGB & 0xFFFFFFu);
+        out += code;
+        out += segment.text;
+    }
+    return out;
+}
 
 // A decoded scalar kept for sibling-field lookups (switch compareTo, array count).
 struct Value {
@@ -344,6 +361,16 @@ struct SlotSkipper::Impl {
 
                 if (name == "damage") { out.damage = reader.ReadVarInt(); continue; }
                 if (name == "max_damage") { out.maxDamage = reader.ReadVarInt(); continue; }
+                if (name == "map_id") { out.mapId = reader.ReadVarInt(); continue; }
+                if (name == "custom_name") { out.customName = StyledText(ReadTextComponent(reader)); continue; }
+                if (name == "item_name") { out.itemName = StyledText(ReadTextComponent(reader)); continue; }
+                if (name == "lore")
+                {
+                    int32_t lines = reader.ReadVarInt();
+                    if (lines < 0 || static_cast<size_t>(lines) > reader.Remaining()) return false;
+                    for (int32_t line = 0; line < lines; line++) out.lore.push_back(StyledText(ReadTextComponent(reader)));
+                    continue;
+                }
                 if (name == "enchantment_glint_override") { out.glintOverride = reader.ReadBool() ? 1 : 0; continue; }
                 if (name == "enchantments" || name == "stored_enchantments")
                 {

@@ -37,6 +37,7 @@ struct StateProp {
 
 struct BlockDef {
     std::string name;
+    int32_t id = -1; // Block registry id (not a state id), as in Block Action packets.
     int32_t minStateId = 0;
     int32_t maxStateId = 0;
     int32_t defaultState = 0;
@@ -98,8 +99,10 @@ std::vector<BreakInfo> g_breakInfos; // Index 0 is the empty default.
 std::vector<uint8_t> g_stateIdIsCraftingTable;
 std::vector<uint8_t> g_stateIdEmitLight;
 std::vector<uint8_t> g_stateIdFilterLight;
-std::vector<uint8_t> g_stateIdBlockEntityKind; // 0 none, 1 chest, 2 trapped, 3 ender.
-std::vector<uint8_t> g_stateIdBlockEntityData; // facing (bits 0-1), chest type (bits 2-3).
+std::vector<uint8_t> g_stateIdBlockEntityKind; // 0 none, 1-3 chests, 4-15 signs by wood, 16 sugar cane (see Block.hpp).
+std::vector<uint8_t> g_stateIdBlockEntityData; // Chests: facing, type. Signs: rotation, variant, attached. Cane: age.
+std::vector<uint8_t> g_stateIdMovingPiston;    // See Block::movingPistonFacing.
+std::unordered_set<int32_t> g_pistonBlockIds;  // piston and sticky_piston registry ids.
 
 std::unordered_map<std::string, int32_t> g_nameToDefaultState;
 
@@ -335,8 +338,9 @@ glm::vec3 RotateDirection(glm::vec3 v, int xDeg, int yDeg) {
     if (xDeg != 0) {
         int cs, sn;
         SinCos90(xDeg, cs, sn);
-        float y = v.y * static_cast<float>(cs) - v.z * static_cast<float>(sn);
-        float z = v.y * static_cast<float>(sn) + v.z * static_cast<float>(cs);
+        // Vanilla's positive X turns north toward down (observer facing=down is x=90).
+        float y = v.y * static_cast<float>(cs) + v.z * static_cast<float>(sn);
+        float z = -v.y * static_cast<float>(sn) + v.z * static_cast<float>(cs);
         v.y = y;
         v.z = z;
     }
@@ -434,11 +438,11 @@ bool IsFenceOrWallName(const std::string& name) {
 // Vanilla fluid rendering is code-driven, not model-JSON-driven (water.json's
 // model resolves to zero elements) - see ResolveWaterVisual.
 bool IsWaterName(const std::string& name) {
-    return name == "water";
+    return name == "water" || name == "bubble_column";
 }
 
 bool IsFluidName(const std::string& name) {
-    return name == "water" || name == "lava";
+    return IsWaterName(name) || name == "lava";
 }
 
 // Resolves one state id to a visual id, or 0 if the variant/model/texture
@@ -809,6 +813,7 @@ void InitImpl() {
         try {
             BlockDef def;
             def.name = b.value("name", std::string());
+            def.id = b.value("id", -1);
             def.minStateId = b.value("minStateId", 0);
             def.maxStateId = b.value("maxStateId", def.minStateId);
             def.defaultState = b.value("defaultState", def.minStateId);
@@ -885,7 +890,20 @@ void InitImpl() {
     g_stateIdFilterLight.assign(static_cast<size_t>(maxStateId) + 1, 0);
     g_stateIdBlockEntityKind.assign(static_cast<size_t>(maxStateId) + 1, 0);
     g_stateIdBlockEntityData.assign(static_cast<size_t>(maxStateId) + 1, 0);
+    g_stateIdMovingPiston.assign(static_cast<size_t>(maxStateId) + 1, 0);
+    g_pistonBlockIds.clear();
     for (const BlockDef& def : blockDefs) {
+        if (def.name == "piston" || def.name == "sticky_piston") g_pistonBlockIds.insert(def.id);
+        if (def.name == "moving_piston") {
+            static const char* directions[6] = { "down", "up", "north", "south", "west", "east" };
+            for (int32_t stateId = def.minStateId; stateId <= def.maxStateId; stateId++) {
+                if (stateId < 0 || static_cast<size_t>(stateId) >= g_stateIdMovingPiston.size()) continue;
+                DecodedProps props = DecodeProps(def.states, stateId - def.minStateId);
+                for (int d = 0; d < 6; d++)
+                    if (props["facing"] == directions[d]) g_stateIdMovingPiston[static_cast<size_t>(stateId)] = static_cast<uint8_t>(d + 1);
+            }
+        }
+
         uint16_t breakInfoId = 0;
         if (g_breakInfos.size() < 0xFFFF) {
             BreakInfo info;
@@ -915,7 +933,48 @@ void InitImpl() {
         }
 
         uint8_t entityKind = def.name == "chest" ? 1 : def.name == "trapped_chest" ? 2 : def.name == "ender_chest" ? 3 : 0;
-        if (entityKind != 0) {
+        int signVariant = -1; // 0 standing, 1 wall, 2 hanging, 3 wall hanging.
+        if (entityKind == 0) {
+            if (def.name == "sugar_cane") {
+                entityKind = Block::SUGAR_CANE_ENTITY_KIND;
+            } else {
+                static const char* woods[] = { "oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry",
+                    "bamboo", "crimson", "warped", "pale_oak" };
+                static const char* suffixes[] = { "_sign", "_wall_sign", "_hanging_sign", "_wall_hanging_sign" };
+                for (int wood = 0; wood < 12 && entityKind == 0; wood++) {
+                    for (int variant = 0; variant < 4; variant++) {
+                        if (def.name == std::string(woods[wood]) + suffixes[variant]) {
+                            entityKind = static_cast<uint8_t>(Block::FIRST_SIGN_ENTITY_KIND + wood);
+                            signVariant = variant;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (signVariant >= 0) {
+            for (int32_t stateId = def.minStateId; stateId <= def.maxStateId; stateId++) {
+                if (stateId < 0 || static_cast<size_t>(stateId) >= g_stateIdBlockEntityKind.size()) continue;
+                DecodedProps props = DecodeProps(def.states, stateId - def.minStateId);
+                int rotation = 0;
+                if (signVariant == 0 || signVariant == 2) {
+                    rotation = std::atoi(props["rotation"].c_str()) & 15;
+                } else {
+                    const std::string& facing = props["facing"]; // The text faces this way: south 0, west 4, north 8, east 12.
+                    rotation = facing == "west" ? 4 : facing == "north" ? 8 : facing == "east" ? 12 : 0;
+                }
+                uint8_t data = static_cast<uint8_t>(rotation | (signVariant << 4) | (props["attached"] == "true" ? 1 << 6 : 0));
+                g_stateIdBlockEntityKind[static_cast<size_t>(stateId)] = entityKind;
+                g_stateIdBlockEntityData[static_cast<size_t>(stateId)] = data;
+            }
+        } else if (entityKind == Block::SUGAR_CANE_ENTITY_KIND) {
+            for (int32_t stateId = def.minStateId; stateId <= def.maxStateId; stateId++) {
+                if (stateId < 0 || static_cast<size_t>(stateId) >= g_stateIdBlockEntityKind.size()) continue;
+                DecodedProps props = DecodeProps(def.states, stateId - def.minStateId);
+                g_stateIdBlockEntityKind[static_cast<size_t>(stateId)] = entityKind;
+                g_stateIdBlockEntityData[static_cast<size_t>(stateId)] = static_cast<uint8_t>(std::atoi(props["age"].c_str()) & 15);
+            }
+        } else if (entityKind != 0) {
             for (int32_t stateId = def.minStateId; stateId <= def.maxStateId; stateId++) {
                 if (stateId < 0 || static_cast<size_t>(stateId) >= g_stateIdBlockEntityKind.size()) continue;
                 DecodedProps props = DecodeProps(def.states, stateId - def.minStateId);
@@ -1143,7 +1202,14 @@ Block ResolveStateIdUnlocked(int32_t stateId) {
         block.blockEntityKind = g_stateIdBlockEntityKind[static_cast<size_t>(stateId)];
         block.blockEntityData = g_stateIdBlockEntityData[static_cast<size_t>(stateId)];
     }
+    if (stateId >= 0 && static_cast<size_t>(stateId) < g_stateIdMovingPiston.size())
+        block.movingPistonFacing = g_stateIdMovingPiston[static_cast<size_t>(stateId)];
     return block;
+}
+
+bool IsPistonBlockId(int32_t blockId) {
+    std::shared_lock lock(g_reloadMutex);
+    return g_pistonBlockIds.contains(blockId);
 }
 
 int32_t DefaultStateIdForName(const std::string& blockName) {

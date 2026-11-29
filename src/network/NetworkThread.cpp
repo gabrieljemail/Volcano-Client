@@ -1,6 +1,7 @@
 #include "NetworkThread.hpp"
 #include "../CrashReporter.hpp"
 #include "../Logger.hpp"
+#include "../ServerSwitchTransition.hpp"
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -75,12 +76,16 @@ void NetworkThread::ThreadEntry(std::stop_token stopToken)
     }
 
     // A cancel that landed just as the local server finished starting must
-    // not still go on to connect
-    if (!skipConnect && !stopToken.stop_requested())
+    // not still go on to connect. A server can also send us to another one (Transfer) any number of times:
+    // each round connects to the current host, and cookies it stored go along to the next.
+    NetworkClient::CookieStore cookies;
+    bool transferred = false;
+    while (!skipConnect && !stopToken.stop_requested())
     {
         // Heap-allocated (rather than a stack local of this function) purely
         // so its Connection can be published to other threads safely
         auto client = std::make_shared<NetworkClient>(ioContext);
+        client->SetCookies(std::move(cookies));
         state->SetConnectionPhase(ConnectionPhase::Connecting, host + ":" + std::to_string(port));
 
         // The selected Microsoft account, if any, logs in for real (refreshing its tokens first); otherwise offline.
@@ -92,13 +97,25 @@ void NetworkThread::ThreadEntry(std::stop_token stopToken)
             if (!session.has_value()) skipConnect = true;
         }
 
-        if (!skipConnect && client->ConnectAndLogin(host, port, username, session ? &*session : nullptr, state->accountManager)) {
+        if (!skipConnect && client->ConnectAndLogin(host, port, username, session ? &*session : nullptr, state->accountManager, transferred)) {
             // Published only once Configuration is behind us and the Play loop
             // is about to start
             state->activeConnection.store(
                 std::shared_ptr<Connection>(client, &client->GetConnection()));
             client->RunSession(state, stopToken);
             state->activeConnection.store(nullptr);
+        }
+
+        cookies = client->TakeCookies();
+        std::optional<NetworkClient::TransferTarget> transfer = client->TakeTransfer();
+        if (transfer.has_value() && localServerDir.empty() && !stopToken.stop_requested() && !state->shouldClose)
+        {
+            host = transfer->host;
+            port = transfer->port;
+            transferred = true;
+            if (state->serverSwitch != nullptr) state->serverSwitch->Begin(); // Blur the old world before it is cleared.
+            state->ResetWorldState(); // The new server sends its own world.
+            continue;
         }
 
         // Stop the local server (if any) before reporting the disconnect,
@@ -110,6 +127,7 @@ void NetworkThread::ThreadEntry(std::stop_token stopToken)
             std::string reason = accountError.empty() ? client->GetLastError() : accountError;
             state->ReportDisconnect(reason.empty() ? "Disconnected from server" : reason);
         }
+        break;
     }
 
     sessionEnded.store(true);

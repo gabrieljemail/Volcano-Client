@@ -56,7 +56,7 @@ public:
         return canvas != nullptr ? canvas->Find(id) : std::nullopt;
     }
     // A button `width` units wide. Hover and press are drawn for you; check WasClicked() on it.
-    Pincel::Element AddButton(Pincel::Element parent, const std::string& label, float width);
+    Pincel::Element AddButton(Pincel::Element parent, const std::string& label, float width, const std::string& icon = "");
     // A single-line text field `width` units wide; returns the Input, which you read and set.
     Pincel::Element AddField(Pincel::Element parent, float width, const std::string& hint = "");
     void PlayClick();
@@ -97,7 +97,8 @@ private:
         Pincel::Element body;
         Pincel::Element input;
     };
-    Pincel::Element MakeButton(Pincel::Element parent, const std::string& label, float width, Pincel::Element& text);
+    Pincel::Element MakeButton(Pincel::Element parent, const std::string& label, float width, Pincel::Element& text,
+        const std::string& icon = "");
     Field MakeField(Pincel::Element parent, float width);
     void StyleButton(Pincel::Element body);
     void StyleField(Field field);
@@ -111,6 +112,8 @@ private:
     void BuildLabeled(Pincel::Element labels, Pincel::Element controlsColumn, GUIComponent* component, int columnIndex);
 
     void FeedInput();
+    // Shows the cursor Pincel asks for while the mouse is over the UI, else the custom arrow.
+    void ApplyCursor();
     void Refresh(Screen& screen);
     void React(Screen& screen);
     void ReactButton(Control& control);
@@ -131,8 +134,9 @@ private:
 
     const Screen* builtScreen = nullptr;
     bool layoutLoaded = false; // The built screen is its XML layout, not its components.
+    int appliedCursorShape = -1; // The GLFW standard cursor on the window now, 0 for the custom arrow, -1 not yet set.
     std::vector<GUIComponent*> builtComponents;
-    int scale = 1;
+    float scale = 1.0f; // UI units to pixels; fractional (1.25) is fine.
     uint32_t width = 0;
     uint32_t height = 0;
 

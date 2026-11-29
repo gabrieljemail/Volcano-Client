@@ -118,6 +118,7 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
     Application* state = frame.state;
     out.arms.clear();
     out.items.clear();
+    out.maps.clear();
     if (state == nullptr) return false;
     if (state->connectionPhase.load() != ConnectionPhase::Playing) return false;
     if (state->localGameMode.load() == 3) return false; // Spectators have no hands.
@@ -273,6 +274,34 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
     out.proj = proj;
     out.handLight = handLight;
 
+    // A filled map in the main hand with the off hand empty is held in both (vanilla's renderTwoHandedMap): it
+    // tilts up toward the face as the player looks down. The arms around it are not drawn yet.
+    auto addMap = [&](const glm::mat4& pose, int32_t mapId, float size)
+    {
+        MapQuad quad;
+        quad.mapId = mapId;
+        quad.viewProj = proj;
+        quad.center = glm::vec3(pose * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+        quad.right = glm::vec3(pose * glm::vec4(size, 0.0f, 0.0f, 0.0f));
+        quad.up = glm::vec3(pose * glm::vec4(0.0f, size, 0.0f, 0.0f));
+        out.maps.push_back(quad);
+    };
+    constexpr float MAP_SIZE = 0.38f; // renderMap's scale: the 128 px picture is this many blocks wide.
+    if (mainhand.mapId >= 0 && !mainhand.IsEmpty() && offhand.IsEmpty())
+    {
+        float root = std::sqrt(shownAttack);
+        glm::mat4 m = swayMatrix * swimStroke(1.0f);
+        m = glm::translate(m, glm::vec3(0.0f, 0.2f * std::sin(shownAttack * PI) * 0.5f, -0.4f * std::sin(root * PI)));
+        float tilt = std::clamp(1.0f - viewPitch / 45.0f + 0.1f, 0.0f, 1.0f);
+        tilt = -std::cos(tilt * PI) * 0.5f + 0.5f;
+        m = glm::translate(m, glm::vec3(0.0f, 0.04f + (1.0f - mainHandHeight) * -1.2f + tilt * -0.5f, -0.72f));
+        m = RotateX(m, tilt * -85.0f);
+        m = RotateX(m, std::sin(root * PI) * 20.0f);
+        m = glm::scale(m, glm::vec3(2.0f));
+        addMap(m * scaling, mainhand.mapId, MAP_SIZE);
+        return true;
+    }
+
     for (int handIndex = 0; handIndex < 2; handIndex++)
     {
         bool isMain = handIndex == 0;
@@ -287,6 +316,27 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
             if (!isMain) continue;
             glm::mat4 m = swayMatrix * swimStroke(invert) * ArmTransform(invert, handAttack, handHeight) * scaling;
             out.arms.push_back({ rightArm, proj * m });
+            continue;
+        }
+
+        // A map in one hand (the other holds something): the arm, with the map a little out in front of it.
+        if (stack.mapId >= 0)
+        {
+            glm::mat4 armPose = swayMatrix * swimStroke(invert);
+            armPose = glm::translate(armPose, glm::vec3(invert * 0.125f, -0.125f, 0.0f));
+            armPose = RotateZ(armPose, invert * 10.0f);
+            out.arms.push_back({ rightArm, proj * armPose * ArmTransform(invert, handAttack, handHeight) * scaling });
+
+            float root = std::sqrt(handAttack);
+            float h = std::sin(root * PI);
+            glm::mat4 m = swayMatrix * swimStroke(invert);
+            m = glm::translate(m, glm::vec3(invert * 0.125f, -0.125f, 0.0f));
+            m = glm::translate(m, glm::vec3(invert * 0.51f, -0.08f + (handHeight - 1.0f) * 1.2f, -0.75f));
+            m = glm::translate(m, glm::vec3(invert * -0.5f * h, 0.4f * std::sin(root * 2.0f * PI) - 0.3f * h,
+                -0.3f * std::sin(handAttack * PI)));
+            m = RotateX(m, h * -45.0f);
+            m = RotateY(m, invert * h * -30.0f);
+            addMap(m * scaling, stack.mapId, MAP_SIZE);
             continue;
         }
 

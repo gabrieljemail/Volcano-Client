@@ -10,7 +10,7 @@
 namespace Volcano::Engine::Passes {
 
 // Modeled block entities: blocks drawn as an entity model rather than chunk
-// geometry (chests so far). Draws through EntityRenderer's textured pipeline,
+// geometry (chests), plus the text quads of signs. Draws through EntityRenderer's textured pipeline,
 // so it must come after EntityPass (which creates it). Everything visible is
 // grouped by model and skin and drawn instanced, through one indirect draw
 // per group when Graphics.IndirectDraw is on.
@@ -34,7 +34,7 @@ public:
         blockEntities.SetCameraPosition(frame.scene->cameraPosition);
         blockEntities.CopyDraws(draws);
         uint64_t triangles = EntityRenderer::RecordBlockEntities(frame.commandBuffer, frame.frameIndex, draws,
-            frame.scene->proj * frame.scene->view, frame.scene->indirectDraw, frame.engine->GetVulkan());
+            frame.scene->proj * frame.scene->view, frame.scene->indirectDraw, frame.engine->GetVulkan(), frame.state);
         if (frame.state->debugHudVisible) frame.state->trianglesDrawn[Application::TRIANGLES_ENTITY] += triangles;
     }
 

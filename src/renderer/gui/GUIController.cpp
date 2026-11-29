@@ -1,4 +1,5 @@
 #include "GUIController.hpp"
+#include "GUIScale.hpp"
 #include "Logger.hpp"
 #include "audio/SoundRegistry.hpp"
 #include <algorithm>
@@ -273,6 +274,8 @@ void GUIController::InitContext(GLFWwindow* window, Application* application, co
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
+    // The window's cursor is ours (the custom arrow, or what Pincel asks for); ImGui's backend would reset it to its arrow.
+    io.ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     ImFontConfig fontConfig;
     fontConfig.OversampleH = 1; // This is a pixel font, so oversampling looks weird.
     fontConfig.OversampleV = 1;
@@ -817,22 +820,14 @@ void GUIController::NewFrame()
     scaledInputEvents = ImGui::GetCurrentContext()->InputEventsQueue.Size;
 }
 
-// Graphics.GUIScale: 0 = Auto, else an integer multiplier. The UI is laid
+// Graphics.GUIScale (see GUIScale.hpp): Auto, or a percentage such as 125. The UI is laid
 // out at DisplaySize / scale and drawn at scale x density (fonts are
 // rasterized at that density too, so text stays crisp). Mouse positions
 // arrive in window pixels and are scaled down to match.
 void GUIController::ApplyGUIScale()
 {
     ImGuiIO& io = ImGui::GetIO();
-    uint32_t setting = std::get<uint32_t>(state->config->Get("Graphics.GUIScale", uint32_t{0}));
-
-    // Auto: the largest scale that keeps at least a 640x360 layout.
-    float scale = static_cast<float>(setting);
-    if (setting == 0)
-    {
-        scale = std::floor(std::min(io.DisplaySize.x / 640.0f, io.DisplaySize.y / 360.0f));
-    }
-    scale = std::max(1.0f, scale);
+    float scale = GUI::GUIScale::Resolve(state->config, state->window);
     guiScale = scale;
     g_artScale = (scale + 1.0f) / scale;
 
@@ -2104,7 +2099,10 @@ void GUIController::RenderScreen(GUI::Screen& screen)
     // needs its own layout
     if (screen.customContent)
     {
+        // Menu text is 4 larger than the HUD's.
+        ImGui::PushFont(nullptr, ImGui::GetFontSize() + 4.0f);
         screen.customContent();
+        ImGui::PopFont();
     }
     else
     {

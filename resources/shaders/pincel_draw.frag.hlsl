@@ -95,7 +95,7 @@ void frag_main()
                 _233 = 1.0f;
             }
             float mask = _233;
-            float alpha = sampleColor.w * mask;
+            float alpha = (sampleColor.w * mask) * fragColor.w;
             outColor = float4(sampleColor.xyz * alpha, alpha);
         }
         else

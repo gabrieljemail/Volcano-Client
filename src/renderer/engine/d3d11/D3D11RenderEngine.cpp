@@ -24,6 +24,7 @@
 #include "../../../ApplicationDeps.hpp"
 import Volcano;
 #include "../../../Logger.hpp"
+#include "../../WindowDefaults.hpp"
 #include "../../../platform/OS.hpp"
 #include "../../Screenshot.hpp"
 #include "../../models/CameraUBO.hpp"
@@ -37,11 +38,13 @@ import Volcano;
 #include "passes/D3D11TerrainPass.hpp"
 #include "passes/D3D11NonCubicPass.hpp"
 #include "passes/D3D11EntityPass.hpp"
+#include "passes/D3D11ModeledBEPass.hpp"
 #include "passes/D3D11ItemPass.hpp"
 #include "passes/D3D11HandPass.hpp"
 #include "passes/D3D11SelectionPass.hpp"
 #include "passes/D3D11CloudPass.hpp"
 #include "passes/D3D11ParticlePass.hpp"
+#include "passes/D3D11MapPass.hpp"
 
 #pragma comment(lib, "d3d11.lib")
 #pragma comment(lib, "dxgi.lib")
@@ -131,8 +134,8 @@ void D3D11RenderEngine::Init()
     glfwWindowHint(GLFW_DECORATED, GLFW_TRUE);
 
     g_windowState = state;
-    windowedWidth = std::get<uint32_t>(state->config->Get("Window.Width", uint32_t{854}));
-    windowedHeight = std::get<uint32_t>(state->config->Get("Window.Height", uint32_t{480}));
+    windowedWidth = std::get<uint32_t>(state->config->Get("Window.Width", WindowDefaults::Width()));
+    windowedHeight = std::get<uint32_t>(state->config->Get("Window.Height", WindowDefaults::Height()));
     state->window = glfwCreateWindow(static_cast<int>(windowedWidth), static_cast<int>(windowedHeight),
         "Volcano Client", nullptr, nullptr);
     if (state->window == nullptr) throw std::runtime_error("[ERROR] Failed to create the Direct3D 11 window.");
@@ -283,8 +286,10 @@ void D3D11RenderEngine::Init()
     AddPass(std::make_unique<D3D11SkyboxPass>(device, context));
     AddPass(std::make_unique<D3D11TerrainPass>(device, context));
     AddPass(std::make_unique<D3D11EntityPass>(device, context)); // Vulkan order: terrain, entities, non-cubic
+    AddPass(std::make_unique<D3D11ModeledBEPass>(device, context)); // Vulkan order: entities, modeled block entities
     AddPass(std::make_unique<D3D11NonCubicPass>(device, context));
     AddPass(std::make_unique<D3D11ItemPass>()); // Vulkan order: ... items ... hand (last, over everything)
+    AddPass(std::make_unique<D3D11MapPass>(device, context));
     AddPass(std::make_unique<D3D11ParticlePass>(device, context)); // Vulkan order: items, non-cubic, particles, clouds, selection, hand
     AddPass(std::make_unique<D3D11CloudPass>(device, context));
     AddPass(std::make_unique<D3D11SelectionPass>(device, context));
@@ -623,6 +628,7 @@ void D3D11RenderEngine::CaptureScreenshot()
     }
     context->Unmap(staging, 0);
     staging->Release();
+    if (DeliverFrameCapture(pixels, desc.Width, desc.Height)) return;
     Screenshot::SaveAsync(std::move(pixels), desc.Width, desc.Height, "screenshots");
 }
 

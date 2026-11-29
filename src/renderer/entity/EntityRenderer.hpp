@@ -3,6 +3,7 @@
 #define ENTITY_RENDERER_H
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 #include <vulkan/vulkan.h>
 #include <glm/glm.hpp>
@@ -13,6 +14,7 @@ import Volcano;
 #include "../../Application.hpp"
 #endif
 #include "../engine/ShaderLibrary.hpp"
+#include "../blockentity/SignText.hpp"
 
 namespace Volcano {
 
@@ -71,12 +73,17 @@ public:
     // height, yaw is the render yaw (radians), kind is Block::blockEntityKind
     // (1 chest / 2 trapped / 3 ender) and type the model variant
     // (chest: 0 single / 1 left / 2 right).
+    // Signs also carry their block position, the data byte (see Block.hpp) and
+    // their text (null until the server has sent it).
     struct ModeledBEDraw
     {
         glm::vec3 position;
         float yaw;
         uint8_t kind;
         uint8_t type;
+        uint8_t data = 0;
+        glm::ivec3 block{ 0 };
+        std::shared_ptr<const SignText> sign;
     };
 
     // Draws block-entity models with the textured entity pipeline: frustum
@@ -85,7 +92,8 @@ public:
     // requirements as RecordDraw. Returns the triangles drawn.
     // `vulkan` (optional) lets them receive the shadow map in frames that have one.
     static uint64_t RecordBlockEntities(VkCommandBuffer cmd, uint32_t frameIndex, const std::vector<ModeledBEDraw>& draws,
-        const glm::mat4& viewProj, bool indirect, Engine::Vulkan::VulkanRenderEngine* vulkan = nullptr);
+        const glm::mat4& viewProj, bool indirect, Engine::Vulkan::VulkanRenderEngine* vulkan = nullptr,
+        Application* state = nullptr);
 
     // Depth-only entity pipelines for a shadow map's render pass (see
     // ShadowPass): one per vertex format - textured mob meshes, and the plain

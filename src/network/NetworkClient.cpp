@@ -14,11 +14,15 @@
 #include "../ModLoader.hpp"
 #include "../TickLoop.hpp"
 #include "../RideController.hpp"
+#include "../PistonSimulator.hpp"
+#include "../MapManager.hpp"
+#include "../ServerSwitchTransition.hpp"
 #include "../audio/EntitySounds.hpp"
 #include "../interaction/CombatSounds.hpp"
 #include "../renderer/terrain/ChunkParser.hpp"
 #include "../renderer/terrain/DimensionTypes.hpp"
 #include "../renderer/BiomeRegistry.hpp"
+#include "../renderer/blockentity/SignText.hpp"
 #include "../dialog/DialogManager.hpp"
 #include "NBT.hpp"
 #include "../renderer/terrain/models/BlockRegistry.hpp"
@@ -514,6 +518,10 @@ ParsedSlot ReadItemStack(PacketReader& reader)
     result.item.damage = values.damage;
     result.item.maxDamage = values.maxDamage;
     result.item.glint = values.glintOverride >= 0 ? values.glintOverride == 1 : values.enchanted;
+    result.item.mapId = values.mapId;
+    result.item.customName = std::move(values.customName);
+    result.item.itemName = std::move(values.itemName);
+    result.item.lore = std::move(values.lore);
     return result;
 }
 
@@ -524,6 +532,7 @@ struct PlayerDataUpdate {
     std::optional<int32_t> pose;        // Index 6 (Entity.DATA_POSE), Pose ordinal.
     std::optional<float> health;        // Index 9 (LivingEntity.DATA_HEALTH_ID).
     std::optional<int32_t> itemId;      // Index 8, item stack (ItemEntity.DATA_ITEM).
+    std::optional<int32_t> mapId;       // Index 8's stack, when it is a filled map (an item frame's DATA_ITEM): -1 for other items.
 };
 
 // Walks a Set Entity Data entry list (u8 index, varint type, value; 0xFF
@@ -573,7 +582,11 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
         case 7:
         {
             ParsedSlot slot = ReadItemStack(reader);
-            if (index == ITEM_INDEX) update.itemId = slot.item.IsEmpty() ? 0 : slot.item.itemId;
+            if (index == ITEM_INDEX)
+            {
+                update.itemId = slot.item.IsEmpty() ? 0 : slot.item.itemId;
+                update.mapId = slot.item.IsEmpty() ? -1 : slot.item.mapId;
+            }
             if (!slot.complete) return update;
             break;
         }
@@ -594,8 +607,46 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
 
 } // namespace
 
+// Cookie Response: the stored value for the key, or "not present". The same body in every state.
+void NetworkClient::AnswerCookieRequest(PacketReader& reader, int32_t responseId)
+{
+    std::string key = reader.ReadString();
+    PacketWriter reply;
+    reply.WriteString(key);
+    auto stored = cookies.find(key);
+    reply.WriteBool(stored != cookies.end());
+    if (stored != cookies.end())
+    {
+        reply.WriteVarInt(static_cast<int32_t>(stored->second.size()));
+        reply.WriteBytes(stored->second.data(), stored->second.size());
+    }
+    connection.SendPacket(responseId, reply.Data());
+    Log::Info("[NET] Cookie '" + key + "' requested: " + (stored != cookies.end() ? "sent" : "not stored") + ".");
+}
+
+void NetworkClient::StoreCookie(PacketReader& reader)
+{
+    constexpr int32_t MAX_COOKIE_BYTES = 5120; // Vanilla's limit.
+    std::string key = reader.ReadString();
+    int32_t length = reader.ReadVarInt();
+    if (length < 0 || length > MAX_COOKIE_BYTES) throw std::runtime_error("Store Cookie payload too large");
+    std::vector<uint8_t> data(static_cast<size_t>(length));
+    if (length > 0) reader.ReadBytes(data.data(), data.size());
+    cookies[key] = std::move(data);
+    Log::Info("[NET] Cookie '" + key + "' stored (" + std::to_string(length) + " bytes).");
+}
+
+void NetworkClient::RequestTransfer(PacketReader& reader)
+{
+    TransferTarget target;
+    target.host = reader.ReadString();
+    target.port = static_cast<uint16_t>(reader.ReadVarInt());
+    Log::Info("[NET] Server transferred us to " + target.host + ":" + std::to_string(target.port) + ".");
+    pendingTransfer = std::move(target);
+}
+
 bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, const std::string& username,
-    const LoginSession* session, MSAccountManager* accounts)
+    const LoginSession* session, MSAccountManager* accounts, bool transferred)
 {
     try {
         Log::Info("Connecting to " + host + ":" + std::to_string(port) + "...");
@@ -606,7 +657,7 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
         handshake.WriteVarInt(PROTOCOL_VERSION);
         handshake.WriteString(host);
         handshake.WriteUShortBE(port);
-        handshake.WriteVarInt(2); // next state: Login
+        handshake.WriteVarInt(transferred ? 3 : 2); // next state: Login, or Transfer when a server sent us here
         connection.SendPacket(0x00, handshake.Data());
 
         // Login Start.
@@ -719,11 +770,7 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
             }
 
             if (packetId == 0x05) {
-                // Cookie Request: this client stores no cookies, so every key is empty.
-                PacketWriter reply;
-                reply.WriteString(reader.ReadString());
-                reply.WriteBool(false);
-                connection.SendPacket(0x04, reply.Data());
+                AnswerCookieRequest(reader, 0x04);
                 continue;
             }
 
@@ -772,10 +819,18 @@ void NetworkClient::RunSession(Application* state, std::stop_token stopToken)
     }
 
     try {
-        if (state->modLoader) state->modLoader->Fire(EventType::ENTER_CONFIG_STATE);
-        if (!RunConfiguration(state)) return;
-        if (state->modLoader) state->modLoader->Fire(EventType::ENTER_PLAY_STATE);
-        RunPlayLoop(state, stopToken);
+        for (;;) {
+            if (state->modLoader) state->modLoader->Fire(EventType::ENTER_CONFIG_STATE);
+            if (!RunConfiguration(state)) return;
+            if (state->modLoader) state->modLoader->Fire(EventType::ENTER_PLAY_STATE);
+            RunPlayLoop(state, stopToken);
+            if (!reconfigure) break;
+
+            // Back to Configuration with the same connection; the next server sends its own world.
+            reconfigure = false;
+            if (state->modLoader) state->modLoader->Fire(EventType::LEAVE_PLAY_STATE);
+            state->ResetWorldState();
+        }
     } catch (const std::exception& e) {
         Log::Error(std::string("[NET] Session error: ") + e.what());
         lastError = e.what();
@@ -829,6 +884,7 @@ bool NetworkClient::RunConfiguration(Application* state)
     state->SetConnectionPhase(ConnectionPhase::Configuring, "Sending client information");
     int registryCount = 0;
     BiomeRegistry::Clear(); // The new server sends its own list below.
+    if (state->maps != nullptr) state->maps->Clear(); // Map ids mean something else on the next server.
     Dialogs::DialogManager::Instance().ClearRegistry();
 
     for (;;) {
@@ -889,12 +945,18 @@ bool NetworkClient::RunConfiguration(Application* state)
         }
 
         if (packetId == ConfigS2C::CookieRequest) {
-            std::string key = reader.ReadString();
-            PacketWriter response;
-            response.WriteString(key);
-            response.WriteBool(false); // no payload
-            connection.SendPacket(ConfigC2S::CookieResponse, response.Data());
+            AnswerCookieRequest(reader, ConfigC2S::CookieResponse);
             continue;
+        }
+
+        if (packetId == ConfigS2C::StoreCookie) {
+            StoreCookie(reader);
+            continue;
+        }
+
+        if (packetId == ConfigS2C::Transfer) {
+            RequestTransfer(reader);
+            return false;
         }
 
         if (packetId == ConfigS2C::KeepAlive) {
@@ -1708,6 +1770,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     if (queued->getX() != chunkX || queued->getZ() != chunkZ) queue.push(std::move(queued));
                 }
                 state->networkInbox.pendingUnloads.emplace_back(chunkX, chunkZ);
+                SignTextStore::Instance().RemoveChunk(chunkX, chunkZ);
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse unload chunk packet: ") + e.what());
             }
@@ -1739,6 +1802,93 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 for (const PendingBlockEdit& edit : edits) state->networkInbox.pendingBlockEdits.push_back(edit);
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse multi block change packet: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::BlockEntityData) {
+            try {
+                int32_t worldX, worldY, worldZ;
+                reader.ReadPosition(worldX, worldY, worldZ);
+                reader.ReadVarInt(); // block entity type, unused
+                SignTextStore::Instance().SetFromPacket(glm::ivec3(worldX, worldY, worldZ), reader);
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse block entity data packet: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::StartConfiguration) {
+            // A proxy (Velocity) moving us to another server: acknowledge, and the new server's Configuration follows
+            // on this connection. Leaving the Play phase first stops the tick thread queueing play packets.
+            if (state->serverSwitch != nullptr) state->serverSwitch->Begin(); // Blur the old world before it is cleared.
+            state->SetConnectionPhase(ConnectionPhase::Configuring, "Switching servers");
+            PacketWriter ack;
+            connection.SendPacket(PlayC2S::ConfigurationAcknowledged, ack.Data());
+            Log::Info("[NET] Server asked for reconfiguration; acknowledged.");
+            reconfigure = true;
+            return;
+        }
+
+        if (packetId == PlayS2C::Map) {
+            try {
+                int32_t mapId = reader.ReadVarInt();
+                int8_t scale = static_cast<int8_t>(reader.ReadByte());
+                bool locked = reader.ReadBool();
+                if (reader.ReadBool()) { // Decorations (markers): read past them, they are not drawn yet.
+                    int32_t iconCount = reader.ReadVarInt();
+                    for (int32_t i = 0; i < iconCount; i++) {
+                        reader.ReadVarInt(); // type
+                        reader.ReadByte(); reader.ReadByte(); reader.ReadByte(); // x, z, direction
+                        if (reader.ReadBool()) ReadTextComponent(reader); // display name
+                    }
+                }
+                int columns = reader.ReadByte();
+                int rows = 0, patchX = 0, patchY = 0;
+                std::vector<uint8_t> colors;
+                if (columns > 0) {
+                    rows = reader.ReadByte();
+                    patchX = reader.ReadByte();
+                    patchY = reader.ReadByte();
+                    int32_t length = reader.ReadVarInt();
+                    if (length < 0 || static_cast<size_t>(length) > reader.Remaining()) throw std::runtime_error("bad map colour length");
+                    colors.resize(static_cast<size_t>(length));
+                    if (length > 0) reader.ReadBytes(colors.data(), colors.size());
+                }
+                if (state->maps != nullptr)
+                    state->maps->OnMapData(mapId, scale, locked, columns, rows, patchX, patchY, colors.data(), colors.size());
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse Map Item Data: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::CookieRequest) {
+            AnswerCookieRequest(reader, PlayC2S::CookieResponse);
+            continue;
+        }
+
+        if (packetId == PlayS2C::StoreCookie) {
+            StoreCookie(reader);
+            continue;
+        }
+
+        if (packetId == PlayS2C::Transfer) {
+            RequestTransfer(reader);
+            return;
+        }
+
+        if (packetId == PlayS2C::BlockAction) {
+            try {
+                int32_t worldX, worldY, worldZ;
+                reader.ReadPosition(worldX, worldY, worldZ);
+                uint8_t action = reader.ReadByte();
+                uint8_t parameter = reader.ReadByte();
+                int32_t blockId = reader.ReadVarInt();
+                if (state->pistons != nullptr && BlockRegistry::IsPistonBlockId(blockId))
+                    state->pistons->OnBlockEvent(glm::ivec3(worldX, worldY, worldZ), action, parameter);
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse block action packet: ") + e.what());
             }
             continue;
         }
@@ -1808,6 +1958,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         entity.interpSeconds = 1.0f / 20.0f;
                     }
                     if (info->name == "falling_block") entity.blockStateId = objectData;
+                    if (info->name == "item_frame" || info->name == "glow_item_frame") entity.frameFacing = static_cast<int8_t>(objectData);
                     else if (info->name == "tnt") entity.blockStateId = BlockRegistry::DefaultStateIdForName("tnt");
                 }
 
@@ -2211,6 +2362,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 uint32_t entityId = static_cast<uint32_t>(reader.ReadVarInt());
                 bool isPlayer;
                 bool isItem = false;
+                bool isFrame = false;
                 {
                     std::lock_guard lock(state->entitiesMutex);
                     isPlayer = state->FindPlayerEntity(entityId) != nullptr;
@@ -2220,14 +2372,24 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         {
                             const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entity->type);
                             isItem = info != nullptr && info->name == "item";
+                            isFrame = info != nullptr && (info->name == "item_frame" || info->name == "glow_item_frame");
                         }
                     }
                 }
-                if (!isPlayer && !isItem) continue;
+                if (!isPlayer && !isItem && !isFrame) continue;
 
                 PlayerDataUpdate update = ReadPlayerEntityData(reader);
 
                 std::lock_guard lock(state->entitiesMutex);
+                if (isFrame)
+                {
+                    if (Entity* entity = state->FindEntity(entityId))
+                    {
+                        if (update.itemId) entity->itemId = *update.itemId;
+                        if (update.mapId) entity->mapId = *update.mapId;
+                    }
+                    continue;
+                }
                 if (isItem)
                 {
                     if (update.itemId)

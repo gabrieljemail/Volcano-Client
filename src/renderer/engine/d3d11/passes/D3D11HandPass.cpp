@@ -2,6 +2,9 @@
 #define NOMINMAX
 #endif
 #include "D3D11HandPass.hpp"
+#include "D3D11MapPass.hpp"
+#include "../../RenderEngine.hpp"
+#include "../../../../MapManager.hpp"
 #include <cstddef>
 #include <cstring>
 #include <stdexcept>
@@ -168,6 +171,12 @@ void D3D11HandPass::Record(FrameContext& frame)
     {
         items->DrawItem(item.name, item.context, item.placement, hands.proj, item.pivotRotation, item.darkness,
             item.glint);
+    }
+
+    if (!hands.maps.empty())
+    {
+        auto* mapPass = dynamic_cast<D3D11MapPass*>(frame.engine->FindPass(D3D11MapPass::NAME));
+        if (mapPass != nullptr) mapPass->DrawQuads(state->maps, hands.maps);
     }
 
     D3D11_VIEWPORT fullViewport{ 0.0f, 0.0f, width, height, 0.0f, 1.0f };

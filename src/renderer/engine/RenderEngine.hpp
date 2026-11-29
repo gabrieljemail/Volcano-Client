@@ -4,7 +4,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 #include "FrameContext.hpp"
@@ -102,6 +104,11 @@ public:
     // F2: saves the next presented frame (HUD included) to screenshots/.
     virtual void RequestScreenshot() = 0;
 
+    // The same capture, handed to `sink` instead of a file: RGBA pixels, row 0 at the top, opaque. The sink runs
+    // on the render thread, right after the frame is read back, so keep it short. Callable from any thread.
+    using FrameCaptureSink = std::function<void(std::vector<uint8_t> rgba, uint32_t width, uint32_t height)>;
+    void RequestFrameCapture(FrameCaptureSink sink);
+
     // ---- Passes ----
 
     // Passes record by stage (RenderPass::GetStage): PRE_MAIN passes first,
@@ -145,6 +152,10 @@ public:
     void RequestShaderReload() { shaderReloadRequested.store(true); }
 
 protected:
+    // For the backends' screenshot readback: gives the finished frame to the pending capture sink, if there is one.
+    // Returns whether a sink took it (otherwise the backend saves a file).
+    bool DeliverFrameCapture(std::vector<uint8_t>& rgba, uint32_t width, uint32_t height);
+
     Application* state;
     ShaderLibrary shaders;
     std::vector<std::unique_ptr<RenderPass>> passes;
@@ -169,6 +180,9 @@ protected:
     bool HasEnabledPass(PassStage stage) const;
 
 private:
+    std::mutex captureMutex;
+    FrameCaptureSink captureSink;
+
     RenderPass* InsertAt(size_t index, std::unique_ptr<RenderPass> pass);
     size_t IndexOf(const std::string& passName) const;
 };

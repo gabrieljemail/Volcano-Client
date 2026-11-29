@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Canvas foreground="#e8eaed" fontSize="24">
+	<Text id="status" width="480" textAlign="center" textShadow="2 2 #000000aa" fontWeight="semibold" fontSize="28" anchor:centerX="screen" anchor:centerY="screen">Switching servers...</Text>
+</Canvas>

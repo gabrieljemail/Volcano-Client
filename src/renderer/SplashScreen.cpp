@@ -2,6 +2,7 @@
 #include "VulkanInit.hpp"
 #include "engine/RenderEngine.hpp"
 #include "gui/ControlRenderer.hpp"
+#include "gui/GUIScale.hpp"
 #include "gui/PincelRasterizer.hpp"
 #include "../Helpers.hpp"
 #include "../Logger.hpp"
@@ -10,9 +11,11 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <thread>
 
 namespace Volcano::SplashScreen {
 
@@ -21,16 +24,20 @@ namespace {
 constexpr const char* LAYOUT_PATH = "layouts/SplashScreen.xml";
 constexpr const char* DEFAULT_STATE_TEXT = "Loading...";
 
-// The window height one UI scale step takes, so the layout (written in UI units) grows with the window.
-constexpr uint32_t HEIGHT_PER_SCALE = 540;
-
 // Redraw at most this often; the event queue is pumped on every call anyway.
 constexpr std::chrono::milliseconds MIN_REDRAW_INTERVAL{ 16 };
+
+// The bar eases toward its target like Minecraft's loading overlay (each frame: 95% of where it was plus 5% of the
+// target at 60 fps), as a rate so the speed doesn't depend on how often it is redrawn.
+constexpr float EASE_RATE = 3.1f;        // Per second: -ln(0.95) * 60.
+constexpr float FINISH_EASE_RATE = 9.0f; // Once loading is done, the last stretch is quicker.
+constexpr float SETTLED = 0.004f;        // Under half a pixel of a 480 px bar... close enough to snap.
 
 // Everything the splash keeps alive between Show() and Hide().
 struct SplashState
 {
     bool active = false;
+    Config* config = nullptr;
     std::unique_ptr<Pincel::Canvas> canvas;
     std::unique_ptr<GUI::PincelRasterizer> rasterizer;
 
@@ -40,9 +47,12 @@ struct SplashState
 
     VkSemaphore acquireSemaphore = VK_NULL_HANDLE;
     VkSemaphore renderFinishedSemaphore = VK_NULL_HANDLE;
-    float progress = 0.0f;
+    float progress = 0.0f; // What the bar shows now.
+    float target = 0.0f;   // Where it is heading.
     std::string status;
+    bool finishing = false; // Settle() was called: ease faster.
     std::chrono::steady_clock::time_point lastDraw{};
+    std::chrono::steady_clock::time_point lastEase = std::chrono::steady_clock::now();
 };
 
 SplashState splash;
@@ -77,7 +87,7 @@ void DrawFrame()
     }
 
     splash.canvas->SetSize(swapchainExtent.width, swapchainExtent.height);
-    splash.canvas->SetScale(static_cast<float>(std::max(1u, swapchainExtent.height / HEIGHT_PER_SCALE)));
+    splash.canvas->SetScale(GUI::GUIScale::Resolve(splash.config, window)); // The GUI scale setting, as the menus use.
     splash.canvas->SetInput(Pincel::MouseInput{}, Pincel::KeyboardInput{});
     splash.rasterizer->Upload(splash.canvas->BuildDrawData());
 
@@ -140,8 +150,9 @@ void DrawFrame()
 
 } // namespace
 
-void Show(Engine::RenderEngine& engine)
+void Show(Engine::RenderEngine& engine, Config* config)
 {
+    splash.config = config;
     // Let the window actually realize itself before drawing into it.
     glfwPollEvents();
 
@@ -195,13 +206,33 @@ void SetProgress(float progress)
 
     if (!splash.active) return;
 
-    // The per-asset callers can fire thousands of times; only redraw at
-    // ~60 Hz, but never skip the final 100%.
-    bool finished = progress >= 1.0f;
-    if (!finished && std::chrono::steady_clock::now() - splash.lastDraw < MIN_REDRAW_INTERVAL) return;
+    // Only ever forwards, then the bar eases toward it from wherever it is.
+    splash.target = std::max(splash.target, std::clamp(progress, 0.0f, 1.0f));
+    auto now = std::chrono::steady_clock::now();
+    float elapsed = std::chrono::duration<float>(now - splash.lastEase).count();
+    splash.lastEase = now;
+    splash.progress += (splash.target - splash.progress) * (1.0f - std::exp(-(splash.finishing ? FINISH_EASE_RATE : EASE_RATE) * elapsed));
+    if (splash.target - splash.progress < SETTLED) splash.progress = splash.target;
 
-    UpdateLayout(progress);
+    // The per-asset callers can fire thousands of times; only redraw at ~60 Hz.
+    if (now - splash.lastDraw < MIN_REDRAW_INTERVAL) return;
+
+    UpdateLayout(splash.progress);
     DrawFrame();
+}
+
+void Settle(float maxSeconds)
+{
+    if (!splash.active) return;
+
+    splash.finishing = true;
+    auto end = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        std::chrono::duration<float>(maxSeconds));
+    while (splash.progress < 1.0f && std::chrono::steady_clock::now() < end)
+    {
+        SetProgress(1.0f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    }
 }
 
 void SetStatus(const std::string& status)
@@ -223,6 +254,31 @@ void SetStatus(const std::string& status)
     }
     // No splash (another backend, or its layout is missing): the window title is all there is.
     if (window != nullptr) glfwSetWindowTitle(window, status.empty() ? APP_NAME : (std::string(APP_NAME) + " - " + status).c_str());
+}
+
+void FadeOut(float seconds)
+{
+    if (!splash.active) return;
+    Settle(); // The bar reaches the end before the fade starts.
+
+    // The layout names the animation; each part of the splash plays it from the start.
+    for (const char* id : { "splashArt", "loadingBarContainer", "loadingState" })
+    {
+        if (std::optional<Pincel::Element> element = splash.canvas->Find(id))
+        {
+            element->Set("animation", "fadeOut");
+            element->RestartAnimation();
+        }
+    }
+
+    auto end = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+        std::chrono::duration<float>(seconds));
+    while (std::chrono::steady_clock::now() < end)
+    {
+        glfwPollEvents();
+        DrawFrame();
+        std::this_thread::sleep_for(std::chrono::milliseconds(4)); // DrawFrame is paced by the present; this only covers a skipped frame.
+    }
 }
 
 void Hide()

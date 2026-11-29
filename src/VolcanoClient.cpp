@@ -1,4 +1,6 @@
+#include <atomic>
 #include <cstring>
+#include <exception>
 #include <iostream>
 #include <memory>
 #include <string>
@@ -14,6 +16,10 @@ import Volcano;
 #include "Application.hpp"
 #endif
 #include "RideController.hpp"
+#include "PistonSimulator.hpp"
+#include "ServerSwitchTransition.hpp"
+#include "MapManager.hpp"
+#include "renderer/gui/screens/ServerSwitchScreen.hpp"
 #include "ModLoader.hpp"
 #include "InputHandler.hpp"
 #include "Logger.hpp"
@@ -192,7 +198,7 @@ int main(int argc, char** argv)
     // backends until it's ported. SetProgress/Hide are already safe no-ops without it.
     if (state.renderEngine->GetVulkan() != nullptr)
     {
-        Volcano::SplashScreen::Show(*state.renderEngine);
+        Volcano::SplashScreen::Show(*state.renderEngine, state.config);
     }
     modLoader.Fire(Volcano::EventType::SPLASH_SCREEN);
 
@@ -239,8 +245,52 @@ int main(int argc, char** argv)
     particleSystem.Init();
 
     Volcano::SoundRegistry soundRegistry("assets/minecraft/sounds");
-    soundRegistry.IndexSounds();
     state.soundRegistry = &soundRegistry;
+
+    // The slow CPU-only loading (sound index, block and entity registries, decoding every texture) runs on a
+    // temporary thread while this one keeps the splash alive and its bar easing. Nothing here touches the GPU, the
+    // window or audio, so those stay on this thread; everything that needs the results comes after the join.
+    Volcano::TextureManager textureManager;
+    {
+        std::atomic<float> loadProgress{ 0.05f };
+        std::atomic<bool> loadDone{ false };
+        std::exception_ptr loadError;
+        std::thread loader([&]
+        {
+            Volcano::CrashReporter::InstallForThread();
+            try
+            {
+                // Progress is weighted by how long each step takes (about 1.2 s, 1.1 s and 0.7 s), so the bar moves
+                // steadily instead of crawling and then jumping.
+                soundRegistry.IndexSounds();
+                loadProgress = 0.37f;
+                // Builds the protocol block-state-id -> texture mapping from minecraft-data + the vanilla
+                // blockstate/model JSON.
+                Volcano::BlockRegistry::Init();
+                Volcano::EntityRegistry::Init();
+                loadProgress = 0.67f;
+
+                // Reports per-texture progress across 0.67 -> 0.85.
+                Volcano::Log::Info("Loading textures... (this may take a moment)");
+                textureManager.LoadResourcePack([&loadProgress](float fraction) { loadProgress = 0.67f + fraction * 0.18f; });
+                loadProgress = 0.85f;
+                Volcano::Log::Info("Texture loading complete!");
+            }
+            catch (...)
+            {
+                loadError = std::current_exception();
+            }
+            loadDone = true;
+        });
+        while (!loadDone.load())
+        {
+            Volcano::SplashScreen::SetProgress(loadProgress.load());
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        loader.join();
+        if (loadError) std::rethrow_exception(loadError);
+    }
+    Volcano::SplashScreen::SetProgress(0.85f);
     Volcano::BlockSounds blockSounds(&state);
     state.blockSounds = &blockSounds;
     Volcano::EntitySounds entitySounds(&state);
@@ -283,23 +333,6 @@ int main(int argc, char** argv)
     // cancel it, which only works with F3 itself.
     input.RegisterAction("ToggleDebugHud", InputActionTriggerType::RELEASE, {GLFW_KEY_F3});
 
-    // Builds the protocol block-state-id -> texture mapping from
-    // minecraft-data + the vanilla blockstate/model JSON.
-    Volcano::SplashScreen::SetProgress(0.12f);
-    Volcano::BlockRegistry::Init();
-    Volcano::SplashScreen::SetProgress(0.18f);
-    Volcano::EntityRegistry::Init();
-    Volcano::SplashScreen::SetProgress(0.22f);
-
-    // Initialize texture manager and load textures. This is the longest
-    // step, so it reports per-texture progress across 0.22 -> 0.85.
-    Volcano::Log::Info("Loading textures... (this may take a moment)");
-    Volcano::TextureManager textureManager;
-    textureManager.LoadResourcePack([](float fraction) {
-        Volcano::SplashScreen::SetProgress(0.22f + fraction * 0.63f);
-    });
-    Volcano::SplashScreen::SetProgress(0.85f);
-    Volcano::Log::Info("Texture loading complete!");
     modLoader.Fire(Volcano::EventType::TEXTURES_LOADED);
 
     // Resolves item icon texture layers against the array textureManager
@@ -350,6 +383,12 @@ int main(int argc, char** argv)
     state.tickLoop = &tickLoop;
     Volcano::RideController rideController(&state);
     state.rideController = &rideController;
+    Volcano::PistonSimulator pistonSimulator(&state);
+    state.pistons = &pistonSimulator;
+    Volcano::ServerSwitchTransition serverSwitchTransition(&state);
+    state.serverSwitch = &serverSwitchTransition;
+    Volcano::MapManager mapManager;
+    state.maps = &mapManager;
 
     Volcano::MeshingThread meshingThread(&state, &textureManager);
     meshingThread.Start();
@@ -384,6 +423,9 @@ int main(int argc, char** argv)
             state.SetConnectionPhase(Volcano::ConnectionPhase::Idle);
             Volcano::GUIController::OpenScreen(singleplayerScreen);
         });
+
+    // Over the world while a proxy moves the player between servers (opened below when one begins).
+    Volcano::GUI::Screen* serverSwitchScreen = Volcano::GUI::CreateServerSwitchScreen(&state, &serverSwitchTransition);
 
     // Connect screen: collects server address + username and starts the
     // network thread on "Connect". Shown immediately so the player never
@@ -485,6 +527,7 @@ int main(int argc, char** argv)
     // Loading is done: show a full bar for one frame, then free the
     // splash's Vulkan objects before the real frame loop takes over.
     Volcano::SplashScreen::SetProgress(1.0f);
+    Volcano::SplashScreen::FadeOut();
     Volcano::SplashScreen::Hide();
 
     // Onboarding screen: Shown when the user launches the client for the first time.
@@ -528,6 +571,7 @@ int main(int argc, char** argv)
         // screen again with the reason.
         if (state.disconnected.exchange(false))
         {
+            serverSwitchTransition.Cancel();
             std::string reason;
             {
                 std::lock_guard<std::mutex> lock(state.disconnectMutex);
@@ -571,11 +615,24 @@ int main(int argc, char** argv)
         if (state.connectionPhase.load() == Volcano::ConnectionPhase::LoadingTerrain && state.worldReady.load())
         {
             state.SetConnectionPhase(Volcano::ConnectionPhase::Playing);
+            serverSwitchTransition.NotifyWorldReady(); // Fades out the blurred old world, if there is one.
             modLoader.Fire(Volcano::EventType::CHUNKS_READY);
             if (Volcano::GUIController::GetActiveScreen() == loadingScreen)
             {
                 Volcano::GUIController::CloseScreen();
             }
+        }
+
+        // A server switch (Transfer or Start Configuration) shows the blurred old world instead of the menu. The
+        // new world arriving fades it out; the screen finishes the transition itself and is closed here.
+        if (serverSwitchTransition.IsActive())
+        {
+            if (Volcano::GUIController::GetActiveScreen() != serverSwitchScreen)
+                Volcano::GUIController::OpenScreen(serverSwitchScreen);
+        }
+        else if (Volcano::GUIController::GetActiveScreen() == serverSwitchScreen)
+        {
+            Volcano::GUIController::CloseScreen();
         }
 
         musicController.Tick();

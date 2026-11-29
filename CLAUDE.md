@@ -15,7 +15,7 @@ The client runs on the user's real desktop, so be gentle with it.
 
 - **Launch once per check.** Never kill-and-relaunch in a loop: that has wedged the Intel UHD driver (every new Vulkan window stayed white until the next day). Close with `CloseMainWindow()`, not `Stop-Process`, so shutdown runs.
 - Use windowed mode (`Window.Mode: 0` in `settings.json`) for tests.
-- Wait for `Meshing thread created` in the log before sending input; clicks during the splash screen land on the wrong screen later.
+- Wait until the main menu is on screen (screenshot it) before sending input; clicks during the splash screen land on the wrong screen later. `Meshing thread created` only appears after joining a world, so it is not a startup signal.
 - Once the user is in the game, stop sending input (they may be typing in chat).
 
 ```powershell

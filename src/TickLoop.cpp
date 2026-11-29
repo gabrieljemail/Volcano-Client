@@ -3,6 +3,7 @@
 #include "Logger.hpp"
 #include "FluidQuery.hpp"
 #include "RideController.hpp"
+#include "PistonSimulator.hpp"
 #include "interaction/InteractionManager.hpp"
 #include "ModLoader.hpp"
 #include "audio/BlockSounds.hpp"
@@ -535,6 +536,22 @@ void TickLoop::FixedStep(bool inputAllowedNow)
         }
     }
 
+    // Moving pistons shove the player before anything else this tick.
+    if (state->pistons != nullptr)
+    {
+        glm::dvec3 feet(currentPosition);
+        const double half = PLAYER_HALF_WIDTH;
+        state->pistons->Step(feet - glm::dvec3(half, 0.0, half),
+            feet + glm::dvec3(half, static_cast<double>(collisionHeight), half),
+            [&](int axis, double amount)
+            {
+                double moved = SweepAxis(currentPosition, axis, amount);
+                currentPosition[axis] += static_cast<float>(moved);
+                return moved;
+            });
+        state->player->SetPosition(currentPosition);
+    }
+
     // See Application::attackStrengthTicker's own comment
     int32_t mainhandItemId;
     {
@@ -589,6 +606,15 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     float currentEyeHeightNow = state->player->camera.eyeHeight.load(std::memory_order_relaxed);
     float submerged = fluids.SubmergedFraction(currentPosition, collisionHeight);
     bool inWater = submerged > 0.0f;
+    // Lava swims like water (vanilla's travelInLava), but never sprint-swims.
+    bool inLava = false;
+    if (!inWater)
+    {
+        submerged = fluids.SubmergedFraction(currentPosition, collisionHeight, FluidQuery::LAVA);
+        inLava = submerged > 0.0f;
+    }
+    bool inFluid = inWater || inLava;
+    const uint8_t fluidKind = inLava ? FluidQuery::LAVA : FluidQuery::WATER;
     eyeInWater = fluids.Contains(currentPosition + glm::vec3(0.0f, currentEyeHeightNow, 0.0f));
     float waterDepth = submerged * collisionHeight;
     constexpr float WADE_DEPTH = 0.4f; // Vanilla's fluid jump threshold: shallower than this you still walk-jump.
@@ -604,17 +630,17 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     float friction = grounded ? GROUND_FRICTION : AIR_FRICTION;
     // *0.98 reproduces vanilla's verified terminal walking speed (0.2159
     // blocks/tick) from the default 0.1 attribute value.
-    float acceleration = inWater ? WATER_ACCELERATION : (grounded ? (movementSpeed * 0.98f) : AIR_ACCELERATION);
+    float acceleration = inFluid ? WATER_ACCELERATION : (grounded ? (movementSpeed * 0.98f) : AIR_ACCELERATION);
 
     // Crawl box while sprint-swimming; stand back up only with headroom.
     if (swimming) collisionHeight = SWIM_BOX_HEIGHT;
     else if (collisionHeight < PLAYER_HEIGHT && !IntersectsCollision(currentPosition, PLAYER_HEIGHT)) collisionHeight = PLAYER_HEIGHT;
 
-    moveMode = swimming ? MoveMode::SwimSprint : ((inWater && !wading) ? MoveMode::Swim : MoveMode::Walk);
+    moveMode = swimming ? MoveMode::SwimSprint : ((inFluid && !wading) ? MoveMode::Swim : MoveMode::Walk);
     float swimTarget = (moveMode == MoveMode::Swim || moveMode == MoveMode::SwimSprint) ? 1.0f : 0.0f;
     swimAmount += std::clamp(swimTarget - swimAmount, -SWIM_AMOUNT_STEP, SWIM_AMOUNT_STEP);
 
-    if (inWater && inputAllowedNow)
+    if (inFluid && inputAllowedNow)
     {
         bool jumpHeld = jumpHeldActive.load();
         if (swimming)
@@ -678,9 +704,9 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     MoveAxis(pos, velocity, 2, velocity.z);
 
     // Climb-out hop: pushed against a wall with open air 0.6 up means the surface is near.
-    if (inWater && horizontalCollision.load(std::memory_order_relaxed)
+    if (inFluid && horizontalCollision.load(std::memory_order_relaxed)
         && !IntersectsCollision(glm::vec3(pos.x + velocity.x, startY + velocity.y + 0.6f, pos.z + velocity.z), collisionHeight)
-        && fluids.SubmergedFraction(glm::vec3(pos.x + velocity.x, startY + velocity.y + 0.6f, pos.z + velocity.z), collisionHeight) == 0.0f)
+        && fluids.SubmergedFraction(glm::vec3(pos.x + velocity.x, startY + velocity.y + 0.6f, pos.z + velocity.z), collisionHeight, fluidKind) == 0.0f)
     {
         velocity.y = WATER_CLIMB_OUT_SPEED;
     }
@@ -698,7 +724,7 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     ticksSinceStepSound++;
     float movedHorizontally = glm::length(glm::vec2(
         currentPosition.x - previousPosition.x, currentPosition.z - previousPosition.z));
-    if (grounded && !inWater && !sneaking && movedHorizontally > STEP_MIN_DISTANCE
+    if (grounded && !inFluid && !sneaking && movedHorizontally > STEP_MIN_DISTANCE
         && ticksSinceStepSound >= STEP_SOUND_INTERVAL_TICKS)
     {
         ticksSinceStepSound = 0;
@@ -708,7 +734,27 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     UpdateWaterSounds(inWater, enterVelocity);
 
     float gravity = static_cast<float>(state->attributes->GetDouble("generic.gravity", 0.08));
-    if (inWater)
+    if (inLava)
+    {
+        // Vanilla's travelInLava: shallow lava keeps more vertical speed, deep lava halves everything.
+        if (waterDepth <= WADE_DEPTH)
+        {
+            velocity.x *= 0.5f;
+            velocity.y *= 0.8f;
+            velocity.z *= 0.5f;
+            float sink = gravity / 16.0f;
+            if (velocity.y <= 0.0f && std::fabs(velocity.y - 0.005f) >= 0.003f && std::fabs(velocity.y - sink) < 0.003f)
+                velocity.y = -0.003f;
+            else
+                velocity.y -= sink;
+        }
+        else
+        {
+            velocity *= 0.5f;
+        }
+        velocity.y -= gravity / 4.0f;
+    }
+    else if (inWater)
     {
         // Vanilla's travelInWater: drag after the move, then a slow sink.
         float drag = sprinting ? SWIM_SPRINT_DRAG : WATER_DRAG;
@@ -755,8 +801,8 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     // Gravity + drag apply every tick regardless of grounded state, but only
     // AFTER this tick's move
     constexpr float VERTICAL_DRAG = 0.98f;
-    if (!inWater && !flying.load()) velocity.y = (velocity.y - gravity) * VERTICAL_DRAG;
-    if (std::fabs(velocity.y) < 0.005f && !inWater) velocity.y = 0.0f;
+    if (!inFluid && !flying.load()) velocity.y = (velocity.y - gravity) * VERTICAL_DRAG;
+    if (std::fabs(velocity.y) < 0.005f && !inFluid) velocity.y = 0.0f;
     LogIfNotFinite("velocity after gravity", velocity, velocity, grounded);
 }
 

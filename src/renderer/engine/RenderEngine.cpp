@@ -24,6 +24,28 @@ constexpr size_t NOT_FOUND = static_cast<size_t>(-1);
 
 } // namespace
 
+void RenderEngine::RequestFrameCapture(FrameCaptureSink sink)
+{
+    {
+        std::lock_guard<std::mutex> lock(captureMutex);
+        captureSink = std::move(sink);
+    }
+    RequestScreenshot();
+}
+
+bool RenderEngine::DeliverFrameCapture(std::vector<uint8_t>& rgba, uint32_t width, uint32_t height)
+{
+    FrameCaptureSink sink;
+    {
+        std::lock_guard<std::mutex> lock(captureMutex);
+        sink = std::move(captureSink);
+        captureSink = nullptr;
+    }
+    if (!sink) return false;
+    sink(std::move(rgba), width, height);
+    return true;
+}
+
 std::unique_ptr<RenderEngine> CreateAvailableRenderEngine(Application* state,
     const std::string& preferredBackend)
 {

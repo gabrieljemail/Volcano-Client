@@ -57,8 +57,18 @@ struct Block {
     // Chest family drawn by ModeledBERenderer: kind 0 none, 1 chest, 2 trapped,
     // 3 ender. Data: facing (0 north, 1 south, 2 west, 3 east) in bits 0-1,
     // type (0 single, 1 left, 2 right) in bits 2-3.
+    // Signs: kinds 4-15 (one per wood, oak first) with data rotation (bits 0-3,
+    // 0 south, 4 west, 8 north, 12 east, 22.5 degrees each), variant (bits 4-5:
+    // standing, wall, hanging, wall hanging) and attached (bit 6). Sugar cane:
+    // kind 16, data = age.
+    static constexpr uint8_t FIRST_SIGN_ENTITY_KIND = 4;
+    static constexpr uint8_t SUGAR_CANE_ENTITY_KIND = 16;
     uint8_t blockEntityKind = 0;
     uint8_t blockEntityData = 0;
+
+    // moving_piston only: the piston's facing as direction index + 1
+    // (0 down, 1 up, 2 north, 3 south, 4 west, 5 east), 0 for every other block.
+    uint8_t movingPistonFacing = 0;
 
     bool operator==(const Block&) const = default;
 

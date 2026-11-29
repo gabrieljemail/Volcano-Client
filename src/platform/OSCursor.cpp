@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <vector>
 #include <GLFW/glfw3.h>
 #include <stb_image.h>
@@ -68,6 +69,21 @@ bool OS::SetWindowCursor(GLFWwindow* window, const std::string& path, int hotspo
     if (customCursor != nullptr) glfwDestroyCursor(customCursor);
     customCursor = cursor;
     return true;
+}
+
+void OS::SetStandardCursor(GLFWwindow* window, int glfwShape)
+{
+    if (window == nullptr) return;
+    if (glfwShape == 0)
+    {
+        glfwSetCursor(window, customCursor); // The system arrow if there is no custom one.
+        return;
+    }
+
+    static std::map<int, GLFWcursor*> standardCursors;
+    GLFWcursor*& cursor = standardCursors[glfwShape];
+    if (cursor == nullptr) cursor = glfwCreateStandardCursor(glfwShape);
+    glfwSetCursor(window, cursor != nullptr ? cursor : customCursor);
 }
 
 } // namespace Volcano::Platform

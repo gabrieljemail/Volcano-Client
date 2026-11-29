@@ -52,7 +52,7 @@ void main()
         float mask = pc.radius > 0.0
             ? Coverage(RoundedDistance(gl_FragCoord.xy - pc.rect.xy, pc.rect.zw, pc.radius))
             : 1.0;
-        float alpha = sampleColor.a * mask;
+        float alpha = sampleColor.a * mask * fragColor.a; // The vertex alpha carries the element's opacity.
         outColor = vec4(sampleColor.rgb * alpha, alpha);
     }
     else
