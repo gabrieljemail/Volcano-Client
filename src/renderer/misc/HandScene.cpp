@@ -340,7 +340,7 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
             continue;
         }
 
-        const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(stack.itemId);
+        const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(stack.DisplayItemId());
         if (item == nullptr) continue;
 
         glm::mat4 m = swayMatrix * swimStroke(invert);

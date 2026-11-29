@@ -24,6 +24,10 @@ struct ItemStack {
     std::string customName;
     std::string itemName;
     std::vector<std::string> lore;
+    // The item whose model the item_model component names (a server gives a paper the model of a sword, say), or -1
+    // when the stack uses its own item's model. Drawing uses DisplayItemId(); everything else, itemId.
+    int32_t modelItemId = -1;
+    int32_t DisplayItemId() const { return modelItemId > 0 ? modelItemId : itemId; }
 
     bool IsEmpty() const { return itemId == 0 || count == 0; }
 };

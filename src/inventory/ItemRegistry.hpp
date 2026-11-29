@@ -40,6 +40,9 @@ void Init(const TextureManager& textureManager);
 // see ItemStack.hpp), or the id isn't in the loaded table.
 const ItemTypeInfo* Lookup(int32_t protocolItemId);
 
+// The protocol id of the item with this bare name ("paper"; a leading "minecraft:" is fine), or 0 if there is none.
+int32_t LookupId(const std::string& name);
+
 // Calls `fn(protocolItemId, info)` once for every registered item type.
 // Read-only and thread-safe after Init(), like Lookup(). Iteration order is
 // unspecified - sort or filter at the call site.

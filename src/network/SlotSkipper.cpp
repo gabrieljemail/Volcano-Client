@@ -361,6 +361,7 @@ struct SlotSkipper::Impl {
 
                 if (name == "damage") { out.damage = reader.ReadVarInt(); continue; }
                 if (name == "max_damage") { out.maxDamage = reader.ReadVarInt(); continue; }
+                if (name == "item_model") { out.itemModel = reader.ReadString(); continue; }
                 if (name == "map_id") { out.mapId = reader.ReadVarInt(); continue; }
                 if (name == "custom_name") { out.customName = StyledText(ReadTextComponent(reader)); continue; }
                 if (name == "item_name") { out.itemName = StyledText(ReadTextComponent(reader)); continue; }

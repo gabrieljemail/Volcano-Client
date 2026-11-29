@@ -182,7 +182,7 @@ glm::vec3 ToWorldOffset(glm::vec3 vanilla, float scale) { return glm::vec3(vanil
 const std::string* HeldItemName(const ItemStack& stack)
 {
     if (stack.IsEmpty()) return nullptr;
-    const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(stack.itemId);
+    const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(stack.DisplayItemId());
     return item != nullptr ? &item->name : nullptr;
 }
 

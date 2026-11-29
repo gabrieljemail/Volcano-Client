@@ -20,6 +20,7 @@ struct SlotComponentValues {
     std::string customName;      // custom_name, item_name and lore as styled text: runs led by a section-sign colour code.
     std::string itemName;
     std::vector<std::string> lore;
+    std::string itemModel;       // item_model: the identifier of the model to draw, empty when absent.
 };
 
 // Skips data component payloads in a protocol Slot by walking the protodef

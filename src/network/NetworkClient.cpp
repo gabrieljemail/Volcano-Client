@@ -3,6 +3,7 @@
 #include "NetworkClient.hpp"
 #include "VarInt.hpp"
 #include "SlotSkipper.hpp"
+#include "../inventory/ItemRegistry.hpp"
 #include "PacketIds.hpp"
 #include "NetworkStats.hpp"
 #include "../renderer/entity/models/EntityMotion.hpp"
@@ -524,6 +525,11 @@ ParsedSlot ReadItemStack(PacketReader& reader)
     result.item.maxDamage = values.maxDamage;
     result.item.glint = values.glintOverride >= 0 ? values.glintOverride == 1 : values.enchanted;
     result.item.mapId = values.mapId;
+    if (!values.itemModel.empty()) {
+        // A model that is some other item's draws as that item; a model only a resource pack defines isn't known here.
+        int32_t modelItem = ItemRegistry::LookupId(values.itemModel);
+        if (modelItem > 0 && modelItem != result.item.itemId) result.item.modelItemId = modelItem;
+    }
     result.item.customName = std::move(values.customName);
     result.item.itemName = std::move(values.itemName);
     result.item.lore = std::move(values.lore);

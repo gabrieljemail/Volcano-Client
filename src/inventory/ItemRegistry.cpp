@@ -114,6 +114,17 @@ void Init(const TextureManager& textureManager) {
     }
 }
 
+int32_t LookupId(const std::string& name) {
+    // Built on the first call, which comes after Init(): the names don't change.
+    static const std::unordered_map<std::string, int32_t> byName = [] {
+        std::unordered_map<std::string, int32_t> map;
+        for (const auto& [id, info] : g_itemsById) map.emplace(info.name, id);
+        return map;
+    }();
+    auto it = byName.find(name.starts_with("minecraft:") ? name.substr(10) : name);
+    return it != byName.end() ? it->second : 0;
+}
+
 const ItemTypeInfo* Lookup(int32_t protocolItemId) {
     auto it = g_itemsById.find(protocolItemId);
     return it != g_itemsById.end() ? &it->second : nullptr;

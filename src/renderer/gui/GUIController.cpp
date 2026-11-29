@@ -513,12 +513,12 @@ ImTextureID GUIController::GetItemIcon(uint16_t textureLayer)
 ImTextureID GUIController::IconForItem(const ItemStack& item)
 {
     if (item.IsEmpty()) return 0;
-    const ItemRegistry::ItemTypeInfo* info = ItemRegistry::Lookup(item.itemId);
+    const ItemRegistry::ItemTypeInfo* info = ItemRegistry::Lookup(item.DisplayItemId());
     if (!info) return 0;
 
     // Blocks and custom models draw as 3D icons; flat items keep their crisp
     // 2D sprite.
-    if (ImTextureID icon = ModelIconForItem(item.itemId, info->name, item.glint)) return icon;
+    if (ImTextureID icon = ModelIconForItem(item.DisplayItemId(), info->name, item.glint)) return icon;
     if (!info->hasTexture) return 0;
     return GetItemIcon(info->textureLayer);
 }
@@ -526,13 +526,13 @@ ImTextureID GUIController::IconForItem(const ItemStack& item)
 const GUI::Sprite* GUIController::GetItemSprite(const ItemStack& item)
 {
     if (item.IsEmpty()) return nullptr;
-    uint16_t id = static_cast<uint16_t>(item.itemId) | (item.glint ? 0x8000 : 0);
+    uint16_t id = static_cast<uint16_t>(item.DisplayItemId()) | (item.glint ? 0x8000 : 0);
 
     auto found = itemSprites.find(id);
     if (found == itemSprites.end())
     {
         GUI::Sprite sprite;
-        const ItemRegistry::ItemTypeInfo* info = ItemRegistry::Lookup(item.itemId);
+        const ItemRegistry::ItemTypeInfo* info = ItemRegistry::Lookup(item.DisplayItemId());
 #ifdef _WIN32
         if (d3d11Backend)
         {
@@ -565,7 +565,7 @@ const GUI::Sprite* GUIController::GetItemSprite(const ItemStack& item)
         if (info != nullptr)
         {
             // The same choice IconForItem makes: the 3D model's icon if it has one, else the flat sprite.
-            ModelIconForItem(item.itemId, info->name, item.glint);
+            ModelIconForItem(item.DisplayItemId(), info->name, item.glint);
             const StandaloneIcon& model = modelIconCache[id].icon;
             if (model.image != VK_NULL_HANDLE)
             {
