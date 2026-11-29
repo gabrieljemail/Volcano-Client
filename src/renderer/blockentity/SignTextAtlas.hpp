@@ -25,10 +25,12 @@ namespace Volcano {
 class SignTextAtlas
 {
 public:
-    static constexpr int SLOT_WIDTH = 128;
-    static constexpr int SLOT_HEIGHT = 56;
+    // A slot is vanilla's 90 x 40 font pixels at twice the size, so the font (8 pixels tall, drawn at 16) lands on whole
+    // pixels. At 128 x 56 with size 11 the strokes came out thin and uneven.
+    static constexpr int SLOT_WIDTH = 180;
+    static constexpr int SLOT_HEIGHT = 80;
     static constexpr int COLUMNS = 8;
-    static constexpr int ROWS = 18;
+    static constexpr int ROWS = 12;
     static constexpr int SLOTS = COLUMNS * ROWS;
     static constexpr int WIDTH = COLUMNS * SLOT_WIDTH;
     static constexpr int HEIGHT = ROWS * SLOT_HEIGHT;

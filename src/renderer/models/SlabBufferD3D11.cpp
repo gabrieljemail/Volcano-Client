@@ -12,6 +12,8 @@ namespace {
 
 ID3D11Device* slabDevice = nullptr;
 ID3D11DeviceContext* slabContext = nullptr;
+// The immediate context isn't thread-safe, and several mesh workers upload into different slabs at once.
+std::mutex slabContextMutex;
 
 // Growth stops while this much (plus the new block) wouldn't stay free in
 // system RAM, so a big world can't push a low-RAM machine into swapping.
@@ -118,6 +120,7 @@ bool SlabBufferD3D11::AllocateFromBlockLocked(Block& block, const void* data, ui
         InsertFreeLocked(block, start, aligned - start);
         InsertFreeLocked(block, aligned + size, end - (aligned + size));
 
+        std::lock_guard<std::mutex> contextLock(slabContextMutex);
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(slabContext->Map(block.buffer, 0, D3D11_MAP_WRITE_NO_OVERWRITE, 0, &mapped))) {
             // Put the whole range back so a transient map failure doesn't leak it.

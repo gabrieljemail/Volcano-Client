@@ -57,6 +57,10 @@ public:
 
     uint16_t GetLayerIndex(const std::string& textureName) const;
 
+    // The layer of a block texture. Some names are both a block texture and an item texture (the signs); the plain
+    // lookup above gives the item's, this one the block's.
+    uint16_t GetBlockLayerIndex(const std::string& textureName) const;
+
     // Same lookup as GetLayerIndex, without its "not found" log line
     bool HasLayer(const std::string& textureName) const;
     const uint8_t* GetLayerPixels(uint32_t layer) const;

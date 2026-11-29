@@ -65,6 +65,10 @@ static void EnsureSlabsInitialized() {
     slabsInitialized = true;
 }
 
+void ChunkMesher::PrepareSlabs() {
+    EnsureSlabsInitialized();
+}
+
 void ChunkMesher::Shutdown() {
     if (!slabsInitialized) return;
 
@@ -257,7 +261,7 @@ static FaceTexture GetFaceTexture(uint16_t visualId, int face, const TextureMana
     if (name == "grass_block_side" && textureManager.HasLayer("grass_block_side_tinted")) {
         return { textureManager.GetLayerIndex("grass_block_side_tinted"), TintSource::GrassSide, 0, ShininessFor(name) };
     }
-    return { textureManager.GetLayerIndex(name), tint.source, tint.constant, ShininessFor(name) };
+    return { textureManager.GetBlockLayerIndex(name), tint.source, tint.constant, ShininessFor(name) };
 }
 
 // Everything the sweep needs to color a face: the face textures (looked up once per block type and face rather than

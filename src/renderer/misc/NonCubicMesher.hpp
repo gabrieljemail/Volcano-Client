@@ -37,6 +37,9 @@ public:
     // ChunkMesher::Shutdown().
     static void Shutdown();
 
+    // Same as ChunkMesher::PrepareSlabs.
+    static void PrepareSlabs();
+
     // Same as ChunkMesher::ReleaseMesh, for any of this mesher's four slabs.
     static bool ReleaseMesh(const Mesh& mesh);
 

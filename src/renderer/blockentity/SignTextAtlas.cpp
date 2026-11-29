@@ -18,9 +18,10 @@ namespace {
 // Text size on the board, in blocks: vanilla's 90 x 40 font pixels at 1/96 of a block each.
 constexpr float BOARD_TEXT_WIDTH = 90.0f / 96.0f;
 constexpr float BOARD_TEXT_HEIGHT = 40.0f / 96.0f;
-// Hanging signs are narrower: 60 x 36 font pixels over a 14-pixel board.
+// Hanging signs are narrower: the same text scaled down evenly to fit the 14-pixel board (a slot stretched to the
+// vanilla 60 x 36 squeezed the letters by a fifth).
 constexpr float HANGING_TEXT_WIDTH = 0.75f;
-constexpr float HANGING_TEXT_HEIGHT = 0.45f;
+constexpr float HANGING_TEXT_HEIGHT = BOARD_TEXT_HEIGHT * (HANGING_TEXT_WIDTH / BOARD_TEXT_WIDTH);
 
 enum Variant { STANDING, WALL, HANGING, WALL_HANGING };
 
@@ -143,7 +144,7 @@ void SignTextAtlas::RenderSlot(int slot, const SignSide& side)
         {
             if (segment.text.empty()) continue;
             uint32_t color = segment.colorRGB == 0xFFFFFFu ? side.dyeColor : segment.colorRGB;
-            xml += "<Text fontSize=\"11\" foreground=\"" + Hex(color) + "\">" + Escape(segment.text) + "</Text>";
+            xml += "<Text fontSize=\"16\" foreground=\"" + Hex(color) + "\">" + Escape(segment.text) + "</Text>";
         }
         xml += "</Row>\n";
     }

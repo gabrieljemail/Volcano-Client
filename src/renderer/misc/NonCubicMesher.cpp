@@ -72,6 +72,10 @@ static void EnsureSlabsInitialized() {
     slabsInitialized = true;
 }
 
+void NonCubicMesher::PrepareSlabs() {
+    EnsureSlabsInitialized();
+}
+
 void NonCubicMesher::Shutdown() {
     if (!slabsInitialized) return;
 
@@ -262,7 +266,7 @@ static void MeshElementFaces(const BlockRegistry::NonCubeElement& element, const
             if (neighbor.isOpaque()) continue;
         }
 
-        uint16_t layer = textureManager.GetLayerIndex(textureName);
+        uint16_t layer = textureManager.GetBlockLayerIndex(textureName);
         LightSample light = GetLightAcrossChunks(chunk, world, bx + FACE_DX[f], by + FACE_DY[f], bz + FACE_DZ[f]);
         EmitQuad(vertices, indices, FaceCorners(boxMin, boxMax, f), element.faceUVs[static_cast<size_t>(f)],
             layer, TintFor(textureName, bx, by, bz), light, f >= 2);
@@ -288,7 +292,7 @@ static void MeshTransparentCube(const BlockRegistry::NonCubeElement& element, ui
         Block neighbor = GetBlockAcrossChunks(chunk, world, bx + FACE_DX[f], by + FACE_DY[f], bz + FACE_DZ[f]);
         if (neighbor.nonCubeVisualId == visualId || neighbor.isOpaque()) continue;
 
-        uint16_t layer = textureManager.GetLayerIndex(textureName);
+        uint16_t layer = textureManager.GetBlockLayerIndex(textureName);
         LightSample light = GetLightAcrossChunks(chunk, world, bx + FACE_DX[f], by + FACE_DY[f], bz + FACE_DZ[f]);
         EmitQuad(vertices, indices, FaceCorners(boxMin, boxMax, f), element.faceUVs[static_cast<size_t>(f)],
             layer, TintFor(textureName, bx, by, bz), light, f >= 2);
@@ -422,7 +426,7 @@ static void MeshFluid(const BlockRegistry::NonCubeVisual& visual, const Chunk& c
 static void MeshCross(const BlockRegistry::NonCubeVisual& visual, const Chunk& chunk,
         int bx, int by, int bz, const glm::vec3& blockOrigin, const TextureManager& textureManager,
         std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices) {
-    uint16_t layer = textureManager.GetLayerIndex(visual.crossTexture);
+    uint16_t layer = textureManager.GetBlockLayerIndex(visual.crossTexture);
     MiscTint tint = TintFor(visual.crossTexture, bx, by, bz);
     // Flat - a billboard has no single well-defined face normal to sample a neighbor by; use the block's own light.
     LightSample light = chunk.getLightSample(bx, by, bz);

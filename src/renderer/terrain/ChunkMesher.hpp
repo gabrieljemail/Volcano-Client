@@ -23,6 +23,10 @@ public:
     // Chunk::IsSectionEmpty reports as empty.
     static Mesh MeshChunkSection(const Chunk& chunk, const World& world, const TextureManager& textureManager, int sectionY);
 
+    // Creates the slab buffers now if they don't exist yet. They are otherwise made by the first mesh, which is a race
+    // once several threads mesh: call this on one thread before they start.
+    static void PrepareSlabs();
+
     // Releases the slab buffers. Must be called before the VMA allocator is
     // destroyed (e.g. from VulkanInit::Cleanup()).
     static void Shutdown();

@@ -132,10 +132,12 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
 
     ResourceManager& resources = ResourceManager::Instance();
 
-    // Later sources win a bare-stem collision (item over block), so the
-    // shadowed texture never takes a layer it can't be looked up by.
+    // Later sources win a bare-stem collision (item over block). The block texture isn't dropped: it keeps its own
+    // layer under "<stem>@block" (GetBlockLayerIndex), because a sign's board and its inventory icon, say, are both
+    // "oak_sign" and the board was being drawn with the icon.
     std::vector<PackTexture> textures;
     std::unordered_map<std::string, size_t> stemIndex;
+    std::vector<PackTexture> shadowedBlocks;
     size_t found = 0;
     uint32_t skipped = 0;
     for (const char* subdir : { "assets/minecraft/textures/block", "assets/minecraft/textures/item" })
@@ -160,13 +162,23 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
             auto existing = stemIndex.find(texture.stem);
             if (existing != stemIndex.end())
             {
+                PackTexture shadowed = std::move(textures[existing->second]);
+                shadowed.stem += "@block";
                 textures[existing->second] = std::move(texture);
+                shadowedBlocks.push_back(std::move(shadowed));
                 continue;
             }
             stemIndex[texture.stem] = textures.size();
             textures.push_back(std::move(texture));
         }
     }
+
+    // The array has a hardware limit on its layers (2048 on some GPUs) and what doesn't fit is dropped from the end, so
+    // the block copies go last, the signs' first: a dropped copy only means that block draws with its item's texture,
+    // as every shared name used to.
+    std::stable_partition(shadowedBlocks.begin(), shadowedBlocks.end(),
+        [](const PackTexture& texture) { return texture.stem.find("sign") != std::string::npos; });
+    for (PackTexture& texture : shadowedBlocks) textures.push_back(std::move(texture));
 
     Log::Info("Found " + std::to_string(found) + " texture files");
     if (skipped > 0)
@@ -348,6 +360,12 @@ uint16_t TextureManager::GetLayerIndex(const std::string& textureName) const
         return 0;
     }
     return it->second;
+}
+
+uint16_t TextureManager::GetBlockLayerIndex(const std::string& textureName) const
+{
+    auto it = layerLookup.find(textureName + "@block");
+    return it != layerLookup.end() ? it->second : GetLayerIndex(textureName);
 }
 
 bool TextureManager::HasLayer(const std::string& textureName) const
