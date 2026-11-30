@@ -3,6 +3,7 @@
 #include <stb_image.h>
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -113,6 +114,97 @@ struct PackTexture
     int frameHeight = 0; // Height of frame 0 (animation strips are stacked squares).
 };
 
+constexpr uint32_t MAX_TEXTURE_LAYERS = 2048; // Feature level 11.0 guarantees at least this many array layers.
+constexpr size_t MAX_FLUID_FRAMES = 255;      // The vertex carries the count in 8 bits.
+
+// Item models that pick one texture out of a numbered family by a property the client doesn't track (a clock's time, a
+// compass's angle, a light block's level). Only the frame the model falls back to is ever drawn, so the rest of the
+// family (141 of the pack's ~2000 layers) is left out of the array to make room for the layers added after the pack.
+bool IsUnusedAnimationFrame(const std::string& stem)
+{
+    static constexpr const char* FAMILIES[] = { "clock_", "compass_", "recovery_compass_", "light_" };
+    static constexpr const char* USED[] = { "clock_00", "compass_16", "recovery_compass_16" };
+    for (const char* family : FAMILIES)
+    {
+        size_t length = std::strlen(family);
+        if (stem.size() != length + 2 || stem.compare(0, length, family) != 0) continue;
+        if (!std::isdigit(static_cast<unsigned char>(stem[length])) || !std::isdigit(static_cast<unsigned char>(stem[length + 1]))) continue;
+        for (const char* used : USED) if (stem == used) return false;
+        return true;
+    }
+    return false;
+}
+
+// How a fluid's animated strip plays: its frame height and, in order, the strip frames it shows (a frame the mcmeta
+// holds for longer than its frametime is repeated). Empty when the fluid isn't animated.
+struct FluidSequence
+{
+    int width = 0;
+    int height = 0;
+    int frameHeight = 0;
+    int frameTicks = 1;
+    std::vector<int> frames;
+};
+
+std::optional<FluidSequence> ReadFluidSequence(const char* stem)
+{
+    ResourceManager& resources = ResourceManager::Instance();
+    const std::string path = std::string("assets/minecraft/textures/block/") + stem + ".png";
+    std::optional<std::vector<uint8_t>> bytes = resources.ReadBytes(path);
+    if (!bytes) return std::nullopt;
+
+    FluidSequence result;
+    int channels = 0;
+    if (!stbi_info_from_memory(bytes->data(), static_cast<int>(bytes->size()), &result.width, &result.height, &channels)
+        || result.width <= 0 || result.height <= 0)
+    {
+        return std::nullopt;
+    }
+
+    result.frameHeight = (result.height > result.width && result.height % result.width == 0) ? result.width : result.height;
+    if (auto meta = resources.ReadBytes(path + ".mcmeta"))
+    {
+        nlohmann::json json = nlohmann::json::parse(meta->begin(), meta->end(), nullptr, false);
+        if (json.is_object() && json.contains("animation") && json["animation"].is_object())
+        {
+            const nlohmann::json& animation = json["animation"];
+            if (animation.contains("frametime") && animation["frametime"].is_number_integer())
+                result.frameTicks = std::max(1, animation["frametime"].get<int>());
+            if (animation.contains("height") && animation["height"].is_number_integer())
+                result.frameHeight = std::max(1, animation["height"].get<int>());
+            if (animation.contains("frames") && animation["frames"].is_array())
+            {
+                for (const nlohmann::json& frame : animation["frames"])
+                {
+                    int index = -1, time = result.frameTicks;
+                    if (frame.is_number_integer()) index = frame.get<int>();
+                    else if (frame.is_object() && frame.contains("index") && frame["index"].is_number_integer())
+                    {
+                        index = frame["index"].get<int>();
+                        if (frame.contains("time") && frame["time"].is_number_integer()) time = frame["time"].get<int>();
+                    }
+                    if (index < 0) continue;
+                    int repeats = std::max(1, (time + result.frameTicks / 2) / result.frameTicks);
+                    for (int i = 0; i < repeats; i++) result.frames.push_back(index);
+                }
+            }
+        }
+    }
+
+    int stripFrames = std::max(1, result.height / std::max(result.frameHeight, 1));
+    if (result.frames.empty())
+    {
+        for (int i = 0; i < stripFrames; i++) result.frames.push_back(i);
+    }
+    result.frames.erase(std::remove_if(result.frames.begin(), result.frames.end(),
+        [&](int index) { return index >= stripFrames; }), result.frames.end());
+    if (result.frames.size() > MAX_FLUID_FRAMES) result.frames.resize(MAX_FLUID_FRAMES);
+    if (result.frames.size() < 2) return std::nullopt; // Not animated: the static first frame stays.
+    return result;
+}
+
+constexpr const char* FLUID_STEMS[] = { "water_still", "water_flow", "lava_still", "lava_flow" };
+
 std::string StemOf(const std::string& logicalPath)
 {
     size_t slash = logicalPath.find_last_of('/');
@@ -142,11 +234,17 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
     std::vector<PackTexture> shadowedBlocks;
     size_t found = 0;
     uint32_t skipped = 0;
+    uint32_t unusedFrames = 0;
     for (const char* subdir : { "assets/minecraft/textures/block", "assets/minecraft/textures/item" })
     {
         for (const std::string& path : resources.List(subdir, ".png", false))
         {
             found++;
+            if (IsUnusedAnimationFrame(StemOf(path)))
+            {
+                unusedFrames++;
+                continue;
+            }
             std::optional<std::vector<uint8_t>> bytes = resources.ReadBytes(path);
             int w = 0, h = 0, channels = 0;
             if (!bytes || !stbi_info_from_memory(bytes->data(), static_cast<int>(bytes->size()), &w, &h, &channels) || w <= 0 || h <= 0)
@@ -183,6 +281,10 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
     for (PackTexture& texture : shadowedBlocks) textures.push_back(std::move(texture));
 
     Log::Info("Found " + std::to_string(found) + " texture files");
+    if (unusedFrames > 0)
+    {
+        Log::Info("Left out " + std::to_string(unusedFrames) + " frames of clock, compass and light textures that nothing draws");
+    }
     if (skipped > 0)
     {
         Log::Info("Skipped " + std::to_string(skipped) + " unreadable textures");
@@ -211,13 +313,31 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
     layerSize = size;
     mipLevels = static_cast<uint32_t>(std::bit_width(size));
 
-    // Feature level 11.0 guarantees at least 2048 texture-array layers.
-    constexpr uint32_t maxLayers = 2048;
-    if (textures.size() > maxLayers)
+    // The grass side, the item tints and the fluid frames are added after the pack's own textures, so their layers are
+    // set aside first: the pack can't use up the array and leave them out (which would drop the grass side's tint, the
+    // items' tints and the fluid animation).
+    uint32_t reserved = 0;
     {
-        Log::Error("Too many textures (" + std::to_string(textures.size()) + ") for maxImageArrayLayers "
-            + std::to_string(maxLayers) + "; dropping the last " + std::to_string(textures.size() - maxLayers));
-        textures.resize(maxLayers);
+        bool grassSide = false, grassOverlay = false;
+        for (const PackTexture& texture : textures)
+        {
+            if (texture.stem == "grass_block_side") grassSide = true;
+            else if (texture.stem == "grass_block_side_overlay") grassOverlay = true;
+            if (ClassifyTint(texture.stem).source == TintSource::Grass) reserved++; // Its "_item" copy.
+        }
+        if (grassSide && grassOverlay) reserved++;
+        for (const char* stem : FLUID_STEMS)
+        {
+            if (std::optional<FluidSequence> fluid = ReadFluidSequence(stem)) reserved += static_cast<uint32_t>(fluid->frames.size());
+        }
+    }
+    const uint32_t maxBase = MAX_TEXTURE_LAYERS > reserved ? MAX_TEXTURE_LAYERS - reserved : 0;
+    if (textures.size() > maxBase)
+    {
+        Log::Warn("Too many textures (" + std::to_string(textures.size()) + ") for " + std::to_string(MAX_TEXTURE_LAYERS)
+            + " array layers with " + std::to_string(reserved) + " reserved; dropping the last "
+            + std::to_string(textures.size() - maxBase));
+        textures.resize(maxBase);
     }
 
     array.layerCount = static_cast<uint32_t>(textures.size());
@@ -359,75 +479,33 @@ void TextureManager::AddItemTintLayers(size_t layerBytes)
 // step through them with the clock. Frames the mcmeta holds for longer than its frametime are repeated.
 void TextureManager::AddFluidAnimationLayers(size_t layerBytes)
 {
-    constexpr uint32_t maxLayers = 2048;
-    constexpr size_t maxFrames = 255; // The vertex carries the count in 8 bits.
-    ResourceManager& resources = ResourceManager::Instance();
-
-    for (const char* stem : { "water_still", "water_flow", "lava_still", "lava_flow" })
+    for (const char* stem : FLUID_STEMS)
     {
-        const std::string path = std::string("assets/minecraft/textures/block/") + stem + ".png";
-        std::optional<std::vector<uint8_t>> bytes = resources.ReadBytes(path);
-        if (!bytes) continue;
+        std::optional<FluidSequence> fluid = ReadFluidSequence(stem);
+        if (!fluid) continue; // Not animated: the static first frame stays.
+        if (array.layerCount + fluid->frames.size() > MAX_TEXTURE_LAYERS)
+        {
+            Log::Warn(std::string("No room in the texture array for the ") + stem + " animation; it stays still.");
+            continue;
+        }
 
+        std::optional<std::vector<uint8_t>> bytes = ResourceManager::Instance().ReadBytes(
+            std::string("assets/minecraft/textures/block/") + stem + ".png");
+        if (!bytes) continue;
         int w = 0, h = 0, channels = 0;
         stbi_uc* pixels = stbi_load_from_memory(bytes->data(), static_cast<int>(bytes->size()), &w, &h, &channels, STBI_rgb_alpha);
         if (pixels == nullptr) continue;
 
-        int frameHeight = (h > w && h % w == 0) ? w : h;
-        int frameTicks = 1;
-        std::vector<int> sequence;
-        if (auto meta = resources.ReadBytes(path + ".mcmeta"))
-        {
-            nlohmann::json json = nlohmann::json::parse(meta->begin(), meta->end(), nullptr, false);
-            if (json.is_object() && json.contains("animation") && json["animation"].is_object())
-            {
-                const nlohmann::json& animation = json["animation"];
-                if (animation.contains("frametime") && animation["frametime"].is_number_integer())
-                    frameTicks = std::max(1, animation["frametime"].get<int>());
-                if (animation.contains("height") && animation["height"].is_number_integer())
-                    frameHeight = std::max(1, animation["height"].get<int>());
-                if (animation.contains("frames") && animation["frames"].is_array())
-                {
-                    for (const nlohmann::json& frame : animation["frames"])
-                    {
-                        int index = -1, time = frameTicks;
-                        if (frame.is_number_integer()) index = frame.get<int>();
-                        else if (frame.is_object() && frame.contains("index") && frame["index"].is_number_integer())
-                        {
-                            index = frame["index"].get<int>();
-                            if (frame.contains("time") && frame["time"].is_number_integer()) time = frame["time"].get<int>();
-                        }
-                        if (index < 0) continue;
-                        int repeats = std::max(1, (time + frameTicks / 2) / frameTicks);
-                        for (int i = 0; i < repeats; i++) sequence.push_back(index);
-                    }
-                }
-            }
-        }
-
-        int stripFrames = std::max(1, h / std::max(frameHeight, 1));
-        if (sequence.empty())
-        {
-            for (int i = 0; i < stripFrames; i++) sequence.push_back(i);
-        }
-        sequence.erase(std::remove_if(sequence.begin(), sequence.end(), [&](int index) { return index >= stripFrames; }), sequence.end());
-        if (sequence.size() > maxFrames) sequence.resize(maxFrames);
-
-        if (sequence.size() < 2 || array.layerCount + sequence.size() > maxLayers)
-        {
-            stbi_image_free(pixels); // Not animated (or no room for it): the static first frame stays.
-            continue;
-        }
-
+        const size_t frameHeight = static_cast<size_t>(fluid->frameHeight);
         const uint32_t firstLayer = array.layerCount;
-        array.rgbaPixels.resize(layerBytes * (firstLayer + sequence.size()));
-        for (size_t frame = 0; frame < sequence.size(); frame++)
+        array.rgbaPixels.resize(layerBytes * (firstLayer + fluid->frames.size()));
+        for (size_t frame = 0; frame < fluid->frames.size(); frame++)
         {
             uint8_t* out = array.rgbaPixels.data() + (static_cast<size_t>(firstLayer) + frame) * layerBytes;
-            const size_t top = static_cast<size_t>(sequence[frame]) * static_cast<size_t>(frameHeight);
+            const size_t top = static_cast<size_t>(fluid->frames[frame]) * frameHeight;
             for (uint32_t y = 0; y < layerSize; y++)
             {
-                size_t sy = top + static_cast<size_t>(y) * static_cast<size_t>(frameHeight) / layerSize;
+                size_t sy = top + static_cast<size_t>(y) * frameHeight / layerSize;
                 for (uint32_t x = 0; x < layerSize; x++)
                 {
                     size_t sx = static_cast<size_t>(x) * static_cast<size_t>(w) / layerSize;
@@ -437,10 +515,10 @@ void TextureManager::AddFluidAnimationLayers(size_t layerBytes)
         }
         stbi_image_free(pixels);
 
-        array.layerCount = firstLayer + static_cast<uint32_t>(sequence.size());
+        array.layerCount = firstLayer + static_cast<uint32_t>(fluid->frames.size());
         layerLookup[stem] = static_cast<uint16_t>(firstLayer);
-        animations[stem] = { static_cast<uint16_t>(firstLayer), static_cast<uint8_t>(sequence.size()),
-            static_cast<uint8_t>(std::min(frameTicks, 255)) };
+        animations[stem] = { static_cast<uint16_t>(firstLayer), static_cast<uint8_t>(fluid->frames.size()),
+            static_cast<uint8_t>(std::min(fluid->frameTicks, 255)) };
     }
 }
 

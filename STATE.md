@@ -252,6 +252,9 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 
 [x] `Performance.GPUPriority` (2 normal, 3 above normal, 4 high; Windows): asks the GPU scheduler to favour this process (`OS::SetGpuPriority`, D3DKMTSetProcessSchedulingPriorityClass). Accepted without admin on the dev machine; no measurable FPS change when Volcano was the only GPU user (about 169 FPS before, 165 to 172 after). Not in the settings screen.
 
+[x] Texture array budget: the pack has about 2065 block and item textures against the 2048-layer limit, which left no room for the layers added after it (grass side tint, item tints, fluid animation frames), so the fluid animation never loaded. `TextureManager` now leaves out 141 frames of the clock, compass, recovery compass and light item families that nothing draws (only clock_00, compass_16 and recovery_compass_16 are used) and reserves layers for the added ones first; 7 block copies of shared names still drop. Fluid animation therefore runs for the first time, **untested live**.
+[x] Slab size: `Graphics.SlabSize.MaxScalePercent` defaulted to 100, so the render-distance scaling never raised a slab above its base and the 32 MB non-cubic slab ran out at large render distances, leaving most sections unmeshed. The default is now 6400 (a ceiling; slabs only commit what they use). An existing settings.json keeps its stored 100 until edited.
+
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.
 [x] Drop key: tap drops one item, hold (0.35 s) or Ctrl drops the stack (`DropKey.hpp`). Not tested against a server yet.

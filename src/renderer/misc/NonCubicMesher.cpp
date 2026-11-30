@@ -31,6 +31,12 @@ static std::unique_ptr<SlabBuffer> translucentVertexSlab;
 static std::unique_ptr<SlabBuffer> translucentIndexSlab;
 static bool slabsInitialized = false;
 
+// How far the scaling below may take a slab past its base size, in percent. A slab only commits memory as meshes need
+// it (and stops while the system is low on RAM), so this is a ceiling, not an allocation: 6400% covers the 52x of a render
+// distance of 32 against the reference of 4. At 100 (the old default) the scaling never did anything, and the slab
+// ran out of room at any large render distance.
+static constexpr uint32_t DEFAULT_MAX_SCALE_PERCENT = 6400;
+
 // Scales this mesher's base slab size by how many chunk columns
 // Graphics.RenderDistance actually loads - (2*RD+1)^2, the same square-view
 // accounting vanilla's own simulation distance uses
@@ -46,8 +52,8 @@ static uint64_t SlabSizeForRenderDistance(const std::string& baseSizeMBKey, uint
         ? std::get<uint32_t>(config->Get("Graphics.SlabSize.ReferenceRenderDistance", uint32_t{4}))
         : 4;
     uint32_t maxScalePercent = config
-        ? std::get<uint32_t>(config->Get("Graphics.SlabSize.MaxScalePercent", uint32_t{100}))
-        : 100;
+        ? std::get<uint32_t>(config->Get("Graphics.SlabSize.MaxScalePercent", uint32_t{DEFAULT_MAX_SCALE_PERCENT}))
+        : DEFAULT_MAX_SCALE_PERCENT;
 
     double columns = (2.0 * renderDistance + 1.0) * (2.0 * renderDistance + 1.0);
     double referenceColumns = (2.0 * referenceRenderDistance + 1.0) * (2.0 * referenceRenderDistance + 1.0);
