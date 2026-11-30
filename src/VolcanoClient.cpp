@@ -35,6 +35,7 @@ import Volcano;
 #include "audio/MusicController.hpp"
 #include "renderer/misc/ItemRenderer.hpp"
 #include "renderer/particle/ParticleSystem.hpp"
+#include "LaunchOptions.hpp"
 #include "renderer/RenderThread.hpp"
 #include "renderer/engine/RenderEngine.hpp"
 #include "renderer/SplashScreen.hpp"
@@ -105,7 +106,10 @@ int main(int argc, char** argv)
     // Everything below addresses resources/ relative to the working
     // directory, and shortcuts/file associations don't guarantee it is the
     // exe's folder - anchor it once, up front.
+    std::string launchDirectory;
     {
+        std::error_code ignored;
+        launchDirectory = std::filesystem::current_path(ignored).string(); // A relative -s is relative to this.
         std::filesystem::path exeDir = std::filesystem::path(Volcano::Platform::OS::GetExecutablePath()).parent_path();
         if (!exeDir.empty()) std::filesystem::current_path(exeDir);
     }
@@ -127,6 +131,9 @@ int main(int argc, char** argv)
     // Let's keep this just for fun.
     Volcano::Log::Info("Hello, World!");
 
+    Volcano::LaunchOptions launchOptions = Volcano::LaunchOptions::Parse(argc, argv, launchDirectory);
+    for (const std::string& problem : launchOptions.problems) Volcano::Log::Error("[ARGS] " + problem);
+
     if (standardOut)
     {
         // Cool terminal effects.
@@ -137,7 +144,7 @@ int main(int argc, char** argv)
 
     // Initialize global state.
     Volcano::Application state{};
-    state.LoadSettings();
+    state.LoadSettings(launchOptions.settingsFile, launchOptions.overrides);
 
     // Resource packs must exist before any asset read.
     Volcano::ResourceManager resourceManager(&state);
@@ -554,6 +561,13 @@ int main(int argc, char** argv)
     // This class will show the main menu once onboarding is done or it shouldn't be shown.
     Volcano::Onboarding onboarding(&state, mainMenuScreen);
     modLoader.Fire(Volcano::EventType::RENDER_START);
+
+    // -j server:host[:port]: connect right away, as the Connect button would.
+    if (!launchOptions.autoJoinServer.empty())
+    {
+        Volcano::Log::Info("Auto-joining " + launchOptions.autoJoinServer);
+        connectToServer(launchOptions.autoJoinServer);
+    }
 
     // This is now the frame loop itself (see RenderThread::RunFrame - it
     // calls glfwPollEvents() internally as the first step of PollInputs)
