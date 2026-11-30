@@ -72,6 +72,9 @@ public:
     // Moves, resizes, hides or shows a widget. Takes effect on the next frame.
     void SetLayout(const std::string& id, const WidgetLayout& layout);
     void ResetLayout(const std::string& id);
+    // Builds the widget's box again on the next Update, for when what it
+    // draws from changed (a setting).
+    void RequestRebuild(const std::string& id);
 
     // hud.json: { "widgets": { "<id>": { "anchor", "pivot", "x", "y", "scale", "visible" } } }. Loading keeps what is
     // there for widgets registered later, so call it before or after registering. Saving writes every widget.

@@ -1,5 +1,6 @@
 #include "CombatSounds.hpp"
 #include "InteractionManager.hpp"
+#include "../audio/SoundCategory.hpp"
 #include "../audio/SoundRegistry.hpp"
 #include <algorithm>
 #include <random>
@@ -39,8 +40,9 @@ void CombatSounds::PlayVariant(const std::string& base, float volume, float pitc
     const std::string& sound = variants[std::uniform_int_distribution<size_t>(0, variants.size() - 1)(gen)];
 
     float pitch = 1.0f + (unit(gen) - unit(gen)) * pitchSpread;
-    float masterVolume = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Volume", 100u))) / 100.0f;
-    state->soundRegistry->Play(state->audioManager, sound, volume * masterVolume, pitch);
+    float scaled = volume
+        * SoundCategories::Volume(state->config, SoundCategory::Players);
+    state->soundRegistry->Play(state->audioManager, sound, scaled, pitch);
 }
 
 void CombatSounds::PlayAttack(AttackType type, bool fullStrength)

@@ -242,6 +242,13 @@ std::optional<EntityHit> RaycastEntities(Application* state, const glm::vec3& or
 InteractionManager::InteractionManager(Application* application)
     : state(application)
 {
+    RefreshSelectionStyle();
+}
+
+void InteractionManager::RefreshSelectionStyle()
+{
+    selectionStyleVersion = state->config->GetVersion();
+
     // Config::Get returns a ConfigValue (std::variant<std::string,uint32_t,
     // bool>), not a raw number - every setting here is stored as uint32_t,
     // so it needs unwrapping via std::get before it can go anywhere near a
@@ -269,6 +276,10 @@ InteractionManager::InteractionManager(Application* application)
 
 void InteractionManager::Update(bool inputAllowed)
 {
+    if (state->config->GetVersion() != selectionStyleVersion)
+    {
+        RefreshSelectionStyle();
+    }
     RefreshHeldItems();
     RefreshReach();
 
@@ -728,15 +739,21 @@ void InteractionManager::DispatchUse()
         // Block items share their block's name ("stone" -> stone), which is
         // enough to predict the common case; anything else just waits for
         // the server.
+        BlockRegistry::PlacementContext placement = PlacementFor(*targetedBlock);
         int32_t predictedStateId = -1;
         const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(mainhand.itemId);
-        if (item != nullptr) predictedStateId = BlockRegistry::DefaultStateIdForName(item->name);
+        if (item != nullptr)
+        {
+            predictedStateId = BlockRegistry::PlacementStateIdForName(
+                item->name, placement);
+        }
 
         // The offhand takes the click (a shield with a sword in hand) without
         // placing anything against the block first.
         if (!offhandInteractible)
         {
-            PlaceBlockEvent{ targetedBlock->position, targetedBlock->face, hand, predictedStateId }.Dispatch(state);
+            PlaceBlockEvent{ targetedBlock->position, targetedBlock->face, hand,
+                predictedStateId, placement.cursor }.Dispatch(state);
         }
         // A placed block ends the click; anything else (armor, food, a
         // shield) falls through to its own use, as vanilla's PASS does.
@@ -760,6 +777,11 @@ void InteractionManager::UseHeldItem()
 
     const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(held.itemId);
     ItemBehavior behavior = ItemBehaviorFor(item);
+
+    // The last bite isn't confirmed yet: its stack and hunger are stale.
+    bool consumable = behavior.action == UseAction::Eat
+        || behavior.action == UseAction::Drink;
+    if (consumable && WaitingForConsume()) return;
 
     // Nothing to eat at full hunger (creative can always eat, like vanilla's
     // invulnerable abilities).
@@ -806,6 +828,7 @@ void InteractionManager::UpdateUsingItem(bool inputAllowed)
         double elapsedTicks = std::chrono::duration<double>(std::chrono::steady_clock::now() - usingState->startTime).count() * 20.0;
         if (elapsedTicks >= static_cast<double>(usingState->useTicks))
         {
+            BeginConsumeWait();
             usingState.reset();
             PublishUsing();
             return;
@@ -821,6 +844,79 @@ void InteractionManager::UpdateUsingItem(bool inputAllowed)
     {
         StopUsingItem();
     }
+}
+
+BlockRegistry::PlacementContext InteractionManager::PlacementFor(
+    const TargetedBlock& target) const
+{
+    BlockRegistry::PlacementContext placement;
+    placement.face = target.face;
+    placement.look = lookDirection;
+
+    // Where the ray met the block, which is what the server reads slab and
+    // stair halves from. The clicked face's own axis is exact, not rounded.
+    glm::vec3 hit = lookOrigin + lookDirection * target.distance;
+    placement.cursor = glm::clamp(hit - glm::vec3(target.position),
+        glm::vec3(0.0f), glm::vec3(1.0f));
+    if (target.face.x != 0) placement.cursor.x = target.face.x > 0 ? 1.0f : 0.0f;
+    if (target.face.y != 0) placement.cursor.y = target.face.y > 0 ? 1.0f : 0.0f;
+    if (target.face.z != 0) placement.cursor.z = target.face.z > 0 ? 1.0f : 0.0f;
+    return placement;
+}
+
+void InteractionManager::BeginConsumeWait()
+{
+    bool consumes = usingState->action == UseAction::Eat
+        || usingState->action == UseAction::Drink;
+    // Creative never uses the item up, so there is nothing to wait for.
+    if (!consumes || state->canInstabuild.load(std::memory_order_relaxed))
+    {
+        return;
+    }
+
+    int32_t food;
+    {
+        std::lock_guard<std::mutex> lock(state->healthMutex);
+        food = state->food;
+    }
+    const ItemRegistry::ItemTypeInfo* item =
+        ItemRegistry::Lookup(usingState->itemId);
+    bool restoresFood = usingState->action == UseAction::Eat
+        && item != nullptr && item->foodPoints > 0 && food < 20;
+
+    pendingConsume = PendingConsume{
+        usingState->hand, usingState->itemId, usingState->hotbarSlot,
+        HeldItem(usingState->hand).count, food, restoresFood,
+        std::chrono::steady_clock::now() };
+}
+
+bool InteractionManager::WaitingForConsume()
+{
+    if (!pendingConsume.has_value()) return false;
+    const PendingConsume& pending = *pendingConsume;
+
+    // The slot it was eaten from, even if the player has moved on from it.
+    ItemStack stack = pending.hand == Hand::Main
+        ? state->inventory.hotbar.Get(pending.hotbarSlot)
+        : state->inventory.offhand.Get(0);
+    bool stackChanged = stack.itemId != pending.itemId
+        || stack.count != pending.countBefore;
+
+    int32_t food;
+    {
+        std::lock_guard<std::mutex> lock(state->healthMutex);
+        food = state->food;
+    }
+    bool foodConfirmed = !pending.expectsFood || food != pending.foodBefore;
+    bool timedOut = std::chrono::steady_clock::now() - pending.since
+        >= CONSUME_TIMEOUT;
+
+    if ((stackChanged && foodConfirmed) || timedOut)
+    {
+        pendingConsume.reset();
+        return false;
+    }
+    return true;
 }
 
 void InteractionManager::PublishUsing()
@@ -862,6 +958,9 @@ void InteractionManager::RaycastSelection()
     Quat3 normalized{direction.x, direction.y, direction.z};
     Normalize(normalized);
     direction = glm::vec3(normalized.x, normalized.y, normalized.z);
+
+    lookOrigin = origin;
+    lookDirection = direction;
 
     // Whichever the ray reaches first wins
     std::optional<TargetedBlock> blockHit = RaycastBlocks(state, origin, direction, blockReachDistance);

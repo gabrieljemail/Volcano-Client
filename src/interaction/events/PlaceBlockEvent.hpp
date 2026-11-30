@@ -26,18 +26,12 @@ struct PlaceBlockEvent {
     glm::ivec3 face;
     Hand hand;
     int32_t predictedStateId = -1;
+    // Where on the clicked block the ray hit, 0..1 on each axis (the
+    // server picks top or bottom slabs and stairs from it).
+    glm::vec3 cursor{0.5f};
 
     void Dispatch(Application* state) const
     {
-        // Cursor: where within `face` the click landed, 0..1 on each axis.
-        // RaycastBlocks doesn't track the exact 3D hit point (only the
-        // distance along the ray), so this approximates "dead center of the
-        // clicked face" instead of real per-pixel precision
-        glm::vec3 cursor(0.5f, 0.5f, 0.5f);
-        if (face.x != 0) cursor.x = face.x > 0 ? 1.0f : 0.0f;
-        if (face.y != 0) cursor.y = face.y > 0 ? 1.0f : 0.0f;
-        if (face.z != 0) cursor.z = face.z > 0 ? 1.0f : 0.0f;
-
         SendBlockPlace(state, hand, position, face, cursor);
         SendArmAnimation(state, hand);
 

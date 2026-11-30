@@ -3,6 +3,7 @@
 #define VOLCANO_BLOCK_SOUNDS_H
 
 #include <string>
+#include "SoundCategory.hpp"
 #include "../ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -38,10 +39,15 @@ public:
     void SetUnderwaterLoop(bool active);
 
 private:
-    void PlayFile(const std::string& name, float volume, float pitch, bool loop = false);
-    void PlayVariant(const std::string& base, int count, float volume, float pitch);
+    // Steps and water movement are the player's (Players), digging is Blocks
+    // and the underwater ambience is Ambient.
+    void PlayFile(const std::string& name, float volume, float pitch,
+        SoundCategory category, bool loop = false);
+    void PlayVariant(const std::string& base, int count, float volume,
+        float pitch, SoundCategory category);
     std::string MaterialFor(const Block& block) const;
-    void Play(const char* folder, const Block& block, float volume, float pitch, bool randomPitch);
+    void Play(const char* folder, const Block& block, float volume,
+        float pitch, bool randomPitch, SoundCategory category);
 
     Application* state;
 };

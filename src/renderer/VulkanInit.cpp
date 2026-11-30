@@ -1352,7 +1352,7 @@ void Init(Application* state)
         .set_app_version(APP_VERSION)
         .set_engine_name(ENGINE_NAME)
         .set_engine_version(ENGINE_VERSION)
-        .require_api_version(1, 1, 0)
+        .require_api_version(1, 0, 0)
         // .request_validation_layers()
         .build();
 

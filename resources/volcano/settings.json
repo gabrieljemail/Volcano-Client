@@ -1,0 +1,266 @@
+{
+	"Graphics.GUIScale": {
+		"label": "GUI Scale",
+		"tooltip": "Makes the text and buttons on your screen bigger or smaller. This follows your resolution by default."
+	},
+	"Graphics.FOV": {
+		"label": "FOV",
+		"tooltip": "Your field of view, in degrees. A higher value shows more stuff around you, but may cause motion sickness and makes aim harder. A lower value zooms things in."
+	},
+	"Graphics.FOVEffects": {
+		"label": "FOV Effects",
+		"tooltip": "How much your FOV is affected by your movement, like sprinting."
+	},
+	"Graphics.ViewBobbing": {
+		"label": "View Bobbing",
+		"tooltip": "Sways your hand and camera to simulate human walking/running."
+	},
+	"Graphics.BodyView": {
+		"label": "Body View (Deprecated)",
+		"tooltip": "Shows your whole body as others see you in third-person. Makes your camera slightly higher.\n\nON - Shows your body.\nOFF - Shows the hand model like normal."
+	},
+	"Graphics.DamageTilt": {
+		"label": "Damage Tilt",
+		"tooltip": "How much your camera tilts when you get hurt."
+	},
+	"Graphics.HandScale": {
+		"label": "Hand Scale",
+		"tooltip": "Size of the held item and hand in first person."
+	},
+	"Graphics.LeftHanded": {
+		"label": "Left Handed",
+		"tooltip": "Swaps your main hand and off hand. The held item and hand move to the left side.\n\nON - The main hand is on the left and the off hand is on the right.\nOFF - Your main hand is on the right and your off hand is on the left."
+	},
+	"Graphics.ExpandesStatusEffects": {
+		"label": "Expanded Status Effects",
+		"tooltip": "Shows more information about status effects on the HUD, such as their name, tier, and exact lifetime.\n\nON - Shows status effect names, tiers, and times on the bottom left.\nOFF - Shows status effect icons and progress bars on the top right."
+	},
+	"Graphics.Brightness": {
+		"label": "Brightness",
+		"tooltip": "Changes the minimum brightness of the world, making dark areas like caves brighter or darker. Also changes the skybox gradient to match."
+	},
+	"Graphics.RenderDistance": {
+		"label": "Render Distance",
+		"tooltip": "How far away you can see, in chunks (16x16 block squares). Higher values cost a lot of memory, FPS, and network usage."
+	},
+	"Graphics.Clouds": {
+		"label": "Clouds",
+		"tooltip": "Draws happy little clouds in the sky! Controlled client-side.\n\nOFF - Turns off cloud rendering.\nFAST - Draws flat clouds.\nFANCY - Draws 3D clouds."
+	},
+	"Graphics.BiomeBlend": {
+		"label": "Biome Blend",
+		"tooltip": "Smooths the color of grass, leaves, and water where two biomes meet, so there are no hard lines between a swamp and a forest. Higher values look softer but take longer to build chunks.\n\n0 - No blending, with sharp color edges at biome borders.\n2 - A good balance, and the default.\n7 - The softest, and the slowest.\n\nThis is the radius, in blocks, that tint colors are averaged over (an average over a (2r+1)² area per vertex), so the cost grows with the square of the value. It's applied when chunks are meshed, so already built chunks update as they're rebuilt."
+	},
+	"Graphics.CloudHeight": {
+		"label": "Cloud Height",
+		"tooltip": "How high up the clouds float, in blocks. Vanilla uses 192. Lower clouds are easier to fly into, and higher ones stay out of the way of tall builds.\n\nThis only moves the cloud layer's Y level. It has no effect when Clouds is Off."
+	},
+	"Graphics.WeatherRadius": {
+		"label": "Rain Distance",
+		"tooltip": "How far around you rain and snow are drawn, in blocks. Lower values show fewer raindrops, which helps FPS during storms, but you may notice a ring where the rain stops.\n\nThe weather pass draws one column of falling precipitation per block within this radius, so the work grows with the square of it. Valid values are 3 to 10."
+	},
+	"Graphics.Nametags": {
+		"label": "Nametags",
+		"tooltip": "Shows the names floating over players' heads. Turn it off for screenshots or if the names get in your way.\n\nON - Names show above players.\nOFF - No nametags are drawn at all."
+	},
+	"Graphics.BlockSelection.Outline.Red": {
+		"label": "Outline Red",
+		"tooltip": "How much red is in the outline drawn around the block you're looking at. Mixing Red, Green, and Blue makes any color you like. 0 is none and 255 is the most.\n\nThe default outline is black."
+	},
+	"Graphics.BlockSelection.Outline.Green": {
+		"label": "Outline Green",
+		"tooltip": "How much green is in the outline drawn around the block you're looking at. 0 is none and 255 is the most."
+	},
+	"Graphics.BlockSelection.Outline.Blue": {
+		"label": "Outline Blue",
+		"tooltip": "How much blue is in the outline drawn around the block you're looking at. 0 is none and 255 is the most."
+	},
+	"Graphics.BlockSelection.Outline.Alpha": {
+		"label": "Outline Opacity",
+		"tooltip": "How solid the outline is. 100% is a fully solid line, and 0% makes it invisible.\n\nThe value is stored as a percentage and drawn with straight alpha over the world. Colors apply immediately, with no restart."
+	},
+	"Graphics.BlockSelection.Fill.Red": {
+		"label": "Fill Red",
+		"tooltip": "How much red is in the soft tint painted on the face of the block you're looking at. 0 is none and 255 is the most.\n\nThe default fill is white at a low opacity."
+	},
+	"Graphics.BlockSelection.Fill.Green": {
+		"label": "Fill Green",
+		"tooltip": "How much green is in the tint painted on the face of the block you're looking at. 0 is none and 255 is the most."
+	},
+	"Graphics.BlockSelection.Fill.Blue": {
+		"label": "Fill Blue",
+		"tooltip": "How much blue is in the tint painted on the face of the block you're looking at. 0 is none and 255 is the most."
+	},
+	"Graphics.BlockSelection.Fill.Alpha": {
+		"label": "Fill Opacity",
+		"tooltip": "How strong the tint is. 0% turns the fill off so only the outline shows.\n\nThe value is stored as a percentage and drawn with straight alpha over the world."
+	},
+	"Graphics.PreferredRenderer": {
+		"label": "Renderer",
+		"tooltip": "Which graphics system the game uses to draw. Vulkan is the newest and the default. Direct3D 11 is older, and is there for computers where Vulkan drivers are missing or broken. Only change this if the game won't start or looks broken.\n\nYou have to restart the game for this to apply. If the chosen one fails to start, the other is tried automatically. The same choice can be made for one run with -r on the command line. There is no shadow pass on Direct3D 11, so Shadows do nothing there."
+	},
+	"Controls.ScrollDirection": {
+		"label": "Invert Hotbar Scroll",
+		"tooltip": "Flips which way the mouse wheel moves your hotbar selection.\n\nOFF - Scrolling down moves to the next slot.\nON - Scrolling down moves to the previous slot."
+	},
+	"Graphics.PlantDistance": {
+		"label": "Plant Distance",
+		"tooltip": "How far away grass, flowers, and ferns are drawn. Faraway plants just disappear, which looks a little bare but gives you more FPS. Lower values are faster.\n\n100% - Plants are drawn as far as you can see.\n50% - Plants are drawn halfway out, then the ground is bare past that.\n\nThis is a share of your render distance, rounded up to whole chunks. The plants are the last indices of each section's cutout mesh, so far sections just draw a shorter index range, with no extra geometry built. They still cast shadows even when they aren't drawn."
+	},
+	"Graphics.Particles": {
+		"label": "Particles",
+		"tooltip": "How many particles show up, like smoke, bubbles, and the little bits that fly off a block when you break it. Fewer particles helps if your FPS drops during big fights or explosions.\n\nALL - Every particle is drawn.\nDECREASED - Only about a third of them are drawn.\nMINIMAL - Only about a tenth of them are drawn.\n\nThe server is told your choice too (the particle status in the Client Information packet), so well-behaved servers send fewer to begin with. The rest are thinned out on the client at spawn time, to 100%, 33%, or 10% of requests."
+	},
+	"Graphics.SmoothLighting": {
+		"label": "Smooth Lighting",
+		"tooltip": "Makes light fade softly across blocks instead of looking blocky. It's the difference between a cave that feels natural and one that looks like a checkerboard.\n\nON - Light blends smoothly across each face.\nOFF - Every face gets one flat light level.\n\nThis changes the mesh, so chunks only update as they get rebuilt. Light is averaged per corner from the open blocks around it when the section is meshed. Off uses the face's own light for all four corners. Per-corner ambient occlusion is computed either way."
+	},
+	"Graphics.Specular": {
+		"label": "Specular",
+		"tooltip": "The shiny glint of the sun and moon on water, glass, ice, and metal blocks. A higher value makes things look wetter and shinier. 0 turns it off completely.\n\nOn water it's a Blinn-Phong highlight (exponent 160) plus a Fresnel-style sky reflection (power 4) toward the horizon color, both scaled by this value and by the sky light at that spot. Water ripples are a few summed sines on the normal, so there are no extra textures."
+	},
+	"Graphics.Lighting": {
+		"label": "Lighting",
+		"tooltip": "Turns the lighting system on or off. Off makes everything fully bright, so caves look like daytime. This is mostly useful for building or debugging.\n\nON - Light levels, the day and night cycle, and torches all work like normal.\nOFF - Everything is fully lit and ignores light levels.\n\nThe G key flips this in-game. It also turns off the specular term, since that needs light to reflect."
+	},
+	"Graphics.Shadows.Enabled": {
+		"label": "Shadows (Experimental)",
+		"tooltip": "The sun casts shadows from trees, hills, mobs, and players! This makes the world look much nicer, but it makes your GPU work a lot harder. If your FPS tanks, turn this off first.\n\nON - Shadows are drawn during the day.\nOFF - No shadows, and no extra GPU work.\n\nThe view distance out to Shadow Distance is split into three cascades fitted to the camera frustum, each drawn depth-only into one layer of an array texture. Receivers pick the tightest cascade covering the pixel and sample it with PCF. Shadows only darken the sky-light term, so torches and other block light are never shadowed. Water doesn't cast. Only the sun casts, and the map isn't drawn at night."
+	},
+	"Graphics.Shadows.Resolution": {
+		"label": "Shadow Resolution",
+		"tooltip": "How sharp the shadows look. Low values make shadow edges blurry and blocky, while high values make them crisp but use a lot more memory and GPU time.\n\n512 - Blurry, but cheap.\n1024 - A good balance.\n2048 - Sharp.\n4096 - Very sharp, for powerful graphics cards.\n\nThis is the size of each cascade's depth map, in texels per side. Memory and fill cost grow with the square of it, and with three cascades there are three layers of that size."
+	},
+	"Graphics.Shadows.Distance": {
+		"label": "Shadow Distance",
+		"tooltip": "How far away from you shadows are drawn, in blocks. Past this distance the ground is lit without shadows.\n\nA short distance gives you sharper shadows nearby for the same resolution. A long distance covers more of the world, but spreads the same pixels over a bigger area, so shadows get blurrier.\n\nThe three cascades split this range, so the near map covers a small tight area and the far one covers the rest. Entity shadow casters are limited to 96 blocks no matter what this is set to."
+	},
+	"Graphics.Shadows.RecomputeOn": {
+		"label": "Shadow Updates",
+		"tooltip": "How often the shadows get redrawn. Shadows don't need to be redone every single frame, so skipping some saves a lot of GPU time, but moving shadows will look a bit choppy.\n\nEVERY FRAME - Smoothest, and the most expensive.\nCLIENT TICK - 20 times a second. Much cheaper, but shadows move in small steps.\nSERVER TICK - Follows the server's tick rate, so it's slower if the server is lagging.\n\nBetween redraws the last shadow map is kept and sampled with its own matrix, so it stays anchored to the world instead of sliding with your camera. Only the depth pass is skipped, the lookups in the shaders still run every frame."
+	},
+	"Graphics.TargetFPS": {
+		"label": "Max FPS",
+		"tooltip": "The highest number of frames per second the game will draw. A lower limit saves power and keeps your computer cooler, which is great for laptops. Drag the slider all the way to the right for Unlimited.\n\nIf VSync is on, your monitor's refresh rate is a limit too, so a 60 Hz monitor won't show more than 60 FPS even if this is higher.\n\nUnlimited is the slider's maximum value and skips the frame limiter's wait entirely, so the CPU never rests between frames."
+	},
+	"Graphics.VSync": {
+		"label": "VSync",
+		"tooltip": "Makes the game wait for your monitor before showing each frame. This stops the screen from tearing, where the picture looks sliced in half during fast movement.\n\nON - No tearing, but a little more input lag.\nOFF - The lowest input lag, but you may see tearing.\n\nON uses the FIFO present mode and OFF uses IMMEDIATE, never MAILBOX. Changing it rebuilds the swapchain right away. Whatever the driver actually gave you is logged at startup as the present mode."
+	},
+	"Graphics.BufferCount": {
+		"label": "Buffering",
+		"tooltip": "How many finished pictures the game keeps ready to show on your screen. More can make the framerate smoother when it jumps around, but your mouse feels a tiny bit slower.\n\nDOUBLE - Less input lag, a bit less smooth when frames take different amounts of time.\nTRIPLE - Smoother frame pacing, slightly more input lag.\n\nThis is the swapchain's image count, 2 or 3. With VSync on, a third image lets the CPU start the next frame instead of waiting for a free one. With VSync off it matters much less."
+	},
+	"Graphics.IndirectDraw": {
+		"label": "Indirect Draw",
+		"tooltip": "A trick that lets the game draw the world with far fewer commands, so your CPU has less to do. Leave this on unless the terrain looks broken.\n\nON - Faster, with less CPU use.\nOFF - Slower, but the old way works on any graphics card. Try this if you see missing or glitched terrain.\n\nWhen both multiDrawIndirect and drawIndirectFirstInstance are supported, each list of chunk sections is drawn with one multi-draw indirect call. Otherwise, or with this off, it falls back to one draw call per section."
+	},
+	"Graphics.MeshWorkers": {
+		"label": "Mesh Workers",
+		"tooltip": "How many CPU threads build the 3D shapes of the world as chunks load. More workers load the terrain faster, but leave less CPU for your other programs. Auto is fine for almost everyone.\n\nThis only takes effect the next time you join a world.\n\nAuto picks your logical core count minus two, clamped to 1 through 6, which leaves room for the render and network threads. The meshing thread stays the master and submits sections to the pool, which look up their chunk when the job actually runs, so a section that was unloaded in the meantime is just skipped."
+	},
+	"Debug.EntityTags": {
+		"label": "Debug Entity Tags",
+		"tooltip": "Shows a floating tag above every mob, item, and entity with its type and exact coordinates. It's meant for people making mods or finding bugs.\n\nON - Every entity gets a tag.\nOFF - Only players have tags, showing their names, like vanilla."
+	},
+	"Graphics.EntityOcclusionCulling": {
+		"label": "Entity Occlusion",
+		"tooltip": "Skips drawing mobs and items that are hidden behind terrain, like a cow on the other side of a hill. This saves some FPS, but it's off for now because mobs were sometimes vanishing when they shouldn't.\n\nON - Hidden entities aren't drawn.\nOFF - Everything in range is drawn, even through walls you can't see through.\n\nThe test runs on the CPU, checking each entity's bounding box against a snapshot of the terrain's occlusion, with no GPU queries. Entities with a name above them are never culled."
+	},
+	"Window.Mode": {
+		"label": "Mode",
+		"tooltip": "How the game sits on your screen.\n\nWINDOWED - A normal window you can move and resize.\nBORDERLESS - Fills the whole screen with no borders, and switching to other apps is instant.\nFULLSCREEN - The game takes over your display for the lowest input lag, but switching apps takes a moment.\n\nFullscreen changes the monitor's actual display mode, which is why it blinks when it starts. Borderless never changes the display mode and is composited by the desktop window manager along with everything else, which adds a little latency."
+	},
+	"Window.FullscreenMode": {
+		"label": "Fullscreen",
+		"tooltip": "The screen size and refresh rate used in Fullscreen mode. Higher numbers look sharper and smoother, but are harder for your computer to run. Desktop keeps whatever your screen is already using, so nothing flickers.\n\nThe list comes straight from your monitor, so you can't pick something it can't show. This saves three keys (width, height, and refresh rate). The mode must match one in the monitor's list exactly, since GLFW would otherwise silently choose the closest one. If it doesn't match, the desktop mode is used."
+	},
+	"Window.Width": {
+		"label": "Windowed Width",
+		"tooltip": "How wide the window is, in pixels, when you're in Windowed mode. Type a number and press Enter to apply it.\n\nIt can be anything from 320 to 7680. Fullscreen and Borderless ignore it."
+	},
+	"Window.Height": {
+		"label": "Windowed Height",
+		"tooltip": "How tall the window is, in pixels, when you're in Windowed mode. Type a number and press Enter to apply it.\n\nIt can be anything from 240 to 4320. Fullscreen and Borderless ignore it."
+	},
+	"Audio.Volume": {
+		"label": "Master Volume",
+		"tooltip": "The overall loudness of everything the game plays: footsteps, mobs, music, and menu clicks. Lower this if the game is too loud, or raise it if you can't hear anything.\n\nEvery other volume is multiplied by this one, so turning it down also turns the music down."
+	},
+	"Audio.Music.Volume": {
+		"label": "Music",
+		"tooltip": "How loud the background music is, compared to everything else. Set it to 0 to turn the music off while keeping the sound effects.\n\nThis is multiplied with Master Volume, so 40% music at 50% master plays at 20% of full."
+	},
+	"Audio.Records.Volume": {
+		"label": "Jukebox",
+		"tooltip": "How loud music discs are when a server plays them, like from a jukebox. Set it to 0 to silence them without touching the background music.\n\nThis is the server's \"records\" sound category (id 2), multiplied with Master Volume."
+	},
+	"Audio.Weather.Volume": {
+		"label": "Weather",
+		"tooltip": "How loud rain and thunder are. Turn it down if the rain gets annoying, or up if you want a really stormy feeling.\n\nThis covers the client's own rain sounds and any sounds a server sends in the \"weather\" category (id 3), multiplied with Master Volume."
+	},
+	"Audio.Blocks.Volume": {
+		"label": "Blocks",
+		"tooltip": "How loud blocks are when you break them, place them, or hit them while mining. Handy if you build or mine a lot and the noise gets to be too much.\n\nYour own footsteps aren't in here, they're under Players. This also covers the server's \"blocks\" category (id 4), multiplied with Master Volume."
+	},
+	"Audio.Ambient.Volume": {
+		"label": "Ambient",
+		"tooltip": "How loud the sounds of the environment are, like the muffled rumble when you're underwater, and later on things like cave noises. Set it to 0 if you want a quieter world.\n\nThis is the \"ambient\" category (id 8), multiplied with Master Volume. Looping sounds read this when they start, so a change applies the next time they begin."
+	},
+	"Audio.Hostile.Volume": {
+		"label": "Hostile Creatures",
+		"tooltip": "How loud monsters are, like zombies and skeletons groaning when they get hurt. Useful if they make you jumpy.\n\nA mob counts as hostile when its entity type's kind is \"hostile\" in minecraft-data. Sounds a server sends in the \"hostile\" category (id 5) use this slider too, and everything is multiplied with Master Volume."
+	},
+	"Audio.Neutral.Volume": {
+		"label": "Friendly Creatures",
+		"tooltip": "How loud animals and other peaceful mobs are, like cows, pigs, and villagers.\n\nEvery mob that isn't hostile is neutral, which is what vanilla calls this category. Sounds a server sends in the \"neutral\" category (id 6) use this slider too, and everything is multiplied with Master Volume."
+	},
+	"Audio.Players.Volume": {
+		"label": "Players",
+		"tooltip": "How loud players are, including you: footsteps, splashing, swimming, taking damage, and sword swings.\n\nThis is the \"players\" category (id 7), multiplied with Master Volume."
+	},
+	"Controls.Mouse.Sensitivity": {
+		"label": "Mouse Sensitivity",
+		"tooltip": "How far the camera turns when you move your mouse. A low value is slow and precise, which helps with aiming. A high value turns quickly with a small movement.\n\n100% is the default. If you change your mouse's DPI, you'll probably want to change this too."
+	},
+	"Controls.Mouse.RawInput": {
+		"label": "Raw Input",
+		"tooltip": "Reads your mouse straight from the hardware, so Windows can't speed it up or slow it down. Your aim feels more consistent and exactly the same every time.\n\nON - Exact mouse movement.\nOFF - Windows pointer acceleration may change how fast the camera turns.\n\nYou have to restart the game for this to apply. Raw deltas are buffered by the platform layer and handed over in one batch per frame, so camera look doesn't depend on how many mouse reports arrive in between. If that isn't available, GLFW's own raw motion is used instead."
+	},
+	"Controls.ToggleSprint": {
+		"label": "Toggle Sprint",
+		"tooltip": "Lets you tap the sprint key once to start running, instead of holding it down the whole time. Good for long trips, and easier on your fingers.\n\nON - Press once to start sprinting, and it stops when you stop moving.\nOFF - Hold the key to sprint, and let go to stop."
+	},
+	"Controls.Keys": {
+		"label": "Key Binds",
+		"tooltip": "Change which key or mouse button does what, like moving, using your hotbar slots, or dropping items.\n\nClick an action, then press the new key. Esc cancels, and Backspace or Delete removes the key. If two actions share a key, they get a red outline. The Esc, F2, F3, and F11 keys are fixed and can't be changed.\n\nBindings are saved under Controls.Keys in settings.json as key names."
+	},
+	"Chat.Visible": {
+		"label": "Show Chat",
+		"tooltip": "Shows the chat log on your screen, so you can read what other players and the server say. Turn it off for a cleaner screen. Chat still works, and pressing the chat key opens it as usual.\n\nON - The chat log is always shown.\nOFF - The log is hidden until you open the chat box.\n\nMessages keep being received and stored while it's hidden, up to the last 200 lines. The widget is also hidden while the F3 debug screen is up, whatever this says."
+	},
+	"Chat.TextSize": {
+		"label": "Chat Text Size",
+		"tooltip": "How big the writing in the chat is. Make it bigger if it's hard to read, or smaller to fit more lines in the box. The box itself doesn't change size, so see Width and Height for that.\n\n100% is the default. This scales the chat's font size, in the same UI units as the rest of the menus, so it also follows your GUI Scale."
+	},
+	"Chat.Width": {
+		"label": "Chat Width",
+		"tooltip": "How wide the chat box is. A wider box fits longer lines without wrapping, but covers more of the screen.\n\nIt's measured in UI units (before GUI Scale), from 240 to 800. The typing box and the suggestions below it use the same width."
+	},
+	"Chat.Height": {
+		"label": "Chat Height",
+		"tooltip": "How tall the chat log is. A taller log shows more old messages at once, and a shorter one stays out of your way.\n\nIt's measured in UI units (before GUI Scale), from 100 to 500. Older lines scroll away, and you can scroll back with Page Up and Page Down while the chat is open."
+	},
+	"Chat.Opacity": {
+		"label": "Chat Background",
+		"tooltip": "How dark the box behind the chat text is. A darker box makes the text easy to read over a bright sky, and a see-through one lets you see the world behind it.\n\n100% is solid and 0% is invisible. This is the alpha of the log's fill color (straight alpha, not premultiplied), and it changes right away, with no restart."
+	},
+	"Chat.Suggestions": {
+		"label": "Command Suggestions",
+		"tooltip": "Shows a little list of ideas while you type a command, like which player names or options can come next. It's very helpful if you can't remember how a command works.\n\nON - Suggestions appear under the box as you type after a /.\nOFF - No suggestion list. The command's colors still show as you type.\n\nThe suggestions come from the server's own command tree, so they're only as good as what the server sends."
+	},
+	"Graphics.ResourcePacks": {
+		"label": "Resource Packs",
+		"tooltip": "Change how the game looks and sounds with packs, like new block textures or custom sounds. Put packs (folders or zip files) in your resourcepacks folder and add them here.\n\nPacks higher in the list win when two packs change the same thing. Changes apply when you press Done.\n\nThe default pack is always the bottom layer, since every lookup falls back to it. Packs are read from resourcepacks next to the game, as well as resources/resourcepacks, and the active list is saved in Graphics.ResourcePacks in settings.json."
+	}
+}

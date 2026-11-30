@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <glm/glm.hpp>
+#include "SoundCategory.hpp"
 #include "../ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -25,8 +26,9 @@ std::string NameOf(int32_t soundId);
 
 // Plays `event` ("entity.player.hurt" or "minecraft:entity.player.hurt") at `position`, quieter with distance from the
 // listener (volume above 1 carries further, as in vanilla); `volume` and `pitch` are the packet's. The sound is not
-// panned. False if the event is unknown or out of earshot.
-bool PlayAt(Application* state, const std::string& event, const glm::dvec3& position, float volume, float pitch);
+// panned; it is scaled by the volume of the packet's `category`. False if the event is unknown or out of earshot.
+bool PlayAt(Application* state, const std::string& event, const glm::dvec3& position, float volume, float pitch,
+    SoundCategory category);
 
 // Forgets the event tables so the next sound reads them again (after a resource reload: a pack can add events).
 void Reload();

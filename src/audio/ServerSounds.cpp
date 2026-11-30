@@ -155,7 +155,8 @@ std::string NameOf(int32_t soundId)
     return all->idToName[static_cast<size_t>(soundId)];
 }
 
-bool PlayAt(Application* state, const std::string& event, const glm::dvec3& position, float volume, float pitch)
+bool PlayAt(Application* state, const std::string& event, const glm::dvec3& position, float volume, float pitch,
+    SoundCategory category)
 {
     if (state == nullptr || state->soundRegistry == nullptr || state->audioManager == nullptr || event.empty()) return false;
 
@@ -170,8 +171,8 @@ bool PlayAt(Application* state, const std::string& event, const glm::dvec3& posi
     float variantVolume = 1.0f, variantPitch = 1.0f;
     if (!Choose(*all, event, 0, gen, file, variantVolume, variantPitch)) return false;
 
-    const float master = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Volume", 100u))) / 100.0f;
-    const float gain = std::min(volume, 1.0f) * variantVolume * (1.0f - distance / range) * master;
+    const float categoryVolume = SoundCategories::Volume(state->config, category);
+    const float gain = std::min(volume, 1.0f) * variantVolume * (1.0f - distance / range) * categoryVolume;
     const bool played = state->soundRegistry->Play(state->audioManager, file, gain, std::clamp(pitch * variantPitch, 0.5f, 2.0f));
 
     // The first time each event plays, for working out why a server's sound is missing.

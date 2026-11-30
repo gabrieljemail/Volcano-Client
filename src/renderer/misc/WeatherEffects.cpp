@@ -4,6 +4,7 @@
 #include <variant>
 #include "WeatherScene.hpp"
 #include "WeatherState.hpp"
+#include "../../audio/SoundCategory.hpp"
 #include "../particle/ParticleSystem.hpp"
 #include "../terrain/models/World.hpp"
 #include "../../ApplicationDeps.hpp"
@@ -118,9 +119,10 @@ void WeatherEffects::Play(const std::string& stem, float volume, float pitch)
     }
     if (variants.empty()) return;
 
-    float masterVolume = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Volume", 100u))) / 100.0f;
+    float scaled = volume
+        * SoundCategories::Volume(state->config, SoundCategory::Weather);
     const std::string& sound = variants[rng() % variants.size()];
-    state->soundRegistry->Play(state->audioManager, sound, volume * masterVolume, pitch);
+    state->soundRegistry->Play(state->audioManager, sound, scaled, pitch);
 }
 
 } // namespace Volcano

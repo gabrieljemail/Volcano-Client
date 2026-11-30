@@ -25,8 +25,10 @@ std::vector<std::string> Variants(const SoundRegistry& registry, const std::stri
 
 } // namespace
 
-void EntitySounds::PlayHurt(const std::string& entityName, float distance)
+void EntitySounds::PlayHurt(const std::string& entityName, float distance,
+    SoundCategory category)
 {
+    if (entityName == "player") category = SoundCategory::Players;
     if (state->soundRegistry == nullptr || state->audioManager == nullptr) return;
     if (distance >= HEARING_RANGE) return;
 
@@ -60,8 +62,8 @@ void EntitySounds::PlayHurt(const std::string& entityName, float distance)
 
     // Vanilla's voice pitch is 1.0 +- 0.2, and volume falls off with distance.
     float pitch = 1.0f + (unit(gen) - unit(gen)) * 0.2f;
-    float masterVolume = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Volume", 100u))) / 100.0f;
-    float volume = masterVolume * (1.0f - distance / HEARING_RANGE);
+    float categoryVolume = SoundCategories::Volume(state->config, category);
+    float volume = categoryVolume * (1.0f - distance / HEARING_RANGE);
     state->soundRegistry->Play(state->audioManager, sound, volume, pitch);
 }
 

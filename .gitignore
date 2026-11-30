@@ -52,6 +52,8 @@ CMakeCache.txt
 /resources/*.zip
 /java
 settings.json
+# The settings screen's names and descriptions, not the user's settings.
+!/resources/volcano/settings.json
 worlds.json
 servers.json
 accounts.json

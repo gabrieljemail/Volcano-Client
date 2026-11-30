@@ -16,6 +16,7 @@ import Volcano;
 #include "../InputHandler.hpp"
 #include "../inventory/ItemBehavior.hpp"
 #include "../inventory/ItemStack.hpp"
+#include "../renderer/terrain/models/BlockRegistry.hpp"
 #include "InteractionTypes.hpp"
 #include "../TickLoop.hpp"
 
@@ -135,6 +136,18 @@ private:
     // anything
     std::optional<TargetedBlock> targetedBlock;
     std::optional<uint32_t> targetedEntityId;
+
+    // Reads Graphics.BlockSelection.* again; run when the config changes.
+    void RefreshSelectionStyle();
+    uint64_t selectionStyleVersion = 0;
+
+    // The ray RaycastSelection last cast: the eye and the unit look direction.
+    glm::vec3 lookOrigin{0.0f};
+    glm::vec3 lookDirection{0.0f, 0.0f, 1.0f};
+
+    // How a block placed against `target` right now would be oriented: the
+    // clicked face, the exact point hit on it, and the look direction.
+    BlockRegistry::PlacementContext PlacementFor(const TargetedBlock& target) const;
 
     // A real (non-instant, non-creative) mining hold in progress
     struct MiningState {
@@ -256,6 +269,31 @@ private:
         std::chrono::steady_clock::time_point startTime;
     };
     std::optional<UsingState> usingState;
+
+    // An eat or drink whose timer ran out here but that the server hasn't
+    // confirmed yet: the stack hasn't shrunk (or changed) and, for food, the
+    // hunger bar hasn't moved. Nothing else is eaten or drunk meanwhile, or
+    // the next bite would be judged on stale hunger and stack.
+    struct PendingConsume {
+        Hand hand;
+        int32_t itemId;
+        uint8_t hotbarSlot;
+        uint8_t countBefore;
+        int32_t foodBefore;
+        bool expectsFood; // The item restores hunger that wasn't full.
+        std::chrono::steady_clock::time_point since;
+    };
+    std::optional<PendingConsume> pendingConsume;
+
+    // Gives up on a confirmation that never comes (a server that refused).
+    static constexpr std::chrono::milliseconds CONSUME_TIMEOUT{1500};
+
+    // Starts waiting on the use that just finished, if it was food or a drink.
+    void BeginConsumeWait();
+
+    // Whether a finished eat or drink is still unconfirmed. Clears
+    // `pendingConsume` once the server's update arrived or the wait timed out.
+    bool WaitingForConsume();
 
     // Resolves the camera's look ray against blocks/entities within reach
     // and updates targetedBlock/targetedEntityId (and Application::

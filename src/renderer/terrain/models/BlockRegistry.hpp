@@ -174,6 +174,23 @@ Block ResolveStateId(int32_t stateId);
 // to predict block placement from the held item's name.
 int32_t DefaultStateIdForName(const std::string& blockName);
 
+// How a block is being placed: the clicked face's unit normal, where on the
+// clicked block the ray hit (0..1 on each axis) and the player's look
+// direction (any length).
+struct PlacementContext {
+    glm::ivec3 face{0, 1, 0};
+    glm::vec3 cursor{0.5f};
+    glm::vec3 look{0.0f, 0.0f, 1.0f};
+};
+
+// The state vanilla would give a block placed this way, as far as the client
+// can tell without the neighbours: log axes, slab and stair halves, facing
+// of furnaces, pistons, trapdoors and so on. A block with no rule here gets
+// its default state, and -1 means the name is unknown. The server's answer
+// replaces this guess.
+int32_t PlacementStateIdForName(const std::string& blockName,
+                                const PlacementContext& context);
+
 // Whether a block registry id (as in Block Action packets) is a piston or sticky piston.
 bool IsPistonBlockId(int32_t blockId);
 

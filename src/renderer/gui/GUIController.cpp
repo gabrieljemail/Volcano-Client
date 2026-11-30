@@ -1,6 +1,7 @@
 #include "GUIController.hpp"
 #include "GUIScale.hpp"
 #include "Logger.hpp"
+#include "audio/SoundCategory.hpp"
 #include "audio/SoundRegistry.hpp"
 #include <algorithm>
 #include <array>
@@ -1965,7 +1966,8 @@ void GUIController::RenderComponent(GUI::GUIComponent* component, float width, f
         case GUI::GUIComponentType::BUTTON: {
             if (DrawStyledButton(component->GetLabel(), ImVec2(width, ImGui::GetFrameHeight())))
             {
-                state->soundRegistry->Play(state->audioManager, "minecraft:random/click_stereo");
+                state->soundRegistry->Play(state->audioManager, "minecraft:random/click_stereo",
+                    SoundCategories::Volume(state->config, SoundCategory::Master));
                 component->Click();
             }
             break;
@@ -1996,7 +1998,8 @@ void GUIController::RenderComponent(GUI::GUIComponent* component, float width, f
             slider->editing = ImGui::IsItemActive();
             if (ImGui::IsItemDeactivatedAfterEdit())
             {
-                state->soundRegistry->Play(state->audioManager, "minecraft:random/click_stereo");
+                state->soundRegistry->Play(state->audioManager, "minecraft:random/click_stereo",
+                    SoundCategories::Volume(state->config, SoundCategory::Master));
                 slider->SetValue(slider->editValue);
             }
             break;

@@ -105,6 +105,7 @@ std::vector<uint8_t> g_stateIdMovingPiston;    // See Block::movingPistonFacing.
 std::unordered_set<int32_t> g_pistonBlockIds;  // piston and sticky_piston registry ids.
 
 std::unordered_map<std::string, int32_t> g_nameToDefaultState;
+std::unordered_map<std::string, BlockDef> g_nameToBlockDef; // For PlacementStateIdForName.
 
 std::shared_mutex g_reloadMutex;
 std::mutex g_loggedMutex;
@@ -774,6 +775,7 @@ void InitImpl() {
     g_breakInfos.push_back(BreakInfo{});
     g_stateIdIsCraftingTable.clear();
     g_nameToDefaultState.clear();
+    g_nameToBlockDef.clear();
     g_maxLoadedStateId = -1;
 
     g_visualFaceNames.push_back(FaceNames{}); // Visual id 0: nothing to draw.
@@ -856,6 +858,7 @@ void InitImpl() {
 
             maxStateId = std::max(maxStateId, def.maxStateId);
             g_nameToDefaultState[def.name] = def.defaultState;
+            if (!def.states.empty()) g_nameToBlockDef[def.name] = def;
             blockDefs.push_back(std::move(def));
         } catch (const std::exception& e) {
             Log::Error(std::string("[ERROR] BlockRegistry: skipping a malformed block entry in blocks.json: ") + e.what());
@@ -1216,6 +1219,175 @@ int32_t DefaultStateIdForName(const std::string& blockName) {
     std::shared_lock lock(g_reloadMutex);
     auto it = g_nameToDefaultState.find(blockName);
     return it != g_nameToDefaultState.end() ? it->second : -1;
+}
+
+namespace
+{
+const char* DirectionName(const glm::ivec3& direction)
+{
+    if (direction.y > 0) return "up";
+    if (direction.y < 0) return "down";
+    if (direction.x > 0) return "east";
+    if (direction.x < 0) return "west";
+    return direction.z > 0 ? "south" : "north";
+}
+
+// The axis a vector points along the most, as a unit step.
+glm::ivec3 NearestDirection(const glm::vec3& vector)
+{
+    glm::vec3 magnitude = glm::abs(vector);
+    if (magnitude.y > magnitude.x && magnitude.y > magnitude.z)
+    {
+        return glm::ivec3(0, vector.y > 0.0f ? 1 : -1, 0);
+    }
+    if (magnitude.x > magnitude.z) return glm::ivec3(vector.x > 0.0f ? 1 : -1, 0, 0);
+    return glm::ivec3(0, 0, vector.z > 0.0f ? 1 : -1);
+}
+
+bool EndsWith(const std::string& text, const char* suffix)
+{
+    std::string end(suffix);
+    return text.size() >= end.size()
+        && text.compare(text.size() - end.size(), end.size(), end) == 0;
+}
+
+bool OneOf(const std::string& name, std::initializer_list<const char*> names)
+{
+    for (const char* candidate : names)
+    {
+        if (name == candidate) return true;
+    }
+    return false;
+}
+
+// Sets `property` to `value` if the block has that property and value.
+void SetProperty(const BlockDef& def, DecodedProps& props,
+    const std::string& property, const std::string& value)
+{
+    for (const StateProp& prop : def.states)
+    {
+        if (prop.name != property) continue;
+        if (std::find(prop.values.begin(), prop.values.end(), value) != prop.values.end())
+        {
+            props[property] = value;
+        }
+        return;
+    }
+}
+
+// The state id for `props`: the inverse of DecodeProps.
+int32_t EncodeProps(const BlockDef& def, const DecodedProps& props)
+{
+    int32_t offset = 0;
+    int32_t multiplier = 1;
+    for (auto it = def.states.rbegin(); it != def.states.rend(); ++it)
+    {
+        const StateProp& prop = *it;
+        int32_t index = 0;
+        auto value = props.find(prop.name);
+        if (value != props.end())
+        {
+            if (prop.type == "bool") index = value->second == "true" ? 0 : 1;
+            else
+            {
+                auto found = std::find(prop.values.begin(), prop.values.end(), value->second);
+                if (found != prop.values.end()) index = static_cast<int32_t>(found - prop.values.begin());
+                else index = std::atoi(value->second.c_str());
+            }
+        }
+        offset += index * multiplier;
+        multiplier *= prop.numValues > 0 ? prop.numValues : 1;
+    }
+    return def.minStateId + offset;
+}
+} // namespace
+
+int32_t PlacementStateIdForName(const std::string& blockName,
+    const PlacementContext& context)
+{
+    std::shared_lock lock(g_reloadMutex);
+    auto found = g_nameToBlockDef.find(blockName);
+    if (found == g_nameToBlockDef.end())
+    {
+        auto plain = g_nameToDefaultState.find(blockName);
+        return plain != g_nameToDefaultState.end() ? plain->second : -1;
+    }
+    const BlockDef& def = found->second;
+    DecodedProps props = DecodeProps(def.states, def.defaultState - def.minStateId);
+
+    glm::ivec3 face = context.face;
+    glm::ivec3 look = NearestDirection(context.look);
+    glm::ivec3 horizontal = NearestDirection(glm::vec3(context.look.x, 0.0f, context.look.z));
+    glm::ivec3 towardPlayer = -horizontal;
+    // Vanilla's rule for slabs, stairs and trapdoors: against a floor it is
+    // the bottom half, against a ceiling the top, and on a wall it follows
+    // which half of the face was clicked.
+    const char* half = face.y > 0 ? "bottom"
+        : face.y < 0 ? "top"
+        : context.cursor.y > 0.5f ? "top" : "bottom";
+
+    if (props.count("axis") != 0)
+    {
+        SetProperty(def, props, "axis",
+            face.x != 0 ? "x" : face.z != 0 ? "z" : "y");
+    }
+    else if (EndsWith(blockName, "_slab"))
+    {
+        SetProperty(def, props, "type", half);
+    }
+    else if (EndsWith(blockName, "_stairs"))
+    {
+        SetProperty(def, props, "facing", DirectionName(horizontal));
+        SetProperty(def, props, "half", half);
+    }
+    else if (EndsWith(blockName, "_trapdoor"))
+    {
+        if (face.y == 0)
+        {
+            SetProperty(def, props, "facing", DirectionName(face));
+            SetProperty(def, props, "half", context.cursor.y > 0.5f ? "top" : "bottom");
+        }
+        else
+        {
+            SetProperty(def, props, "facing", DirectionName(towardPlayer));
+            SetProperty(def, props, "half", face.y > 0 ? "bottom" : "top");
+        }
+    }
+    else if (EndsWith(blockName, "_fence_gate"))
+    {
+        SetProperty(def, props, "facing", DirectionName(horizontal));
+    }
+    else if (EndsWith(blockName, "anvil"))
+    {
+        glm::ivec3 clockwise(-horizontal.z, 0, horizontal.x);
+        SetProperty(def, props, "facing", DirectionName(clockwise));
+    }
+    else if (OneOf(blockName, { "furnace", "blast_furnace", "smoker", "chest",
+        "trapped_chest", "ender_chest", "carved_pumpkin", "jack_o_lantern",
+        "loom", "stonecutter", "lectern", "beehive", "bee_nest", "repeater",
+        "comparator" }) || EndsWith(blockName, "glazed_terracotta"))
+    {
+        SetProperty(def, props, "facing", DirectionName(towardPlayer));
+    }
+    else if (OneOf(blockName, { "piston", "sticky_piston", "dispenser",
+        "dropper", "barrel" }))
+    {
+        SetProperty(def, props, "facing", DirectionName(-look));
+    }
+    else if (OneOf(blockName, { "end_rod", "lightning_rod" }))
+    {
+        SetProperty(def, props, "facing", DirectionName(face));
+    }
+    else if (blockName == "ladder")
+    {
+        if (face.y == 0) SetProperty(def, props, "facing", DirectionName(face));
+    }
+    else if (blockName == "hopper")
+    {
+        SetProperty(def, props, "facing", face.y != 0 ? "down" : DirectionName(-face));
+    }
+
+    return EncodeProps(def, props);
 }
 
 CollisionBoxes GetCollisionBoxes(const Block& block) {

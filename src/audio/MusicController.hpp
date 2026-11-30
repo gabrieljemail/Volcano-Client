@@ -14,6 +14,7 @@
 #include <random>
 #include <string_view>
 #include <nlohmann/json.hpp>
+#include "SoundCategory.hpp"
 #include "../ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -179,9 +180,7 @@ private:
 
     float CurrentVolume()
     {
-        float musicVolume = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Music.Volume", 40u))) / 100.0f;
-        float masterVolume = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Volume", 100u))) / 100.0f;
-        return musicVolume * masterVolume;
+        return SoundCategories::Volume(state->config, SoundCategory::Music);
     }
 
     std::string IdentifyContext()

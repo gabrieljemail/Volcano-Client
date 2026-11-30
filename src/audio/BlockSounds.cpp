@@ -10,21 +10,57 @@ namespace Volcano {
 // Vanilla's volume/pitch per event: step is 0.15 of the block's volume (this
 // client plays it at 0.3), break/place use (volume + 1) / 2 at 0.8 pitch, and
 // the mining hit is a quarter volume at half pitch.
-void BlockSounds::PlayStep(const Block& block) { Play("step", block, 0.3f, 1.0f, true); }
-void BlockSounds::PlayBreak(const Block& block) { Play("dig", block, 1.0f, 0.8f, false); }
-void BlockSounds::PlayPlace(const Block& block) { Play("dig", block, 1.0f, 0.8f, false); }
-void BlockSounds::PlayHit(const Block& block) { Play("step", block, 0.25f, 0.5f, false); }
+void BlockSounds::PlayStep(const Block& block)
+{
+    Play("step", block, 0.3f, 1.0f, true, SoundCategory::Players);
+}
+
+void BlockSounds::PlayBreak(const Block& block)
+{
+    Play("dig", block, 1.0f, 0.8f, false, SoundCategory::Blocks);
+}
+
+void BlockSounds::PlayPlace(const Block& block)
+{
+    Play("dig", block, 1.0f, 0.8f, false, SoundCategory::Blocks);
+}
+
+void BlockSounds::PlayHit(const Block& block)
+{
+    Play("step", block, 0.25f, 0.5f, false, SoundCategory::Blocks);
+}
 
 void BlockSounds::PlaySplash(float speed)
 {
     // Vanilla: a quiet splash below 0.25, the heavy one above.
-    PlayVariant(speed < 0.25f ? "minecraft:liquid/splash" : "minecraft:liquid/heavy_splash", 0, std::max(speed, 0.15f), 1.0f);
+    PlayVariant(speed < 0.25f ? "minecraft:liquid/splash"
+                              : "minecraft:liquid/heavy_splash",
+        0, std::max(speed, 0.15f), 1.0f, SoundCategory::Players);
 }
 
-void BlockSounds::PlayWaterExit() { PlayVariant("minecraft:liquid/splash", 0, 0.25f, 1.0f); }
-void BlockSounds::PlayUnderwaterEnter() { PlayVariant("minecraft:ambient/underwater/enter", 3, 0.6f, 1.0f); }
-void BlockSounds::PlayUnderwaterExit() { PlayVariant("minecraft:ambient/underwater/exit", 3, 0.6f, 1.0f); }
-void BlockSounds::PlaySwimStroke(float speed) { PlayVariant("minecraft:liquid/swim", 18, std::clamp(speed, 0.1f, 1.0f), 1.0f); }
+void BlockSounds::PlayWaterExit()
+{
+    PlayVariant("minecraft:liquid/splash", 0, 0.25f, 1.0f,
+        SoundCategory::Players);
+}
+
+void BlockSounds::PlayUnderwaterEnter()
+{
+    PlayVariant("minecraft:ambient/underwater/enter", 3, 0.6f, 1.0f,
+        SoundCategory::Ambient);
+}
+
+void BlockSounds::PlayUnderwaterExit()
+{
+    PlayVariant("minecraft:ambient/underwater/exit", 3, 0.6f, 1.0f,
+        SoundCategory::Ambient);
+}
+
+void BlockSounds::PlaySwimStroke(float speed)
+{
+    PlayVariant("minecraft:liquid/swim", 18, std::clamp(speed, 0.1f, 1.0f),
+        1.0f, SoundCategory::Players);
+}
 
 void BlockSounds::SetUnderwaterLoop(bool active)
 {
@@ -33,7 +69,10 @@ void BlockSounds::SetUnderwaterLoop(bool active)
     const std::string name = "minecraft:ambient/underwater/underwater_ambience";
     if (active)
     {
-        if (!state->audioManager->IsSoundPlaying(name)) PlayFile(name, 0.3f, 1.0f, true);
+        if (!state->audioManager->IsSoundPlaying(name))
+        {
+            PlayFile(name, 0.3f, 1.0f, SoundCategory::Ambient, true);
+        }
     }
     else
     {
@@ -41,22 +80,24 @@ void BlockSounds::SetUnderwaterLoop(bool active)
     }
 }
 
-void BlockSounds::PlayFile(const std::string& name, float volume, float pitch, bool loop)
+void BlockSounds::PlayFile(const std::string& name, float volume, float pitch,
+    SoundCategory category, bool loop)
 {
     if (state->soundRegistry == nullptr || state->audioManager == nullptr) return;
 
-    float masterVolume = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Volume", 100u))) / 100.0f;
-    state->soundRegistry->Play(state->audioManager, name, volume * masterVolume, pitch, loop);
+    float scaled = volume * SoundCategories::Volume(state->config, category);
+    state->soundRegistry->Play(state->audioManager, name, scaled, pitch, loop);
 }
 
 // `count` of 0 plays `base` as is; otherwise picks <base>1..<base><count>.
-void BlockSounds::PlayVariant(const std::string& base, int count, float volume, float pitch)
+void BlockSounds::PlayVariant(const std::string& base, int count, float volume,
+    float pitch, SoundCategory category)
 {
     static thread_local std::mt19937 gen{std::random_device{}()};
     std::string name = base;
     if (count > 0) name += std::to_string(std::uniform_int_distribution<int>(1, count)(gen));
     pitch += (std::uniform_real_distribution<float>(0.0f, 1.0f)(gen) - std::uniform_real_distribution<float>(0.0f, 1.0f)(gen)) * 0.4f;
-    PlayFile(name, volume, pitch);
+    PlayFile(name, volume, pitch, category);
 }
 
 std::string BlockSounds::MaterialFor(const Block& block) const
@@ -87,7 +128,8 @@ std::string BlockSounds::MaterialFor(const Block& block) const
     return "stone";
 }
 
-void BlockSounds::Play(const char* folder, const Block& block, float volume, float pitch, bool randomPitch)
+void BlockSounds::Play(const char* folder, const Block& block, float volume,
+    float pitch, bool randomPitch, SoundCategory category)
 {
     if (state->soundRegistry == nullptr || state->audioManager == nullptr) return;
     if (block.isAir()) return;
@@ -105,8 +147,8 @@ void BlockSounds::Play(const char* folder, const Block& block, float volume, flo
     static thread_local std::mt19937 gen{std::random_device{}()};
     const std::string& sound = variants[std::uniform_int_distribution<size_t>(0, variants.size() - 1)(gen)];
     if (randomPitch) pitch *= std::uniform_real_distribution<float>(0.9f, 1.1f)(gen);
-    float masterVolume = static_cast<float>(std::get<uint32_t>(state->config->Get("Audio.Volume", 100u))) / 100.0f;
-    state->soundRegistry->Play(state->audioManager, sound, volume * masterVolume, pitch);
+    float scaled = volume * SoundCategories::Volume(state->config, category);
+    state->soundRegistry->Play(state->audioManager, sound, scaled, pitch);
 }
 
 } // namespace Volcano

@@ -107,7 +107,11 @@ private:
     void Build(Screen& screen);
     bool LoadLayout(const Screen& screen);
     void BuildComponents(Screen& screen, Pincel::Element root);
-    void BuildRun(Pincel::Element column, Screen& screen, size_t first, size_t last);
+    // `stretch` spreads labeled rows across the container's width: labels at the left, controls at the right.
+    void BuildList(Pincel::Element column, const std::vector<GUIComponent*>& components, int columns,
+        bool stretch = false);
+    void BuildRun(Pincel::Element column, const std::vector<GUIComponent*>& components, size_t first, size_t last,
+        int columns, bool stretch);
     void BuildSingle(Pincel::Element column, GUIComponent* component);
     void BuildLabeled(Pincel::Element labels, Pincel::Element controlsColumn, GUIComponent* component, int columnIndex);
 

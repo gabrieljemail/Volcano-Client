@@ -171,6 +171,20 @@ private:
     AnimationSet<float> animations;
     WidgetManager widgets;
     float chatFactor = 1.0f; // The chat widget's own scale, which Units() applies.
+
+    // The Chat.* settings. Read again, and the chat rebuilt, when the config
+    // changes. Sizes are in UI units.
+    struct ChatStyle {
+        bool visible = true;       // Chat.Visible
+        bool suggestions = true;   // Chat.Suggestions
+        float textScale = 1.0f;    // Chat.TextSize, 1 = 100%
+        float width = 480.0f;      // Chat.Width
+        float height = 220.0f;     // Chat.Height
+        float fillAlpha = 0.9f;    // Chat.Opacity, 1 = 100%
+    };
+    ChatStyle chatStyle;
+    uint64_t chatStyleVersion = 0;
+    void ReadChatStyle();
 };
 
 } // namespace Volcano::GUI

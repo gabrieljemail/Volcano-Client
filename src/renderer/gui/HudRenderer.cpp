@@ -76,8 +76,6 @@ constexpr float EXPERIENCE_HEIGHT = 5.0f;
 constexpr float EXPERIENCE_OFFSET = 7.0f;
 
 // In UI units, which Units() scales.
-constexpr float CHAT_WIDTH = 480.0f;
-constexpr float CHAT_HEIGHT = 220.0f;
 constexpr float CHAT_MARGIN = 8.0f;
 constexpr float CHAT_GAP = 4.0f;
 constexpr float CHAT_TEXT_SIZE = 16.0f;
@@ -186,11 +184,20 @@ bool HudRenderer::Init(Engine::RenderEngine& engine)
     chat.layout = WidgetLayout::At(Anchor::TopLeft, CHAT_MARGIN, CHAT_MARGIN);
     chat.build = [this](Element box, const HudMetrics& metrics) { BuildChat(box, metrics); };
     // The chat steps aside while F3 is up, unless it is being typed in.
-    chat.update = [this](const HudMetrics&) { return chatIsOpen || !state->debugHudVisible; };
-    chat.preferredSize = [](const HudMetrics& metrics)
+    chat.update = [this](const HudMetrics&)
     {
-        return std::pair<int, int>{ metrics.Units(CHAT_WIDTH), metrics.Units(CHAT_HEIGHT) };
+        if (state->config->GetVersion() != chatStyleVersion)
+        {
+            ReadChatStyle();
+            widgets.RequestRebuild("volcano:chat");
+        }
+        return chatIsOpen || (chatStyle.visible && !state->debugHudVisible);
     };
+    chat.preferredSize = [this](const HudMetrics& metrics)
+    {
+        return std::pair<int, int>{ metrics.Units(chatStyle.width), metrics.Units(chatStyle.height) };
+    };
+    ReadChatStyle();
     widgets.Register(std::make_unique<HostedWidget>(std::move(chat)));
 
     ready = true;
@@ -358,6 +365,22 @@ bool HudRenderer::UpdateDebugColumn(int side, const HudMetrics& metrics)
     return true;
 }
 
+void HudRenderer::ReadChatStyle()
+{
+    Config* config = state->config;
+    chatStyleVersion = config->GetVersion();
+    auto number = [config](const char* key, uint32_t fallback, uint32_t low, uint32_t high)
+    {
+        return std::clamp(std::get<uint32_t>(config->Get(key, fallback)), low, high);
+    };
+    chatStyle.visible = std::get<bool>(config->Get("Chat.Visible", true));
+    chatStyle.suggestions = std::get<bool>(config->Get("Chat.Suggestions", true));
+    chatStyle.textScale = static_cast<float>(number("Chat.TextSize", 100, 50, 200)) / 100.0f;
+    chatStyle.width = static_cast<float>(number("Chat.Width", 480, 240, 800));
+    chatStyle.height = static_cast<float>(number("Chat.Height", 220, 100, 500));
+    chatStyle.fillAlpha = static_cast<float>(number("Chat.Opacity", 90, 0, 100)) / 100.0f;
+}
+
 // The chat widget: the log, and under it the box while typing and the lines set aside, in `host`. The popup is its own
 // piece of the canvas, so it can sit anywhere under the word being typed.
 void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
@@ -366,16 +389,16 @@ void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
     uint16_t border = static_cast<uint16_t>(Units(FRAME_BORDER_SIZE));
     uint16_t padding = static_cast<uint16_t>(Units(FIELD_PADDING));
     uint16_t radius = static_cast<uint16_t>(Units(FRAME_RADIUS));
-    uint16_t chatText = static_cast<uint16_t>(Units(CHAT_TEXT_SIZE));
+    uint16_t chatText = static_cast<uint16_t>(Units(CHAT_TEXT_SIZE * chatStyle.textScale));
     Color noShadow{ 0, 0, 0, 0.0f };
 
     chatBox = host.AddStack(Orientation::Vertical);
-    chatBox.SetSize(static_cast<uint16_t>(Units(CHAT_WIDTH)), static_cast<uint16_t>(Units(CHAT_HEIGHT)))
+    chatBox.SetSize(static_cast<uint16_t>(Units(chatStyle.width)), static_cast<uint16_t>(Units(chatStyle.height)))
         .SetPointerEvents(PointerEvents::None)
         .SetFontFamily(Pincel::FontFamily::Sans)
         .SetFontSize(chatText)
         .SetTextShadow(noShadow, 0, 0)
-        .SetBackground(CHAT_LOG_FILL)
+        .SetBackground(Color{ CHAT_LOG_FILL.r, CHAT_LOG_FILL.g, CHAT_LOG_FILL.b, chatStyle.fillAlpha })
         .SetBorder(border, PANEL_DARK)
         .SetCornerRadius(radius)
         .SetPadding(padding)
@@ -387,11 +410,11 @@ void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
     // The box grows with the command, so it and the queued lines under it are stacked in a column.
     host.SetGap(static_cast<uint16_t>(Units(CHAT_GAP)));
     chatColumn = host.AddStack(Orientation::Vertical);
-    chatColumn.SetSize(static_cast<uint16_t>(Units(CHAT_WIDTH)), 0)
+    chatColumn.SetSize(static_cast<uint16_t>(Units(chatStyle.width)), 0)
         .SetPointerEvents(PointerEvents::None)
         .SetGap(static_cast<uint16_t>(Units(CHAT_GAP)));
     Element typing = chatColumn.AddStack(Orientation::Vertical);
-    typing.SetSize(static_cast<uint16_t>(Units(CHAT_WIDTH)), 0)
+    typing.SetSize(static_cast<uint16_t>(Units(chatStyle.width)), 0)
         .SetFontFamily(Pincel::FontFamily::Mono)
         .SetFontSize(chatText)
         .SetTextShadow(noShadow, 0, 0)
@@ -460,7 +483,7 @@ void HudRenderer::SetCommandMode(bool on)
     uint16_t paddingY = static_cast<uint16_t>(Units(CHAT_PAD_Y));
     int badge = on ? Units(CHAT_BADGE_WIDTH) : 0;
     chatTyping.SetPadding(paddingY, padding, paddingY, static_cast<uint16_t>(padding + badge));
-    chatInput.SetSize(static_cast<uint16_t>(std::max(1, Units(CHAT_WIDTH) - 2 * (border + padding) - badge)), 0);
+    chatInput.SetSize(static_cast<uint16_t>(std::max(1, Units(chatStyle.width) - 2 * (border + padding) - badge)), 0);
     chatBadge.SetVisible(on);
 }
 
@@ -568,7 +591,7 @@ void HudRenderer::RebuildChatPopup()
     uint16_t border = static_cast<uint16_t>(Units(FRAME_BORDER_SIZE));
     uint16_t padding = static_cast<uint16_t>(Units(FIELD_PADDING));
     uint16_t radius = static_cast<uint16_t>(Units(FRAME_RADIUS));
-    uint16_t small = static_cast<uint16_t>(Units(CHAT_TEXT_SIZE * 0.75f));
+    uint16_t small = static_cast<uint16_t>(Units(CHAT_TEXT_SIZE * 0.75f * chatStyle.textScale));
     Color shade{ PANEL_DARK.r, PANEL_DARK.g, PANEL_DARK.b, 0.7f };
 
     chatQueueBox.RemoveChildren();
@@ -651,7 +674,7 @@ void HudRenderer::RebuildChatPopup()
 // Puts the popup under the box, at the word being typed, and keeps it on the canvas.
 void HudRenderer::PlaceChatPopup(bool open)
 {
-    bool show = open && commandMode && popupHasContent;
+    bool show = open && commandMode && popupHasContent && chatStyle.suggestions;
     chatPopup.SetVisible(show);
     if (!show) return;
 
@@ -981,7 +1004,7 @@ void HudRenderer::RefreshChatNavigation()
     backspaceWatch = commandMode && ImGui::IsKeyPressed(ImGuiKey_Backspace, false) && !chatInput.GetSelection();
     if (backspaceWatch) backspaceText = chatInput.GetText();
 
-    int page = static_cast<int>(static_cast<float>(Units(CHAT_HEIGHT)) * CHAT_PAGE_FRACTION);
+    int page = static_cast<int>(static_cast<float>(Units(chatStyle.height)) * CHAT_PAGE_FRACTION);
     int direction = 0;
     if (ImGui::IsKeyPressed(ImGuiKey_PageUp, true)) direction = -1;
     else if (ImGui::IsKeyPressed(ImGuiKey_PageDown, true)) direction = 1;

@@ -1440,7 +1440,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         }
 
         // A sound the server wants played: by registry id (+1; 0 means a name follows) or by name, at a position or on an
-        // entity. The sound's category and seed aren't used.
+        // entity. The sound's seed isn't used.
         if (packetId == PlayS2C::SoundEffect || packetId == PlayS2C::EntitySoundEffect) {
             try {
                 const int32_t holder = reader.ReadVarInt();
@@ -1451,7 +1451,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 } else {
                     event = ServerSounds::NameOf(holder - 1);
                 }
-                reader.ReadVarInt(); // Category.
+                const SoundCategory category = SoundCategories::FromId(reader.ReadVarInt());
 
                 glm::dvec3 position(0.0);
                 bool located = true;
@@ -1472,7 +1472,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 }
                 const float volume = reader.ReadFloat();
                 const float pitch = reader.ReadFloat();
-                if (located && !event.empty()) ServerSounds::PlayAt(state, event, position, volume, pitch);
+                if (located && !event.empty()) ServerSounds::PlayAt(state, event, position, volume, pitch, category);
             } catch (const std::exception& e) {
                 Log::Warn(std::string("[NET] Couldn't read a Sound Effect: ") + e.what());
             }
@@ -1924,7 +1924,10 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 if (const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(type))
                 {
                     float distance = state->player ? glm::distance(hurtPosition, state->player->GetPosition()) : 0.0f;
-                    state->entitySounds->PlayHurt(info->name, distance);
+                    SoundCategory category = info->entityKind == "hostile"
+                        ? SoundCategory::Hostile : SoundCategory::Neutral;
+                    state->entitySounds->PlayHurt(info->name, distance,
+                        category);
                 }
             }
             continue;

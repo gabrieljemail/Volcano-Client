@@ -13,6 +13,7 @@ import Volcano;
 #endif
 #include "network/microsoft/MSAccountManager.hpp"
 #include "Logger.hpp"
+#include "audio/SoundCategory.hpp"
 #include "audio/SoundRegistry.hpp"
 #include "platform/OS.hpp"
 #include "../VulkanInit.hpp"
@@ -204,7 +205,9 @@ void ControlRenderer::ReloadResources()
 
 void ControlRenderer::PlayClick()
 {
-    if (state->soundRegistry != nullptr) state->soundRegistry->Play(state->audioManager, CLICK_SOUND);
+    if (state->soundRegistry == nullptr) return;
+    float volume = SoundCategories::Volume(state->config, SoundCategory::Master);
+    state->soundRegistry->Play(state->audioManager, CLICK_SOUND, volume);
 }
 
 // ---- Building ----
@@ -227,6 +230,18 @@ void ControlRenderer::Build(Screen& screen)
     layoutLoaded = !screen.layoutPath.empty() && LoadLayout(screen);
     canvas->SetScale(layoutLoaded ? scale : 1.0f);
     if (!layoutLoaded) BuildComponents(screen, root);
+    else
+    {
+        for (const Screen::LayoutSlot& slot : screen.slots)
+        {
+            if (std::optional<Element> container = canvas->Find(slot.id))
+            {
+                container->Set("width", "fill");
+                BuildList(*container, slot.components, 1, true);
+            }
+            else Log::Error("ControlRenderer: " + screen.layoutPath + " has no element \"" + slot.id + "\"");
+        }
+    }
 
     if (screen.build) screen.build(*this);
     accountPanel.Build(*this, state->accountManager, state->skinFetcher);
@@ -293,20 +308,25 @@ void ControlRenderer::BuildComponents(Screen& screen, Element root)
         column.AddStack(Orientation::Vertical).SetSize(1, static_cast<std::uint16_t>(Units(TITLE_GAP)));
     }
 
-    // Runs of labeled controls share a grid; everything else is its own row.
+    BuildList(column, screen.components, screen.columns);
+}
+
+// Runs of labeled controls share a grid; everything else is its own row.
+void ControlRenderer::BuildList(Element column, const std::vector<GUIComponent*>& components, int columns, bool stretch)
+{
     size_t i = 0;
-    while (i < screen.components.size())
+    while (i < components.size())
     {
-        if (IsLabeled(screen.components[i]))
+        if (IsLabeled(components[i]))
         {
             size_t end = i;
-            while (end < screen.components.size() && IsLabeled(screen.components[end])) end++;
-            BuildRun(column, screen, i, end);
+            while (end < components.size() && IsLabeled(components[end])) end++;
+            BuildRun(column, components, i, end, columns, stretch);
             i = end;
         }
         else
         {
-            BuildSingle(column, screen.components[i]);
+            BuildSingle(column, components[i]);
             i++;
         }
     }
@@ -404,13 +424,15 @@ void ControlRenderer::StyleField(Field field)
 
 // A run of labeled controls as columns of labels beside columns of controls, so
 // each column's labels take the width of its longest and the controls line up.
-void ControlRenderer::BuildRun(Element column, Screen& screen, size_t first, size_t last)
+void ControlRenderer::BuildRun(Element column, const std::vector<GUIComponent*>& components, size_t first, size_t last,
+    int columnCount, bool stretch)
 {
-    int columns = std::clamp(screen.columns, 1, static_cast<int>(last - first));
+    int columns = std::clamp(columnCount, 1, static_cast<int>(last - first));
     uint16_t gap = static_cast<uint16_t>(Units(ITEM_GAP));
 
     Element grid = column.AddStack(Orientation::Horizontal);
     grid.SetGap(static_cast<uint16_t>(Units(COLUMN_GAP)));
+    if (stretch) grid.Set("width", "fill");
 
     std::vector<Element> labelColumns;
     std::vector<Element> controlColumns;
@@ -418,14 +440,20 @@ void ControlRenderer::BuildRun(Element column, Screen& screen, size_t first, siz
     {
         Element group = grid.AddStack(Orientation::Horizontal);
         group.SetGap(static_cast<uint16_t>(Units(LABEL_GAP)));
-        labelColumns.push_back(group.AddStack(Orientation::Vertical).SetGap(gap));
+        Element labelColumn = group.AddStack(Orientation::Vertical).SetGap(gap);
+        if (stretch)
+        {
+            group.Set("width", "fill");
+            labelColumn.Set("width", "fill");
+        }
+        labelColumns.push_back(labelColumn);
         controlColumns.push_back(group.AddStack(Orientation::Vertical).SetGap(gap));
     }
 
     for (size_t k = first; k < last; k++)
     {
         int c = static_cast<int>((k - first) % static_cast<size_t>(columns));
-        BuildLabeled(labelColumns[c], controlColumns[c], screen.components[k], c);
+        BuildLabeled(labelColumns[c], controlColumns[c], components[k], c);
     }
 }
 
@@ -762,7 +790,9 @@ void ControlRenderer::ReactSlider(Control& control)
     bool pressed = control.body.IsPressed(Pincel::MouseButton::Left);
     if (pressed && track > 0 && !std::isnan(input.Mouse().x))
     {
-        float t = (input.Mouse().x - static_cast<float>(rect.x + border + grabWidth / 2)) / static_cast<float>(track);
+        // The mouse is in pixels; the rect is in UI units while a layout is drawn.
+        float mouseX = layoutLoaded ? input.Mouse().x / scale : input.Mouse().x;
+        float t = (mouseX - static_cast<float>(rect.x + border + grabWidth / 2)) / static_cast<float>(track);
         slider->editing = true;
         slider->editValue = slider->GetMin() + static_cast<int32_t>(std::lround(std::clamp(t, 0.0f, 1.0f) * static_cast<float>(span)));
     }
@@ -882,6 +912,12 @@ void ControlRenderer::UpdateTooltip(const Screen& screen)
                 break;
             }
         }
+    }
+    if (!screen.floatingTooltips)
+    {
+        if (screen.hover) screen.hover(hovered != nullptr ? hovered->component : nullptr);
+        tooltip.SetVisible(false);
+        return;
     }
     if (hovered == nullptr)
     {

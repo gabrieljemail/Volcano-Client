@@ -38,6 +38,19 @@ struct Screen {
     // file can't be loaded the components are drawn instead, so give the screen some when it has to be usable.
     std::string layoutPath;
 
+    // Components drawn inside the layout's containers: each slot's components are built (as a run of labeled
+    // controls, buttons and text) into the element with the slot's id. Ignored when the layout isn't drawn.
+    struct LayoutSlot {
+        std::string id;
+        std::vector<GUIComponent*> components;
+    };
+    std::vector<LayoutSlot> slots;
+
+    // Whether hovering a control shows the floating tooltip. A screen that shows it elsewhere (Settings' info
+    // sidebar) turns this off and gets `hover` each frame instead, with the hovered component or nullptr.
+    bool floatingTooltips = true;
+    std::function<void(GUIComponent*)> hover;
+
     // Escape hatch for content the generic TEXT/BUTTON/INPUT component stack
     // can't express
     std::function<void()> customContent;

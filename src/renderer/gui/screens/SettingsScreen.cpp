@@ -1,12 +1,17 @@
+#include <fstream>
 #include <functional>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 #include <GLFW/glfw3.h>
+#include <nlohmann/json.hpp>
 #include "SettingsScreen.hpp"
 #include "../GUIScale.hpp"
 #include "KeyBindsScreen.hpp"
 #include "ResourcePacksScreen.hpp"
+#include "../ControlRenderer.hpp"
 #include "../GUIController.hpp"
 #include "../models/Button.hpp"
 #include "../models/GUIComponent.hpp"
@@ -14,6 +19,8 @@
 #include "../models/OptionButton.hpp"
 #include "../models/Slider.hpp"
 #include "../../../ApplicationDeps.hpp"
+#include "../../../Logger.hpp"
+#include "../../../audio/SoundCategory.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
 #else
@@ -24,51 +31,118 @@ namespace Volcano::GUI {
 
 namespace
 {
+constexpr const char* SETTINGS_TEXT_FILE = "resources/volcano/settings.json";
+constexpr int BODY_GAP = 16; // Between the tab content and the sidebar: the `body` row's gap in Settings.xml.
+constexpr const char* INFO_PLACEHOLDER = "Hover over a setting to read about it.";
+
 Screen* returnScreen = nullptr;
 
-template<typename T>
-T* WithTooltip(T* component, const std::string& text)
+// What a setting is called and says about itself, from resources/volcano/settings.json: an object keyed by the
+// setting's config key (or, for a control that writes several, a name of its own) with "label" and "tooltip".
+struct SettingText
 {
-    component->SetTooltip(text);
+    std::string label;
+    std::string tooltip;
+};
+
+const SettingText& TextFor(const std::string& id)
+{
+    static std::map<std::string, SettingText> texts = []
+    {
+        std::map<std::string, SettingText> loaded;
+        std::ifstream file(SETTINGS_TEXT_FILE);
+        nlohmann::json json = file ? nlohmann::json::parse(file, nullptr, false) : nlohmann::json();
+        if (!json.is_object())
+        {
+            Log::Error(std::string("Settings: could not read ") + SETTINGS_TEXT_FILE);
+            return loaded;
+        }
+        for (auto& [key, value] : json.items())
+        {
+            if (!value.is_object()) continue;
+            loaded[key] = { value.value("label", key), value.value("tooltip", std::string()) };
+        }
+        return loaded;
+    }();
+
+    auto found = texts.find(id);
+    if (found == texts.end())
+    {
+        Log::Warn(std::string("Settings: ") + SETTINGS_TEXT_FILE + " has no entry for " + id);
+        found = texts.emplace(id, SettingText{ id, "" }).first;
+    }
+    return found->second;
+}
+
+// Names a component and gives it its tooltip, both from the text file.
+template<typename T>
+T* WithText(T* component, const std::string& id)
+{
+    component->SetLabel(TextFor(id).label);
+    component->SetTooltip(TextFor(id).tooltip);
     return component;
 }
 
-// `icon` is a file name in resources/volcano/icons/ (e.g. "wrench"), or empty for none.
-Button* MakeNavButton(const std::string& label, std::function<void()> onClick, const std::string& icon = "")
+// Adds a component to the container of layouts/Settings.xml with this id. It also goes in the screen's own
+// component list, which is what is drawn (as one plain column) if the layout can't be loaded.
+void AddTo(Screen* screen, const std::string& slotId, GUIComponent* component)
+{
+    screen->components.push_back(component);
+    for (Screen::LayoutSlot& slot : screen->slots)
+    {
+        if (slot.id == slotId)
+        {
+            slot.components.push_back(component);
+            return;
+        }
+    }
+    screen->slots.push_back({ slotId, { component } });
+}
+
+Button* MakeNavButton(const std::string& label, std::function<void()> onClick)
 {
     auto* button = new Button(label);
     button->AddClickHandler(new std::function<void()>(std::move(onClick)));
-    if (!icon.empty()) button->SetIcon("resources/volcano/icons/" + icon + ".png");
     return button;
 }
 
-Slider* MakeSlider(Config* config, const std::string& label, const std::string& key,
+// The setting's config key doubles as its id in settings.json.
+Slider* MakeSlider(Config* config, const std::string& key,
                    int32_t min, int32_t max, uint32_t fallback, const std::string& suffix = "",
                    std::function<void(int32_t)> onChange = nullptr)
 {
-    return new Slider(label, min, max,
+    return WithText(new Slider("", min, max,
         [config, key, fallback] { return static_cast<int32_t>(std::get<uint32_t>(config->Get(key, fallback))); },
         [config, key, onChange](int32_t value)
         {
             config->Set(key, static_cast<uint32_t>(value));
             if (onChange) onChange(value);
         },
-        suffix);
+        suffix), key);
 }
 
-OptionButton* MakeToggle(Config* config, const std::string& label, const std::string& key, bool fallback)
+OptionButton* MakeToggle(Config* config, const std::string& key, bool fallback)
 {
-    return new OptionButton(label, { "Off", "On" },
+    return WithText(new OptionButton("", { "Off", "On" },
         [config, key, fallback] { return std::get<bool>(config->Get(key, fallback)) ? size_t{1} : size_t{0}; },
-        [config, key](size_t index) { config->Set(key, index == 1); });
+        [config, key](size_t index) { config->Set(key, index == 1); }), key);
 }
 
-NumberInput* MakeNumber(Config* config, const std::string& label, const std::string& key,
+// A choice among named options stored as its index.
+OptionButton* MakeChoice(Config* config, const std::string& key, std::vector<std::string> options, uint32_t fallback)
+{
+    size_t last = options.size() - 1;
+    return WithText(new OptionButton("", std::move(options),
+        [config, key, fallback, last] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get(key, fallback)), static_cast<uint32_t>(last))); },
+        [config, key](size_t index) { config->Set(key, static_cast<uint32_t>(index)); }), key);
+}
+
+NumberInput* MakeNumber(Config* config, const std::string& key,
                         int32_t min, int32_t max, uint32_t fallback)
 {
-    return new NumberInput(label, min, max,
+    return WithText(new NumberInput("", min, max,
         [config, key, fallback] { return static_cast<int32_t>(std::get<uint32_t>(config->Get(key, fallback))); },
-        [config, key](int32_t value) { config->Set(key, static_cast<uint32_t>(value)); });
+        [config, key](int32_t value) { config->Set(key, static_cast<uint32_t>(value)); }), key);
 }
 
 // Fullscreen resolution picker: "Desktop" (0x0@0, the monitor's current
@@ -87,7 +161,7 @@ OptionButton* MakeFullscreenModeOption(Config* config)
         for (int i = count - 1; i >= 0; i--) modes->push_back(list[i]); // largest first
     };
 
-    auto* option = new OptionButton("Fullscreen", {},
+    auto* option = new OptionButton("", {},
         [config, modes, loadModes]
         {
             loadModes();
@@ -131,109 +205,94 @@ OptionButton* MakeFullscreenModeOption(Config* config)
         }
         return names;
     });
-    return option;
+    return WithText(option, "Window.FullscreenMode");
 }
 
-// Video is a hub of categories, each its own screen; Done returns to the hub.
-Screen* CreateVideoCategory(const std::string& title)
+void AddDisplay(Screen* screen, Config* config)
 {
-    Screen* screen = GUIController::CreateScreen(title, false);
-    screen->columns = 2;
-    return screen;
+    AddTo(screen, "videoDisplay", WithText(new OptionButton("", GUIScale::Labels(),
+        [config] { return GUIScale::Index(config); },
+        [config](size_t index) { GUIScale::SetIndex(config, index); }), "Graphics.GUIScale"));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.FOV", 30, 110, 100));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.FOVEffects", 0, 20, 5));
+    AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.ViewBobbing", true));
+    AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.BodyView", false));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.DamageTilt", 0, 100, 100, "%"));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.HandScale", 25, 200, 100, "%"));
+    AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.LeftHanded", false));
+    AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.ExpandesStatusEffects", false));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.Brightness", 0, 100, 50, "%"));
+    AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.Nametags", true));
 }
 
-Screen* CreateVideoScreen(Application* state, Screen* settingsScreen)
+// The outline and fill drawn on the block you are looking at.
+void AddBlockSelection(Screen* screen, Config* config)
+{
+    struct Part
+    {
+        const char* slot;
+        const char* key;
+        uint32_t red, green, blue, alpha;
+    };
+    const Part parts[] = {
+        { "videoOutline", "Graphics.BlockSelection.Outline", 0, 0, 0, 48 },
+        { "videoFill", "Graphics.BlockSelection.Fill", 255, 255, 255, 16 },
+    };
+    for (const Part& part : parts)
+    {
+        std::string key = part.key;
+        AddTo(screen, part.slot, MakeSlider(config, key + ".Red", 0, 255, part.red));
+        AddTo(screen, part.slot, MakeSlider(config, key + ".Green", 0, 255, part.green));
+        AddTo(screen, part.slot, MakeSlider(config, key + ".Blue", 0, 255, part.blue));
+        AddTo(screen, part.slot, MakeSlider(config, key + ".Alpha", 0, 100, part.alpha, "%"));
+    }
+}
+
+void AddQuality(Screen* screen, Config* config)
+{
+    AddTo(screen, "videoQuality", MakeSlider(config, "Graphics.RenderDistance", 2, 32, 8, " chunks"));
+    AddTo(screen, "videoQuality", MakeSlider(config, "Graphics.BiomeBlend", 0, 7, 2, " blocks"));
+    AddTo(screen, "videoQuality", MakeChoice(config, "Graphics.Clouds", { "Off", "Fast", "Fancy" }, 2));
+    AddTo(screen, "videoQuality", MakeSlider(config, "Graphics.CloudHeight", 64, 512, 192, " blocks"));
+    AddTo(screen, "videoQuality", MakeSlider(config, "Graphics.WeatherRadius", 3, 10, 10, " blocks"));
+    AddTo(screen, "videoQuality", MakeSlider(config, "Graphics.PlantDistance", 25, 100, 75, "%"));
+    AddTo(screen, "videoQuality", MakeChoice(config, "Graphics.Particles", { "All", "Decreased", "Minimal" }, 0));
+    AddTo(screen, "videoQuality", MakeToggle(config, "Graphics.SmoothLighting", true));
+    AddTo(screen, "videoQuality", MakeSlider(config, "Graphics.Specular", 0, 100, 50, "%"));
+    AddTo(screen, "videoQuality", MakeToggle(config, "Graphics.Lighting", true));
+}
+
+void AddShadows(Screen* screen, Config* config)
+{
+    AddTo(screen, "videoShadows", MakeToggle(config, "Graphics.Shadows.Enabled", false));
+    AddTo(screen, "videoShadows", MakeChoice(config, "Graphics.Shadows.Resolution", { "512", "1024", "2048", "4096" }, 1));
+    AddTo(screen, "videoShadows", MakeSlider(config, "Graphics.Shadows.Distance", 16, 512, 128, " blocks"));
+    AddTo(screen, "videoShadows", MakeChoice(config, "Graphics.Shadows.RecomputeOn", { "Every Frame", "Client Tick", "Server Tick" }, 0));
+}
+
+void AddPerformance(Screen* screen, Application* state)
 {
     Config* config = state->config;
-    Screen* hub = GUIController::CreateScreen("Video Settings", false);
-
-    Screen* display = CreateVideoCategory("Display");
-    {
-        Screen* screen = display;
-    screen->components.push_back(WithTooltip(new OptionButton("GUI Scale", GUIScale::Labels(),
-        [config] { return GUIScale::Index(config); },
-        [config](size_t index) { GUIScale::SetIndex(config, index); }),
-        "Size of menus and the HUD. Auto matches your display's scale (125% on a display set to 125%)."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "FOV", "Graphics.FOV", 30, 110, 100),
-        "Field of view in degrees. Higher shows more around you; lower zooms in."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "FOV Effects", "Graphics.FOVEffects", 0, 20, 5),
-        "How many degrees the view widens while sprinting. 0 turns the effect off."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "View Bobbing", "Graphics.ViewBobbing", true),
-        "Sways the view and your hand with each step as you walk."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Body View (Experimental)", "Graphics.BodyView", false),
-        "Shows your own animated body and arms in first person, as others see you in third person, instead of the floating hand."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Damage Tilt", "Graphics.DamageTilt", 0, 100, 100, "%"),
-        "How far the view rolls when you take a hit. 0 turns it off."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Hand Scale", "Graphics.HandScale", 25, 200, 100, "%"),
-        "Size of the held item and hand in first person."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Left Handed", "Graphics.LeftHanded", false),
-        "Swaps your main hand and off hand. The held item and hand move to the left side."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Expanded Status Effects", "Graphics.ExpandesStatusEffects", false),
-        "Lists your potion effects down the left side with their names and time left, instead of icons with a time bar in the top right corner."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Brightness", "Graphics.Brightness", 0, 100, 50, "%"),
-        "Brightens dark areas like caves and night without washing out daylight."));
-        screen->components.push_back(MakeNavButton("Done", [hub] { GUIController::OpenScreen(hub); }));
-    }
-
-    Screen* quality = CreateVideoCategory("Quality");
-    {
-        Screen* screen = quality;
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Render Distance", "Graphics.RenderDistance", 2, 32, 8, " chunks"),
-        "How far away chunks load. Higher costs more memory and FPS. Applies when you next join a world."));
-    screen->components.push_back(WithTooltip(new OptionButton("Clouds", { "Off", "Fast", "Fancy" },
-        [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.Clouds", uint32_t{2})), 2)); },
-        [config](size_t index) { config->Set("Graphics.Clouds", static_cast<uint32_t>(index)); }),
-        "Fast draws flat clouds, Fancy draws them with thickness."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Plant Distance", "Graphics.PlantDistance", 25, 100, 75, "%"),
-        "How far out grass, flowers and ferns are drawn, as a share of the render distance (rounded up to whole chunks). 100% draws them all the way. Lower is faster."));
-    screen->components.push_back(WithTooltip(new OptionButton("Particles", { "All", "Decreased", "Minimal" },
-        [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.Particles", uint32_t{0})), 2)); },
-        [config](size_t index) { config->Set("Graphics.Particles", static_cast<uint32_t>(index)); }),
-        "How many particles are drawn. The server is told too, and sends fewer. Decreased keeps about a third, Minimal about a tenth."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Smooth Lighting", "Graphics.SmoothLighting", true),
-        "Blends light across block corners instead of lighting each face flat. Applies to chunks as they re-mesh."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Specular", "Graphics.Specular", 0, 100, 50, "%"),
-        "Sun and moon glints on shiny blocks like glass, ice, metal blocks and obsidian. 0 turns it off."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Lighting", "Graphics.Lighting", true),
-        "Off renders everything fully lit, ignoring light levels."));
-        screen->components.push_back(MakeNavButton("Done", [hub] { GUIController::OpenScreen(hub); }));
-    }
-
-    Screen* shadows = CreateVideoCategory("Shadows");
-    {
-        Screen* screen = shadows;
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Shadows (Experimental)", "Graphics.Shadows.Enabled", false),
-        "Casts the sun's shadows from terrain, plants, mobs and players. Experimental: costs GPU time."));
-    screen->components.push_back(WithTooltip(new OptionButton("Shadow Resolution", { "512", "1024", "2048", "4096" },
-        [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.Shadows.Resolution", uint32_t{1})), 3)); },
-        [config](size_t index) { config->Set("Graphics.Shadows.Resolution", static_cast<uint32_t>(index)); }),
-        "Shadow map size in pixels. Higher is sharper and costs more memory and time."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Shadow Distance", "Graphics.Shadows.Distance", 16, 512, 128, " blocks"),
-        "How far from you shadows are drawn."));
-    screen->components.push_back(WithTooltip(new OptionButton("Shadow Updates", { "Every Frame", "Client Tick", "Server Tick" },
-        [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.Shadows.RecomputeOn", uint32_t{0})), 2)); },
-        [config](size_t index) { config->Set("Graphics.Shadows.RecomputeOn", static_cast<uint32_t>(index)); }),
-        "How often the shadow map is redrawn. Every Frame is smoothest. Client Tick (20 a second) costs far less GPU time, but moving shadows update in small steps. Server Tick follows the server's tick rate."));
-        screen->components.push_back(MakeNavButton("Done", [hub] { GUIController::OpenScreen(hub); }));
-    }
-
-    Screen* performance = CreateVideoCategory("Performance");
-    {
-        Screen* screen = performance;
-    Slider* maxFps = MakeSlider(config, "Max FPS", "Graphics.TargetFPS", 30, Application::FPS_UNLIMITED, 60, "",
+    Slider* maxFps = MakeSlider(config, "Graphics.TargetFPS", 30, Application::FPS_UNLIMITED, 60, "",
         [state](int32_t value) { state->targetFPS = static_cast<uint16_t>(value); });
     maxFps->SetMaxLabel("Unlimited");
-    screen->components.push_back(WithTooltip(maxFps,
-        "Frame rate limit. All the way right is unlimited: no waiting between frames. With VSync on, your monitor's refresh rate also caps it."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "VSync", "Graphics.VSync", true),
-        "Syncs frames to your monitor to prevent tearing. Off gives the lowest input lag."));
-    screen->components.push_back(WithTooltip(new OptionButton("Buffering", { "Double", "Triple" },
+    AddTo(screen, "videoPerformance", maxFps);
+    AddTo(screen, "videoPerformance", MakeToggle(config, "Graphics.VSync", true));
+#ifdef _WIN32
+    AddTo(screen, "videoPerformance", WithText(new OptionButton("", { "Vulkan", "Direct3D 11" },
+        [config]
+        {
+            std::string name = std::get<std::string>(config->Get("Graphics.PreferredRenderer", std::string("Vulkan")));
+            return name == "Vulkan" ? size_t{0} : size_t{1};
+        },
+        [config](size_t index) { config->Set("Graphics.PreferredRenderer", std::string(index == 0 ? "Vulkan" : "Direct3D 11")); }),
+        "Graphics.PreferredRenderer"));
+#endif
+    AddTo(screen, "videoPerformance", WithText(new OptionButton("", { "Double", "Triple" },
         [config] { return std::get<uint32_t>(config->Get("Graphics.BufferCount", uint32_t{2})) >= 3 ? size_t{1} : size_t{0}; },
-        [config](size_t index) { config->Set("Graphics.BufferCount", static_cast<uint32_t>(index + 2)); }),
-        "Triple can smooth out frame pacing at the cost of slightly more input lag."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Indirect Draw", "Graphics.IndirectDraw", true),
-        "Draws the world with far fewer GPU commands, which cuts CPU use. Turn off if you see missing or glitched terrain."));
-    screen->components.push_back(WithTooltip(new OptionButton("Mesh Workers", { "Auto", "1", "2", "3", "4", "6", "8" },
+        [config](size_t index) { config->Set("Graphics.BufferCount", static_cast<uint32_t>(index + 2)); }), "Graphics.BufferCount"));
+    AddTo(screen, "videoPerformance", MakeToggle(config, "Graphics.IndirectDraw", true));
+    AddTo(screen, "videoPerformance", WithText(new OptionButton("", { "Auto", "1", "2", "3", "4", "6", "8" },
         [config]
         {
             static constexpr uint32_t counts[] = { 0, 1, 2, 3, 4, 6, 8 };
@@ -245,91 +304,228 @@ Screen* CreateVideoScreen(Application* state, Screen* settingsScreen)
         {
             static constexpr uint32_t counts[] = { 0, 1, 2, 3, 4, 6, 8 };
             config->Set("Graphics.MeshWorkers", counts[std::min(index, std::size(counts) - 1)]);
-        }),
-        "Threads that build chunk geometry. Auto uses your cores minus two (up to 6). Fewer frees CPU for other programs, more loads terrain faster. Applies the next time you join a world."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Debug Entity Tags", "Debug.EntityTags", false),
-        "Shows a tag with the type and coordinates above every entity. Off shows only player names, like vanilla."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Entity Occlusion", "Graphics.EntityOcclusionCulling", false),
-        "Skips mobs, items and nametags hidden behind terrain, which saves GPU time. Off by default while mobs vanishing is investigated."));
-        screen->components.push_back(MakeNavButton("Done", [hub] { GUIController::OpenScreen(hub); }));
+        }), "Graphics.MeshWorkers"));
+    AddTo(screen, "videoPerformance", MakeToggle(config, "Debug.EntityTags", false));
+    AddTo(screen, "videoPerformance", MakeToggle(config, "Graphics.EntityOcclusionCulling", false));
+}
+
+void AddWindow(Screen* screen, Config* config)
+{
+    AddTo(screen, "windowMode", MakeChoice(config, "Window.Mode", { "Windowed", "Borderless", "Fullscreen" }, 0));
+    AddTo(screen, "windowMode", MakeFullscreenModeOption(config));
+    AddTo(screen, "windowSize", MakeNumber(config, "Window.Width", 320, 7680, 854));
+    AddTo(screen, "windowSize", MakeNumber(config, "Window.Height", 240, 4320, 480));
+}
+
+// A 0 to 100% slider for one sound category.
+void AddVolume(Screen* screen, Config* config, const std::string& slotId,
+    SoundCategory category)
+{
+    AddTo(screen, slotId, MakeSlider(config,
+        SoundCategories::ConfigKey(category), 0, 100,
+        SoundCategories::DefaultPercent(category), "%"));
+}
+
+void AddAudio(Screen* screen, Config* config)
+{
+    AddVolume(screen, config, "audioVolume", SoundCategory::Master);
+    AddVolume(screen, config, "audioMusic", SoundCategory::Music);
+    AddVolume(screen, config, "audioMusic", SoundCategory::Records);
+    AddVolume(screen, config, "audioWorld", SoundCategory::Weather);
+    AddVolume(screen, config, "audioWorld", SoundCategory::Blocks);
+    AddVolume(screen, config, "audioWorld", SoundCategory::Ambient);
+    AddVolume(screen, config, "audioCreatures", SoundCategory::Hostile);
+    AddVolume(screen, config, "audioCreatures", SoundCategory::Neutral);
+    AddVolume(screen, config, "audioCreatures", SoundCategory::Players);
+}
+
+// Key Binds and Resource Packs are screens of their own, with lists the layout can't hold; each returns here.
+void AddControls(Screen* screen, Application* state)
+{
+    Config* config = state->config;
+    AddTo(screen, "controlsMouse", MakeSlider(config, "Controls.Mouse.Sensitivity", 10, 300, 100, "%"));
+    AddTo(screen, "controlsMouse", MakeToggle(config, "Controls.Mouse.RawInput", true));
+    AddTo(screen, "controlsMouse", MakeToggle(config, "Controls.ScrollDirection", false));
+    AddTo(screen, "controlsMovement", MakeToggle(config, "Controls.ToggleSprint", false));
+
+    Screen* keyBindsScreen = CreateKeyBindsScreen(state, [screen] { GUIController::OpenScreen(screen); });
+    AddTo(screen, "controlsKeys", WithText(MakeNavButton("", [keyBindsScreen] { GUIController::OpenScreen(keyBindsScreen); }),
+        "Controls.Keys"));
+}
+
+void AddChat(Screen* screen, Config* config)
+{
+    AddTo(screen, "chatAppearance", MakeToggle(config, "Chat.Visible", true));
+    AddTo(screen, "chatAppearance", MakeSlider(config, "Chat.TextSize", 50, 200, 100, "%"));
+    AddTo(screen, "chatAppearance", MakeSlider(config, "Chat.Width", 240, 800, 480));
+    AddTo(screen, "chatAppearance", MakeSlider(config, "Chat.Height", 100, 500, 220));
+    AddTo(screen, "chatAppearance", MakeSlider(config, "Chat.Opacity", 0, 100, 90, "%"));
+    AddTo(screen, "chatTyping", MakeToggle(config, "Chat.Suggestions", true));
+}
+
+void AddResourcePacks(Screen* screen, Application* state)
+{
+    Screen* resourcePacksScreen = CreateResourcePacksScreen(state, [screen] { GUIController::OpenScreen(screen); });
+    AddTo(screen, "resourcePacks", WithText(MakeNavButton("", [resourcePacksScreen] { GUIController::OpenScreen(resourcePacksScreen); }),
+        "Graphics.ResourcePacks"));
+}
+
+// A tab of the tab bar: its button, the label inside it, and the section column it shows. Names are the ids' suffixes.
+struct Tab
+{
+    std::string name;
+    std::string sectionId;
+    std::optional<Pincel::Element> button;
+    std::optional<Pincel::Element> label;
+    std::optional<Pincel::Element> section;
+};
+
+// The picked tab survives leaving and reopening Settings.
+size_t selectedTab = 0;
+
+// Shows the picked tab's section only, and marks its button.
+void ShowTab(std::vector<Tab>& tabs)
+{
+    for (size_t i = 0; i < tabs.size(); i++)
+    {
+        bool picked = i == selectedTab;
+        if (tabs[i].section) tabs[i].section->SetVisible(picked);
+        if (tabs[i].button)
+        {
+            tabs[i].button->SetBackground(picked ? Pincel::Color::Hex("#f97636") : Pincel::Color::Hex("#2b2b2b"))
+                .SetHoverBackground(picked ? Pincel::Color::Hex("#FB8A4F") : Pincel::Color::Hex("#3a3a3a"))
+                .SetPressedBackground(picked ? Pincel::Color::Hex("#DC5F26") : Pincel::Color::Hex("#1e1e1e"));
+        }
+        if (tabs[i].label) tabs[i].label->SetForeground(picked ? Pincel::Color::Hex("#000000") : Pincel::Color::Hex("#f7f7f7"));
     }
-
-    hub->components.push_back(MakeNavButton("Display", [display] { GUIController::OpenScreen(display); }));
-    hub->components.push_back(MakeNavButton("Quality", [quality] { GUIController::OpenScreen(quality); }));
-    hub->components.push_back(MakeNavButton("Shadows", [shadows] { GUIController::OpenScreen(shadows); }));
-    hub->components.push_back(MakeNavButton("Performance", [performance] { GUIController::OpenScreen(performance); }));
-    hub->components.push_back(MakeNavButton("Done", [settingsScreen] { GUIController::OpenScreen(settingsScreen); }));
-    return hub;
 }
 
-Screen* CreateWindowScreen(Application* state, Screen* settingsScreen)
+// The sidebar: the setting the mouse is over, or the last one it was over.
+struct InfoPanel
 {
-    Config* config = state->config;
-    Screen* screen = GUIController::CreateScreen("Window Settings", false);
-    screen->components.push_back(WithTooltip(new OptionButton("Mode", { "Windowed", "Borderless", "Fullscreen" },
-        [config] { return static_cast<size_t>(std::get<uint32_t>(config->Get("Window.Mode", uint32_t{0}))); },
-        [config](size_t index) { config->Set("Window.Mode", static_cast<uint32_t>(index)); }),
-        "Fullscreen takes exclusive control of the display for the lowest input lag. Borderless switches apps instantly."));
-    screen->components.push_back(WithTooltip(MakeFullscreenModeOption(config),
-        "Resolution and refresh rate used in Fullscreen mode. Desktop keeps your current display mode."));
-    screen->components.push_back(WithTooltip(MakeNumber(config, "Windowed Width", "Window.Width", 320, 7680, 854),
-        "Window width in Windowed mode. Press Enter to apply."));
-    screen->components.push_back(WithTooltip(MakeNumber(config, "Windowed Height", "Window.Height", 240, 4320, 480),
-        "Window height in Windowed mode. Press Enter to apply."));
-    screen->components.push_back(MakeNavButton("Done", [settingsScreen] { GUIController::OpenScreen(settingsScreen); }));
-    return screen;
-}
+    std::optional<Pincel::Element> title;
+    std::optional<Pincel::Element> text;
+    GUIComponent* hovered = nullptr;
+    GUIComponent* shown = nullptr;
+    bool placeholderShown = false;
 
-Screen* CreateAudioScreen(Application* state, Screen* settingsScreen)
-{
-    Config* config = state->config;
-    Screen* screen = GUIController::CreateScreen("Audio Settings", false);
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Master Volume", "Audio.Volume", 0, 100, 100, "%"),
-        "Overall volume of everything the client plays."));
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Music", "Audio.Music.Volume", 0, 100, 40, "%"),
-        "Volume of the background music, on top of Master Volume. 0 silences it."));
-    screen->components.push_back(MakeNavButton("Done", [settingsScreen] { GUIController::OpenScreen(settingsScreen); }));
-    return screen;
-}
+    void Show()
+    {
+        if (!title || !text) return;
+        if (hovered == nullptr)
+        {
+            if (placeholderShown) return;
+            placeholderShown = true;
+            shown = nullptr;
+            title->SetText("");
+            text->SetText(INFO_PLACEHOLDER);
+            return;
+        }
+        if (hovered == shown) return;
+        shown = hovered;
+        placeholderShown = false;
+        title->SetText(hovered->GetLabel());
+        text->SetText(hovered->GetTooltip());
+    }
+};
 
-Screen* CreateControlsScreen(Application* state, Screen* settingsScreen)
+void GoBack()
 {
-    Config* config = state->config;
-    Screen* screen = GUIController::CreateScreen("Controls", false);
-    Screen* keyBindsScreen = nullptr;
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Mouse Sensitivity", "Controls.Mouse.Sensitivity", 10, 300, 100, "%"),
-        "How far the camera turns per mouse movement."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Raw Input", "Controls.Mouse.RawInput", true),
-        "Reads the mouse directly, skipping Windows pointer acceleration, in one batch per frame. Takes effect after a restart."));
-    screen->components.push_back(WithTooltip(MakeToggle(config, "Toggle Sprint", "Controls.ToggleSprint", false),
-        "Press sprint once to start sprinting instead of holding it."));
-    keyBindsScreen = CreateKeyBindsScreen(state, [screen] { GUIController::OpenScreen(screen); });
-    screen->components.push_back(WithTooltip(MakeNavButton("Key Binds", [keyBindsScreen] { GUIController::OpenScreen(keyBindsScreen); }),
-        "Change the key or mouse button for movement, hotbar slots, dropping items and more."));
-    screen->components.push_back(MakeNavButton("Done", [settingsScreen] { GUIController::OpenScreen(settingsScreen); }));
-    return screen;
+    if (returnScreen != nullptr) GUIController::OpenScreen(returnScreen);
 }
 }
 
 Screen* CreateSettingsScreen(Application* state)
 {
     // Not closable: Esc would leave no screen open when reached from the main menu.
-    Screen* screen = GUIController::CreateScreen("Settings", false);
-    Screen* videoScreen = CreateVideoScreen(state, screen);
-    Screen* windowScreen = CreateWindowScreen(state, screen);
-    Screen* audioScreen = CreateAudioScreen(state, screen);
-    Screen* controlsScreen = CreateControlsScreen(state, screen);
-    Screen* resourcePacksScreen = CreateResourcePacksScreen(state, [screen] { GUIController::OpenScreen(screen); });
+    Screen* screen = GUIController::CreateScreen("Settings.xml");
+    Config* config = state->config;
 
-    screen->components.push_back(MakeNavButton("Video", [videoScreen] { GUIController::OpenScreen(videoScreen); }, "display"));
-    screen->components.push_back(MakeNavButton("Window", [windowScreen] { GUIController::OpenScreen(windowScreen); }, "window"));
-    screen->components.push_back(MakeNavButton("Audio", [audioScreen] { GUIController::OpenScreen(audioScreen); }, "volume"));
-    screen->components.push_back(MakeNavButton("Controls", [controlsScreen] { GUIController::OpenScreen(controlsScreen); }, "gamepad"));
-    screen->components.push_back(MakeNavButton("Resource Packs", [resourcePacksScreen] { GUIController::OpenScreen(resourcePacksScreen); }, "image"));
-    screen->components.push_back(MakeNavButton("Back", []
+    AddDisplay(screen, config);
+    AddQuality(screen, config);
+    AddShadows(screen, config);
+    AddBlockSelection(screen, config);
+    AddPerformance(screen, state);
+    AddWindow(screen, config);
+    AddAudio(screen, config);
+    AddControls(screen, state);
+    AddChat(screen, config);
+    AddResourcePacks(screen, state);
+
+    // The info sidebar replaces the floating tooltip.
+    auto info = std::make_shared<InfoPanel>();
+    screen->floatingTooltips = false;
+    screen->hover = [info](GUIComponent* component)
     {
-        if (returnScreen != nullptr) GUIController::OpenScreen(returnScreen);
-    }));
+        if (component != nullptr) info->hovered = component;
+    };
+
+    // The tab bar and the layout's Back button.
+    auto tabs = std::make_shared<std::vector<Tab>>(std::vector<Tab>{
+        { "Video", "videoSection", {}, {}, {} },
+        { "Window", "windowSection", {}, {}, {} },
+        { "Audio", "audioSection", {}, {}, {} },
+        { "Controls", "controlsSection", {}, {}, {} },
+        { "Chat", "chatSection", {}, {}, {} },
+        { "ResourcePacks", "resourcePacksSection", {}, {}, {} },
+    });
+    auto back = std::make_shared<std::optional<Pincel::Element>>();
+    screen->build = [tabs, back, info](ControlRenderer& ui)
+    {
+        *back = ui.Find("back");
+        for (Tab& tab : *tabs)
+        {
+            tab.button = ui.Find("tab" + tab.name);
+            tab.label = ui.Find("tab" + tab.name + "Label");
+            tab.section = ui.Find(tab.sectionId);
+        }
+        ShowTab(*tabs);
+
+        info->title = ui.Find("infoTitle");
+        info->text = ui.Find("infoText");
+        info->shown = nullptr;
+        info->placeholderShown = false;
+        info->hovered = nullptr;
+    };
+    screen->update = [tabs, back, info](ControlRenderer& ui)
+    {
+        info->Show();
+
+        // The tab content gets the room the sidebar leaves. Pincel can't work that out itself: a `fill` inside a row
+        // makes the row as wide as its parent, so the sidebar would be pushed off the screen.
+        std::optional<Pincel::Element> body = ui.Find("body");
+        std::optional<Pincel::Element> panel = ui.Find("infoPanel");
+        std::optional<Pincel::Element> sections = ui.Find("sections");
+        if (body && panel && sections)
+        {
+            uint16_t width = static_cast<uint16_t>(std::max(1, body->GetRect().w - panel->GetRect().w - BODY_GAP));
+            sections->SetSize(width, 0);
+            for (Tab& tab : *tabs)
+            {
+                if (tab.section) tab.section->SetSize(width, 0);
+            }
+        }
+
+        if (*back && (*back)->WasClicked())
+        {
+            ui.PlayClick();
+            GoBack();
+            return;
+        }
+        for (size_t i = 0; i < tabs->size(); i++)
+        {
+            Tab& tab = (*tabs)[i];
+            if (!tab.button || !tab.button->WasClicked() || i == selectedTab) continue;
+            ui.PlayClick();
+            selectedTab = i;
+            ShowTab(*tabs);
+            if (std::optional<Pincel::Element> sections = ui.Find("sections")) sections->SetScroll(0, 0);
+            return;
+        }
+    };
+
+    // Used instead of the layout if layouts/Settings.xml can't be loaded.
+    screen->components.push_back(MakeNavButton("Back", GoBack));
     return screen;
 }
 

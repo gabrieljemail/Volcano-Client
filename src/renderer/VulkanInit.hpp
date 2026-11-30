@@ -21,9 +21,9 @@ using namespace Volcano;
 
 // Engine/app identity
 constexpr const char* APP_NAME          = "Volcano Client";
-constexpr const uint32_t APP_VERSION    = VK_MAKE_API_VERSION(1,0,1,1);
-constexpr const char* ENGINE_NAME       = "Volcano Game Engine";
-constexpr const uint32_t ENGINE_VERSION = VK_MAKE_API_VERSION(1,0,1,1);
+constexpr const uint32_t APP_VERSION    = VK_MAKE_API_VERSION(1,0,7,16);
+constexpr const char* ENGINE_NAME       = "Magma Rendering Engine";
+constexpr const uint32_t ENGINE_VERSION = VK_MAKE_API_VERSION(1,0,7,16);
 
 // Window.Width/Window.Height, Graphics.VSync and Graphics.BufferCount now
 // live in Application::config (see settings.json)

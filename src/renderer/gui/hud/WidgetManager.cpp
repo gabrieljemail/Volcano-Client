@@ -175,6 +175,11 @@ void WidgetManager::SetLayout(const std::string& id, const WidgetLayout& layout)
     entry->top.reset();
 }
 
+void WidgetManager::RequestRebuild(const std::string& id)
+{
+    if (Entry* entry = FindEntry(id)) entry->rebuild = true;
+}
+
 void WidgetManager::ResetLayout(const std::string& id)
 {
     Entry* entry = FindEntry(id);
