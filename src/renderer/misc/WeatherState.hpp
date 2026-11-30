@@ -21,11 +21,11 @@ public:
     {
         switch (reason)
         {
-        case 1: // Begin raining: starts from clear sky.
+        case 2: // Begin raining: starts from clear sky. (1 is End raining and 2 Begin raining in the protocol.)
             rainGoal.store(1.0f, std::memory_order_relaxed);
             rainSet.store(0.0f, std::memory_order_relaxed);
             return true;
-        case 2: // End raining: starts from full rain.
+        case 1: // End raining: starts from full rain.
             rainGoal.store(0.0f, std::memory_order_relaxed);
             rainSet.store(1.0f, std::memory_order_relaxed);
             return true;
