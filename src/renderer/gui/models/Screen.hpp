@@ -48,6 +48,9 @@ struct Screen {
     // react to them, and ControlRenderer::Rebuild() runs `build` again. Both
     // run on the render thread; a screen with either is drawn by Pincel.
     std::function<void(ControlRenderer&)> build;
+    // Whether a hovered component's tooltip floats beside it. A screen that shows the text itself (the settings
+    // screen's sidebar) turns this off and reads ControlRenderer::HoveredComponent().
+    bool floatingTooltips = true;
     std::function<void(ControlRenderer&)> update;
 };
 

@@ -293,23 +293,40 @@ void ControlRenderer::BuildComponents(Screen& screen, Element root)
         column.AddStack(Orientation::Vertical).SetSize(1, static_cast<std::uint16_t>(Units(TITLE_GAP)));
     }
 
-    // Runs of labeled controls share a grid; everything else is its own row.
+    AddControls(column, screen.components, screen.columns);
+}
+
+// Runs of labeled controls share a grid; everything else is its own row.
+void ControlRenderer::AddControls(Element parent, const std::vector<GUIComponent*>& components, int columns)
+{
     size_t i = 0;
-    while (i < screen.components.size())
+    while (i < components.size())
     {
-        if (IsLabeled(screen.components[i]))
+        if (IsLabeled(components[i]))
         {
             size_t end = i;
-            while (end < screen.components.size() && IsLabeled(screen.components[end])) end++;
-            BuildRun(column, screen, i, end);
+            while (end < components.size() && IsLabeled(components[end])) end++;
+            BuildRun(parent, components, columns, i, end);
             i = end;
         }
         else
         {
-            BuildSingle(column, screen.components[i]);
+            BuildSingle(parent, components[i]);
             i++;
         }
     }
+}
+
+const GUIComponent* ControlRenderer::HoveredComponent() const
+{
+    // An open dropdown is all the mouse can reach, so it stays the subject until it closes.
+    if (openDropdown >= 0 && static_cast<size_t>(openDropdown) < controls.size()) return controls[openDropdown].component;
+    for (const Control& control : controls)
+    {
+        if (!control.component->IsVisible()) continue;
+        if (control.body.IsHovered() || (control.labelCell.IsValid() && control.labelCell.IsHovered())) return control.component;
+    }
+    return nullptr;
 }
 
 // The logo is a big image that Pincel would shrink every time it drew, so it is
@@ -404,9 +421,10 @@ void ControlRenderer::StyleField(Field field)
 
 // A run of labeled controls as columns of labels beside columns of controls, so
 // each column's labels take the width of its longest and the controls line up.
-void ControlRenderer::BuildRun(Element column, Screen& screen, size_t first, size_t last)
+void ControlRenderer::BuildRun(Element column, const std::vector<GUIComponent*>& components, int requestedColumns,
+    size_t first, size_t last)
 {
-    int columns = std::clamp(screen.columns, 1, static_cast<int>(last - first));
+    int columns = std::clamp(requestedColumns, 1, static_cast<int>(last - first));
     uint16_t gap = static_cast<uint16_t>(Units(ITEM_GAP));
 
     Element grid = column.AddStack(Orientation::Horizontal);
@@ -425,7 +443,7 @@ void ControlRenderer::BuildRun(Element column, Screen& screen, size_t first, siz
     for (size_t k = first; k < last; k++)
     {
         int c = static_cast<int>((k - first) % static_cast<size_t>(columns));
-        BuildLabeled(labelColumns[c], controlColumns[c], screen.components[k], c);
+        BuildLabeled(labelColumns[c], controlColumns[c], components[k], c);
     }
 }
 
@@ -871,7 +889,7 @@ void ControlRenderer::ReactPopup()
 void ControlRenderer::UpdateTooltip(const Screen& screen)
 {
     const Control* hovered = nullptr;
-    if (openDropdown < 0)
+    if (openDropdown < 0 && screen.floatingTooltips)
     {
         for (const Control& control : controls)
         {

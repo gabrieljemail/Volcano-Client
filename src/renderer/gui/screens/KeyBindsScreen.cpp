@@ -1,10 +1,10 @@
-#include <algorithm>
-#include <memory>
+#include <GLFW/glfw3.h>
+#include <optional>
 #include <string>
 #include <vector>
-#include <imgui.h>
 #include "KeyBindsScreen.hpp"
 #include "../GUIController.hpp"
+#include "../models/Button.hpp"
 #include "../../../Config.hpp"
 #include "../../../ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
@@ -19,143 +19,199 @@ namespace Volcano::GUI {
 
 namespace {
 
-constexpr float ROW_WIDTH = 520.0f;
-constexpr float KEY_BUTTON_WIDTH = 170.0f;
-constexpr float RESET_BUTTON_WIDTH = 64.0f;
-constexpr float LIST_HEIGHT = 320.0f;
+using Pincel::Element;
+using Pincel::Orientation;
 
-// The screen's state, shared by its callbacks.
-struct ScreenState {
-    std::string listening; // Id of the binding waiting for a key; empty when none.
-    int skipFrames = 0;    // The click that started listening must not bind itself.
+class KeyBindsPane : public SettingsPane {
+public:
+    explicit KeyBindsPane(Application* application) : state(application) {}
+
+    void Build(ControlRenderer& ui, Element parent) override
+    {
+        rows.clear();
+        Element hint = parent.AddText("Click a key, then press the new one. Esc cancels; Backspace or Delete unbinds.");
+        ApplyAttributes(hint, { { "foreground", "#999999" } });
+
+        std::string category;
+        for (const KeyBindingDef& def : KeyBindings::All())
+        {
+            if (def.category != category)
+            {
+                category = def.category;
+                ApplyAttributes(parent.AddText(category), { { "foreground", "#ffaa00" }, { "margin", "6 0 0 0" } });
+            }
+
+            Row row;
+            row.id = def.id;
+            row.label = def.label;
+            Element line = parent.AddStack(Orientation::Horizontal);
+            ApplyAttributes(line, { { "width", "fill" }, { "gap", "8" }, { "alignItems:y", "center" } });
+            Element labelCell = line.AddStack(Orientation::Vertical);
+            ApplyAttributes(labelCell, { { "width", "1" }, { "weight", "1" } });
+            labelCell.AddText(def.label);
+            row.key = AddSettingsButton(line, "", "170");
+            row.reset = AddSettingsButton(line, "Reset", "70");
+            rows.push_back(row);
+        }
+
+        Element resetAll = AddSettingsButton(parent, "Reset All", "170");
+        ApplyAttributes(resetAll, { { "margin", "8 0 0 0" } });
+        resetAllButton = resetAll;
+        (void)ui;
+    }
+
+    void Update(ControlRenderer& ui) override
+    {
+        helpTitle.clear();
+        helpText.clear();
+        Config& config = *state->config;
+        CaptureKey();
+
+        for (Row& row : rows)
+        {
+            bool listening = listeningId == row.id;
+            std::vector<std::string> conflicts = KeyBindings::Conflicts(config, row.id);
+            std::string caption = listening ? "> Press a key <" : KeyBindings::GetKey(config, row.id);
+
+            if (row.shownCaption != caption)
+            {
+                if (std::optional<Element> text = row.key.Child(0)) text->SetText(caption);
+                row.shownCaption = caption;
+            }
+            // A key shared with another control gets a red outline.
+            bool conflicting = !conflicts.empty() && !listening;
+            if (row.shownConflict != conflicting)
+            {
+                row.key.Set("borderColor", conflicting ? "#ff5a5a" : "#464646");
+                row.shownConflict = conflicting;
+            }
+
+            if (row.key.IsHovered() || row.reset.IsHovered())
+            {
+                helpTitle = row.label;
+                helpText = "Click the key, then press the new key or mouse button. Esc cancels; Backspace or Delete unbinds.";
+                if (conflicting)
+                {
+                    helpText += "\n\nAlso used by:";
+                    for (const std::string& label : conflicts) helpText += "\n  " + label;
+                }
+            }
+
+            if (row.key.WasClicked() && !listening)
+            {
+                ui.PlayClick();
+                listeningId = row.id;
+                skipFrames = 1;
+            }
+            else if (row.reset.WasClicked())
+            {
+                ui.PlayClick();
+                KeyBindings::Reset(config, *state->input, row.id);
+                if (listening) listeningId.clear();
+            }
+        }
+
+        if (resetAllButton.IsValid() && resetAllButton.WasClicked())
+        {
+            ui.PlayClick();
+            KeyBindings::ResetAll(config, *state->input);
+            listeningId.clear();
+        }
+        if (resetAllButton.IsValid() && resetAllButton.IsHovered())
+        {
+            helpTitle = "Reset All";
+            helpText = "Puts every key back to its default.";
+        }
+    }
+
+    void Leave() override { listeningId.clear(); }
+
+private:
+    struct Row {
+        std::string id;
+        std::string label;
+        Element key;
+        Element reset;
+        std::string shownCaption;
+        bool shownConflict = false;
+    };
+
+    // While a binding listens, takes the next key or mouse button for it.
+    void CaptureKey()
+    {
+        if (listeningId.empty()) return;
+        if (skipFrames > 0) // The click that started listening must not bind itself.
+        {
+            skipFrames--;
+            return;
+        }
+
+        InputHandler& input = *state->input;
+        if (input.IsKeyPressed(GLFW_KEY_ESCAPE))
+        {
+            listeningId.clear();
+            return;
+        }
+        if (input.IsKeyPressed(GLFW_KEY_BACKSPACE) || input.IsKeyPressed(GLFW_KEY_DELETE))
+        {
+            KeyBindings::Rebind(*state->config, input, listeningId, "None");
+            listeningId.clear();
+            return;
+        }
+        for (uint16_t code : KeyBindings::BindableCodes())
+        {
+            if (!input.IsKeyPressed(code)) continue;
+            KeyBindings::Rebind(*state->config, input, listeningId, KeyBindings::KeyName(code));
+            listeningId.clear();
+            return;
+        }
+    }
+
+    Application* state;
+    std::vector<Row> rows;
+    Element resetAllButton;
+    std::string listeningId; // Id of the binding waiting for a key; empty when none.
+    int skipFrames = 0;
 };
-
-// While a binding listens, takes the next key or mouse button for it.
-void CaptureKey(Application* state, ScreenState& screen)
-{
-    if (screen.listening.empty()) return;
-    if (screen.skipFrames > 0)
-    {
-        screen.skipFrames--;
-        return;
-    }
-
-    InputHandler& input = *state->input;
-    if (input.IsKeyPressed(GLFW_KEY_ESCAPE))
-    {
-        screen.listening.clear();
-        return;
-    }
-    if (input.IsKeyPressed(GLFW_KEY_BACKSPACE) || input.IsKeyPressed(GLFW_KEY_DELETE))
-    {
-        KeyBindings::Rebind(*state->config, input, screen.listening, "None");
-        screen.listening.clear();
-        return;
-    }
-    for (uint16_t code : KeyBindings::BindableCodes())
-    {
-        if (!input.IsKeyPressed(code)) continue;
-        KeyBindings::Rebind(*state->config, input, screen.listening, KeyBindings::KeyName(code));
-        screen.listening.clear();
-        return;
-    }
-}
-
-void DrawKeyBinds(Application* state, ScreenState& screen, const std::function<void()>& onDone)
-{
-    Config& config = *state->config;
-    const float windowWidth = ImGui::GetWindowWidth();
-    const float left = (windowWidth - ROW_WIDTH) * 0.5f;
-
-    CaptureKey(state, screen);
-
-    ImGui::SetCursorPosX(left);
-    ImGui::BeginChild("##keybinds", ImVec2(ROW_WIDTH, LIST_HEIGHT), false, ImGuiWindowFlags_NoBackground);
-
-    std::string category;
-    for (const KeyBindingDef& def : KeyBindings::All())
-    {
-        if (def.category != category)
-        {
-            category = def.category;
-            ImGui::Dummy(ImVec2(0.0f, 6.0f));
-            ImGui::TextDisabled("%s", category.c_str());
-        }
-
-        ImGui::PushID(def.id.c_str());
-        GUIController::AlignTextToControl();
-        ImGui::TextUnformatted(def.label.c_str());
-
-        const bool listening = screen.listening == def.id;
-        std::vector<std::string> conflicts = KeyBindings::Conflicts(config, def.id);
-        std::string keyName = KeyBindings::GetKey(config, def.id);
-
-        ImGui::SameLine(ROW_WIDTH - ImGui::GetStyle().ScrollbarSize - KEY_BUTTON_WIDTH - RESET_BUTTON_WIDTH - 8.0f);
-        std::string caption = listening ? "> Press a key <" : keyName;
-        if (GUIController::DrawButton(caption + "##key", KEY_BUTTON_WIDTH) && !listening)
-        {
-            screen.listening = def.id;
-            screen.skipFrames = 1;
-        }
-
-        // A key shared with another control gets a red outline and says who else uses it.
-        if (!conflicts.empty() && !listening)
-        {
-            ImGui::GetWindowDrawList()->AddRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(),
-                IM_COL32(255, 90, 90, 255), 6.0f, 0, 2.0f);
-        }
-        if (ImGui::IsItemHovered() && !conflicts.empty() && !listening)
-        {
-            std::string shared = "Also used by:";
-            for (const std::string& label : conflicts) shared += "\n  " + label;
-            ImGui::SetTooltip("%s", shared.c_str());
-        }
-
-        ImGui::SameLine(0.0f, 8.0f);
-        if (GUIController::DrawButton("Reset", RESET_BUTTON_WIDTH))
-        {
-            KeyBindings::Reset(config, *state->input, def.id);
-            if (listening) screen.listening.clear();
-        }
-        ImGui::PopID();
-    }
-    ImGui::EndChild();
-
-    ImGui::SetCursorPosX(left);
-    ImGui::TextDisabled("Click a key, then press the new one. Esc cancels; Backspace or Delete unbinds.");
-
-    ImGui::Dummy(ImVec2(0.0f, 8.0f));
-    if (GUIController::DrawMenuButton("Reset All"))
-    {
-        KeyBindings::ResetAll(config, *state->input);
-        screen.listening.clear();
-    }
-    if (GUIController::DrawMenuButton("Done"))
-    {
-        screen.listening.clear();
-        if (onDone) onDone();
-    }
-}
 
 } // namespace
 
+std::shared_ptr<SettingsPane> CreateKeyBindsPane(Application* state)
+{
+    return std::make_shared<KeyBindsPane>(state);
+}
+
 Screen* CreateKeyBindsScreen(Application* state, std::function<void()> onDone)
 {
-    Screen* screen = GUIController::CreateScreen("Key Binds", /* closable */ false);
+    Screen* screen = GUIController::CreateScreen("KeyBinds.xml");
+    screen->title = "Key Binds";
 
-    auto screenState = std::make_shared<ScreenState>();
-    screen->customContent = [state, screen, screenState, onDone]
+    auto pane = CreateKeyBindsPane(state);
+    auto done = std::make_shared<std::optional<Element>>();
+    screen->build = [pane, done](ControlRenderer& ui)
     {
-        // Drawn here since customContent replaces the generic title.
-        ImGui::GetFont()->Scale = 1.15f;
-        ImVec2 titleSize = ImGui::CalcTextSize(screen->title.c_str());
-        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - titleSize.x) * 0.5f);
-        ImGui::Text("%s", screen->title.c_str());
-        ImGui::GetFont()->Scale = 1.00f;
-        ImGui::Dummy(ImVec2(0.0f, 8.0f));
-
-        DrawKeyBinds(state, *screenState, onDone);
+        *done = ui.Find("done");
+        if (std::optional<Element> content = ui.Find("content")) pane->Build(ui, *content);
     };
+    screen->update = [pane, done, onDone](ControlRenderer& ui)
+    {
+        pane->Update(ui);
+        if (*done && (*done)->WasClicked())
+        {
+            ui.PlayClick();
+            pane->Leave();
+            if (onDone) onDone();
+        }
+    };
+
+    // Used instead of the layout if layouts/KeyBinds.xml can't be loaded, so the screen can still be left.
+    auto* button = new Button("Done");
+    button->AddClickHandler(new std::function<void()>([pane, onDone]
+    {
+        pane->Leave();
+        if (onDone) onDone();
+    }));
+    screen->components.push_back(button);
     return screen;
 }
 
