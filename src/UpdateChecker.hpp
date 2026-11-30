@@ -14,7 +14,7 @@ namespace Volcano {
 //                        tampered info file can only claim a version, never redirect the player.
 // Only a loopback address may be plain http (local testing with `npx http-server website`); everything else needs https.
 inline constexpr const char* UPDATE_INFO_URL = "https://gabriel.jemail.us/dl/version.json";
-inline constexpr const char* UPDATE_DOWNLOAD_URL = "https://gabriel.jemail.us/dl/";
+inline constexpr const char* UPDATE_DOWNLOAD_URL = "https://gabriel.jemail.us/vc/";
 
 // This build's version, "major.minor.patch". CMake sets it from -DVOLCANO_VERSION (CI passes the release tag).
 #ifdef VOLCANO_VERSION
