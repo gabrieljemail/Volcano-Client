@@ -85,6 +85,7 @@ constexpr size_t CHAT_HISTORY_MAX = 100;
 constexpr float CHAT_PAGE_FRACTION = 0.8f;
 constexpr float CHAT_BADGE_WIDTH = 22.0f;   // The "/" slot at the left of the box in command mode.
 constexpr float CHAT_TOOLTIP_WIDTH = 440.0f;
+constexpr uint32_t CHAT_MAX_LENGTH = 256; // Vanilla's limit on a chat line or command.
 constexpr float CHAT_LIST_WIDTH = 150.0f;
 constexpr size_t CHAT_QUEUE_SHOWN = 5;
 constexpr size_t CHAT_SUGGESTIONS_SHOWN = 8;
@@ -322,6 +323,7 @@ void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
         .SetVisible(false);
     chatInput = typing.AddInput(Pincel::InputKind::Text);
     chatInput.SetInputWrap(true, CHAT_WRAP_MARKER);
+    chatInput.SetMaxLength(CHAT_MAX_LENGTH); // A longer line makes the server drop the connection.
     chatTyping = typing;
 
     // The "/" badge sits in the padding left of the text, on the first row, and shows in command mode.
@@ -351,6 +353,21 @@ void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
         .SetFontSize(chatText)
         .SetTextShadow(noShadow, 0, 0)
         .SetVisible(false);
+
+    // The tooltip of a hover_event, put next to the mouse while the text is hovered.
+    chatHover = Place(0, 0, 0, 0);
+    chatHover.SetPadding(padding)
+        .SetFontFamily(Pincel::FontFamily::Sans)
+        .SetFontSize(chatText)
+        .SetTextShadow(noShadow, 0, 0)
+        .SetBackground(PANEL_MID)
+        .SetBorder(border, PANEL_DARK)
+        .SetCornerRadius(radius)
+        .SetVisible(false);
+    shownHover.reset();
+    chatRows.clear();
+    chatRowSegments.clear();
+    chatRevision = ~0ull; // The rows are gone with the rest of the canvas.
     queueDirty = true;
 }
 
@@ -691,6 +708,30 @@ void HudRenderer::RefreshStatus()
     }
 }
 
+namespace {
+
+// One span per segment, so a span's index is its segment's.
+std::vector<Pincel::TextSpan> SpansOfSegments(const std::vector<ChatSegment>& segments)
+{
+    std::vector<Pincel::TextSpan> spans;
+    spans.reserve(segments.size());
+    for (const ChatSegment& segment : segments)
+    {
+        Pincel::TextSpan span;
+        span.text = segment.text;
+        span.color = Color{ static_cast<uint8_t>((segment.colorRGB >> 16) & 0xFF),
+            static_cast<uint8_t>((segment.colorRGB >> 8) & 0xFF), static_cast<uint8_t>(segment.colorRGB & 0xFF) };
+        if (segment.bold) span.weight = 700;
+        if (segment.italic) span.style = Pincel::FontStyle::Italic;
+        span.underline = segment.underline;
+        span.strikethrough = segment.strikethrough;
+        spans.push_back(std::move(span));
+    }
+    return spans;
+}
+
+} // namespace
+
 // Priority Flying > Swimming > Sneaking > Sprinting > Walking, showing the highest that applies.
 void HudRenderer::RefreshChat(const ChatBox& chat)
 {
@@ -699,18 +740,14 @@ void HudRenderer::RefreshChat(const ChatBox& chat)
     {
         chatRevision = revision;
         chatLog.RemoveChildren();
-        for (const ChatLine& line : Chat::GetLines())
+        chatRows.clear();
+        chatRowSegments.clear();
+        for (ChatLine& line : Chat::GetLines())
         {
-            std::vector<Pincel::TextSpan> spans;
-            for (const ChatSegment& segment : line.segments)
-            {
-                Pincel::TextSpan span;
-                span.text = segment.text;
-                span.color = Color{ static_cast<uint8_t>((segment.colorRGB >> 16) & 0xFF),
-                    static_cast<uint8_t>((segment.colorRGB >> 8) & 0xFF), static_cast<uint8_t>(segment.colorRGB & 0xFF) };
-                spans.push_back(std::move(span));
-            }
-            if (!spans.empty()) chatLog.AddRichText(spans);
+            std::vector<Pincel::TextSpan> spans = SpansOfSegments(line.segments);
+            if (spans.empty()) continue;
+            chatRows.push_back(chatLog.AddRichText(spans));
+            chatRowSegments.push_back(std::move(line.segments));
         }
     }
 
@@ -741,6 +778,74 @@ void HudRenderer::RefreshChat(const ChatBox& chat)
         queueDirty = true;
     }
     RefreshChatPopup(chat.open);
+    RefreshChatHover(chat);
+}
+
+// While the box is open: the tooltip of the text under the mouse, and a click on it. A click puts the typing focus back
+// in the box, since Pincel takes it away from a click anywhere else.
+void HudRenderer::RefreshChatHover(const ChatBox& chat)
+{
+    const Pincel::MouseInput& mouse = input.Mouse();
+    const ChatSegment* hit = nullptr;
+    bool overLog = false;
+    if (chat.open && !std::isnan(mouse.x))
+    {
+        Element::Rect log = chatLog.GetRect();
+        overLog = mouse.x >= static_cast<float>(log.x) && mouse.x < static_cast<float>(log.x + log.w)
+            && mouse.y >= static_cast<float>(log.y) && mouse.y < static_cast<float>(log.y + log.h);
+        for (size_t i = 0; overLog && i < chatRows.size(); i++)
+        {
+            Element::Rect row = chatRows[i].GetRect();
+            if (mouse.y < static_cast<float>(row.y) || mouse.y >= static_cast<float>(row.y + row.h)) continue;
+            std::optional<size_t> span = chatRows[i].GetSpanAt(static_cast<int>(mouse.x), static_cast<int>(mouse.y));
+            if (span && *span < chatRowSegments[i].size()) hit = &chatRowSegments[i][*span];
+            break;
+        }
+    }
+
+    if (overLog && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
+        if (hit != nullptr && hit->click != nullptr) pendingClick = *hit->click;
+        chatInput.Focus();
+    }
+
+    std::shared_ptr<const ChatHover> wanted = hit != nullptr ? hit->hover : nullptr;
+    if (wanted != shownHover)
+    {
+        shownHover = wanted;
+        chatHover.RemoveChildren();
+        if (wanted != nullptr)
+        {
+            size_t longest = 0, current = 0;
+            for (const ChatSegment& segment : wanted->text)
+            {
+                for (char c : segment.text)
+                {
+                    if (c == '\n') current = 0;
+                    else if ((static_cast<unsigned char>(c) & 0xC0) != 0x80) longest = std::max(longest, ++current);
+                }
+            }
+            // Short text gets a snug box; a long line wraps in a fixed one.
+            int tipWidth = longest > 48 ? Units(CHAT_TOOLTIP_WIDTH) : 0;
+            chatHover.SetSize(static_cast<uint16_t>(tipWidth), 0);
+            chatHover.AddRichText(SpansOfSegments(wanted->text));
+        }
+    }
+    chatHover.SetVisible(wanted != nullptr);
+    if (wanted == nullptr) return;
+
+    Element::Rect size = chatHover.GetRect();
+    Pincel::Insets at;
+    at.left = std::clamp(static_cast<int>(mouse.x) + Units(12.0f), 0, std::max(0, static_cast<int>(width) - size.w));
+    at.top = std::clamp(static_cast<int>(mouse.y) - Units(12.0f), 0, std::max(0, static_cast<int>(height) - size.h));
+    chatHover.SetInsets(at);
+}
+
+std::optional<ChatClick> HudRenderer::TakeChatClick()
+{
+    std::optional<ChatClick> taken = std::move(pendingClick);
+    pendingClick.reset();
+    return taken;
 }
 
 // Up and Down walk the messages sent before (the half-typed one comes back at the bottom),

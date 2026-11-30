@@ -958,6 +958,7 @@ void GUIController::Update(float deltaTime)
         chat.initialText = chatInputBuffer;
         chatInputJustOpened = false;
         if (std::optional<std::string> submitted = hudRenderer->Update(guiScale, chat, guiExtent)) SubmitChatInput(*submitted);
+        if (std::optional<ChatClick> click = hudRenderer->TakeChatClick()) HandleChatClick(*click);
         hudDrawn = true;
     }
 
@@ -1755,6 +1756,40 @@ void GUIController::BuildDrawData(const Engine::SceneView* scene)
 
     ImGui::Render();
     AddTextShadows(ImGui::GetDrawData());
+}
+
+// What clicking chat text does, from its click_event. Commands run as if typed, and links ask first.
+void GUIController::HandleChatClick(const ChatClick& click)
+{
+    switch (click.kind)
+    {
+    case ChatClick::Kind::RunCommand:
+    {
+        std::string command = click.value;
+        if (!command.empty() && command.front() == '/') command.erase(0, 1);
+        if (command.empty()) break;
+        Log::Info("Chat click ran: /" + command);
+        SendChatCommand(state, command);
+        CloseChatInput();
+        break;
+    }
+    case ChatClick::Kind::SuggestCommand:
+        OpenChatInput(click.value.c_str());
+        break;
+    case ChatClick::Kind::CopyToClipboard:
+        ImGui::SetClipboardText(click.value.c_str());
+        break;
+    case ChatClick::Kind::OpenUrl:
+        // Only web links: a server's text must not launch files or other programs.
+        if ((click.value.rfind("http://", 0) == 0 || click.value.rfind("https://", 0) == 0)
+            && Platform::OS::ShowYesNoDialog("Open link", "Open this link in your browser?\n\n" + click.value))
+        {
+            Platform::OS::OpenUrl(click.value);
+        }
+        break;
+    case ChatClick::Kind::ChangePage:
+        break; // Books aren't shown.
+    }
 }
 
 // Sends what was typed in the chat box (a command if it starts with "/") and closes it.

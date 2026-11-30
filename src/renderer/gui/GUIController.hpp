@@ -380,6 +380,7 @@ private:
     static void DrawSideTooltip(const std::string& text, ImVec2 itemMin, ImVec2 itemMax, bool onLeft);
     static void RenderScreen(GUI::Screen& screen);
     static void SubmitChatInput(const std::string& text);
+    static void HandleChatClick(const ChatClick& click);
     static void RenderPlayerListWindow();
     static void ApplyVolcanoTheme();
 

@@ -15,6 +15,7 @@
 #include "CommandWalker.hpp"
 #include "ImGuiInput.hpp"
 #include "ItemSlotView.hpp"
+#include "../../network/TextComponent.hpp"
 #include "PincelRasterizer.hpp"
 #include "hud/WidgetManager.hpp"
 
@@ -51,6 +52,9 @@ public:
     // Lays the HUD over the frame, inside the main render pass.
     void Record(Engine::FrameContext& frame);
 
+    // The click_event of the chat text that was clicked since the last call, if any. The caller does what it says.
+    std::optional<ChatClick> TakeChatClick();
+
     // Rebuilds from the art again (after a resource reload).
     void ReloadResources();
 
@@ -72,6 +76,7 @@ private:
     void BuildChat(Pincel::Element host, const HudMetrics& metrics);
     void RefreshChat(const ChatBox& chat);
     void RefreshChatNavigation();
+    void RefreshChatHover(const ChatBox& chat);
     void RememberChat(const std::string& text);
     void SetCommandMode(bool on);
     void LoadChat(const std::string& text);
@@ -145,6 +150,11 @@ private:
     Pincel::Element chatColumn;             // The box and the queued lines under it.
     Pincel::Element chatQueueBox;
     Pincel::Element chatPopup;              // The usage tooltip and suggestions, anchored under the word being typed.
+    Pincel::Element chatHover;              // The tooltip of a hover_event, next to the mouse.
+    std::vector<Pincel::Element> chatRows;                      // One per line of the log, as built.
+    std::vector<std::vector<ChatSegment>> chatRowSegments;      // What each row was built from, span for segment.
+    std::shared_ptr<const ChatHover> shownHover;
+    std::optional<ChatClick> pendingClick;
     int shownExperienceWidth = -1;
     int shownLevel = -1;
 

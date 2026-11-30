@@ -3,6 +3,7 @@
 #define VOLCANO_TEXT_COMPONENT_H
 
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 #include "NBT.hpp"
@@ -14,9 +15,31 @@ namespace Volcano {
 // component's "text"/"extra" tree collapses into an ordered list of these
 // so callers (the chat window, debug logging) don't need to walk NBT
 // themselves.
+struct ChatClick;
+struct ChatHover;
+
 struct ChatSegment {
     std::string text;
     uint32_t colorRGB = 0xFFFFFFu; // packed 0xRRGGBB, defaults to white
+    bool bold = false;
+    bool italic = false;
+    bool underline = false;
+    bool strikethrough = false;
+    std::shared_ptr<const ChatClick> click; // What clicking this run does, or null.
+    std::shared_ptr<const ChatHover> hover; // What hovering this run shows, or null.
+};
+
+// A component's click_event. The value is the url, command, page number or text, whichever the kind uses.
+struct ChatClick {
+    enum class Kind { OpenUrl, RunCommand, SuggestCommand, CopyToClipboard, ChangePage };
+    Kind kind = Kind::OpenUrl;
+    std::string value;
+};
+
+// A component's hover_event, reduced to the text its tooltip shows (lines are separated by a newline character). An
+// item shows its name, count and lore; an entity its name and type.
+struct ChatHover {
+    std::vector<ChatSegment> text;
 };
 
 // Flattens a text component already parsed as an NBT::Tag (a String tag for

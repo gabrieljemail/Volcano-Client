@@ -225,7 +225,9 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [ ] Absorption hearts, heart variants (poison, wither, frozen, hardcore), hunger-effect icons, mount health and jump bar.
 [ ] Scoreboard sidebar, advancement toasts.
 [ ] Recipe book and recipe click-to-fill.
-[ ] Chat: hover and click events, signed chat for secure-profile servers.
+[x] Chat hover and click events (2026-11-29): `ChatSegment` now carries bold, italic, underline, strikethrough, a `click` and a `hover` (`TextComponent.cpp` parses `click_event` and `hover_event`, plus the legacy l/o/n/m codes). While the chat box is open, hovering a run shows its tooltip next to the mouse (`HudRenderer::RefreshChatHover`): `show_text`, `show_item` (name, count, lore) and `show_entity` (name, type). Clicking runs `run_command` (closes the box), `suggest_command` (fills it), `copy_to_clipboard`, and `open_url` (http/https only, after a yes/no dialog); `change_page` is ignored. Needs Pincel ABI 11: `Element::GetSpanAt(x, y)` (Pincel stores each rich-text piece's rectangle at layout time). Checked live against Paper with tellraw: styling, `show_text`, `show_item`, `suggest_command` and `run_command`; `open_url` and `copy_to_clipboard` not clicked. Not done: signed chat for secure-profile servers, a hover underline on clickable text, `show_dialog` and `custom` click events, item components in `show_item` beyond name and lore.
+[x] The chat box now stops at 256 characters (vanilla's limit). A longer paste made Paper drop the connection with a `chat_command` decode error.
+[ ] Disguised Chat Message (0x21) is not handled, so `/say`, `/me` and `/msg` output (and plugin messages sent that way) never shows. It needs the `minecraft:chat_type` registry for the decoration (`chat.type.announcement` and so on); Player Chat Message ignores its chat type and always shows `<sender> message`.
 [ ] Main menu extras: server list with ping and MOTD, world select, language and resource pack screens.
 
 ### Audio
