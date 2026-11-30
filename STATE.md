@@ -263,6 +263,8 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [x] Per-pass GPU timers (Vulkan): a timestamp after each pass, shown on the F3 GPU line (`RenderEngine::AfterPassRecorded`, `GetPassGpuTimes`). In the test forest at render distance 8 the 5 ms GPU frame is Terrain 2.4 to 2.9, NonCubic 0.6, Hi-Z and the rest 0.8, Skybox 0.4, GUI 0.2.
 [x] Directional face culling: terrain sections keep their indices grouped by face direction and skip the directions facing away from the camera (`Mesh::DrawRanges`, `Graphics.DirectionalCulling`, default on). Submitted terrain triangles fell 42% (587k to 341k) but terrain GPU time only 6%, so the terrain pass is not vertex-bound. Turning specular off changed nothing, a quarter of the pixels did not make it cheaper, and the alpha-test discard costs about 0.3 ms; what the rest is remains unknown. D3D11 path written, untested.
 
+[x] Max FPS at its maximum (360) is unlimited: the render thread neither sleeps nor spins between frames (`Application::FPS_UNLIMITED`); the slider reads "Unlimited" there. No measurable FPS change on the dev machine (194 vs 196), which is GPU-bound. An unfocused or unhovered window still drops to 5 FPS.
+
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.
 [x] Drop key: tap drops one item, hold (0.35 s) or Ctrl drops the stack (`DropKey.hpp`). Not tested against a server yet.

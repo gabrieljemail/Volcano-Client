@@ -777,7 +777,8 @@ void ControlRenderer::ReactSlider(Control& control)
     float fraction = span > 0 ? static_cast<float>(slider->editValue - slider->GetMin()) / static_cast<float>(span) : 0.0f;
     control.grab.SetInsets(MakeInsets(
         static_cast<int>(std::lround(fraction * static_cast<float>(std::max(0, track)))), 0, OMIT, 0));
-    control.text.SetText(std::to_string(slider->editValue) + slider->GetSuffix());
+    control.text.SetText(slider->editValue == slider->GetMax() && !slider->GetMaxLabel().empty()
+        ? slider->GetMaxLabel() : std::to_string(slider->editValue) + slider->GetSuffix());
 
     control.body.SetBackground(control.body.IsHovered() || pressed ? PANEL_LIGHT : PANEL_MID);
 }

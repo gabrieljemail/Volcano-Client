@@ -412,6 +412,12 @@ void RenderThread::DrawFrame()
     // glfwGetWindowAttrib crashes inside glfwWindowFocusedWin32.
     bool reduceFPS = (glfwGetWindowAttrib(state->window, GLFW_FOCUSED) == GLFW_FALSE) || (glfwGetWindowAttrib(state->window, GLFW_HOVERED) == GLFW_FALSE);
     uint16_t targetFPS = reduceFPS ? 5 : state->targetFPS;
+    if (targetFPS >= Application::FPS_UNLIMITED)
+    {
+        // Unlimited: the next frame is due the moment this one ends, so WaitForTargetFrame has nothing to wait for.
+        nextFrameTarget = workEnd;
+        return;
+    }
     targetFrameTime = 1000.0 / static_cast<double>(targetFPS > 0 ? targetFPS : 60);
     nextFrameTarget += std::chrono::microseconds(static_cast<long long>(targetFrameTime * 1000));
 

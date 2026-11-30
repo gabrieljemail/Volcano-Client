@@ -333,6 +333,8 @@ struct Application {
     bool shouldClose{false};
     Resolution resolution;
     uint16_t targetFPS{60};
+    // A target at this value is no limit at all: the render thread neither sleeps nor spins between frames.
+    static constexpr uint16_t FPS_UNLIMITED = 360;
     uint16_t currentFPS{0};
 
     // The swapchain's actual active VkPresentModeKHR, cast down to a byte -

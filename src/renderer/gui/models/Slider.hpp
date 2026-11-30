@@ -26,6 +26,10 @@ public:
     void SetValue(int32_t value) { if (value != getter()) setter(value); }
     const std::string& GetSuffix() const { return suffix; }
 
+    // What to show instead of the number when the slider is at its maximum ("Unlimited"), if anything.
+    Slider* SetMaxLabel(const std::string& label) { maxLabel = label; return this; }
+    const std::string& GetMaxLabel() const { return maxLabel; }
+
     // Value being dragged, committed on release.
     int32_t editValue = 0;
     bool editing = false;
@@ -35,6 +39,7 @@ private:
     std::function<int32_t()> getter;
     std::function<void(int32_t)> setter;
     std::string suffix;
+    std::string maxLabel;
 };
 
 } // namespace Volcano::GUI

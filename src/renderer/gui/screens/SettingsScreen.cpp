@@ -220,9 +220,11 @@ Screen* CreateVideoScreen(Application* state, Screen* settingsScreen)
     Screen* performance = CreateVideoCategory("Performance");
     {
         Screen* screen = performance;
-    screen->components.push_back(WithTooltip(MakeSlider(config, "Max FPS", "Graphics.TargetFPS", 30, 360, 60, "",
-        [state](int32_t value) { state->targetFPS = static_cast<uint16_t>(value); }),
-        "Frame rate limit. With VSync on, your monitor's refresh rate also caps it."));
+    Slider* maxFps = MakeSlider(config, "Max FPS", "Graphics.TargetFPS", 30, Application::FPS_UNLIMITED, 60, "",
+        [state](int32_t value) { state->targetFPS = static_cast<uint16_t>(value); });
+    maxFps->SetMaxLabel("Unlimited");
+    screen->components.push_back(WithTooltip(maxFps,
+        "Frame rate limit. All the way right is unlimited: no waiting between frames. With VSync on, your monitor's refresh rate also caps it."));
     screen->components.push_back(WithTooltip(MakeToggle(config, "VSync", "Graphics.VSync", true),
         "Syncs frames to your monitor to prevent tearing. Off gives the lowest input lag."));
     screen->components.push_back(WithTooltip(new OptionButton("Buffering", { "Double", "Triple" },
