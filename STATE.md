@@ -245,6 +245,9 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [x] Chests (chest, trapped, ender, double halves): closed lid only, drawn by ModeledBEPass; the lid is merged into the chest mesh, so animation needs a mesh split. Not tested: facing and texture orientation.
 [x] Mobs (untested live): data-driven textured models. A mob is a JSON model in resources/volcano/models/entity/ plus one line in mobs.json (model, skin, optional scale and layers); both are read at startup. Done: creeper, spider, cave_spider, chicken, pig, cow, mooshroom, sheep (white wool layer), enderman, villager, zombie_villager, husk, drowned, wolf, slime, magma_cube, cat, ocelot. Missing: bat, horses, slime outer cube, villager professions, enderman eyes, spider eyes, sheep dye colors, baby variants, all animation.
 
+## First run
+[x] A missing settings.json (first run) is seeded with low-end-friendly graphics: render distance 6, fast clouds, decreased particles, biome blend 1, shadows off (`Application::LoadSettings`, `Config::IsFresh`). An existing settings.json keeps its values. The default offline username is now Player (was VoidDev). Built, not run on a clean folder yet.
+
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.
 [x] Drop key: tap drops one item, hold (0.35 s) or Ctrl drops the stack (`DropKey.hpp`). Not tested against a server yet.

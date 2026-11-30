@@ -50,6 +50,10 @@ public:
     // list of server directories to write back.
     std::vector<std::string> GetStringArray(const std::string& key) const;
 
+    // True when Load() found no settings.json at all: a first run (or one after the file was deleted), as opposed to
+    // an existing file that merely lacks some keys.
+    bool IsFresh() const { return fresh; }
+
     // Whether key exists in the store (any type).
     bool Has(const std::string& key) const { return Find(data, key) != nullptr; }
 
@@ -72,6 +76,7 @@ private:
 
     nlohmann::json data = nlohmann::json::object();
     std::string path;
+    bool fresh = false;
     std::atomic<uint64_t> version{0};
 
     static inline Config* activeInstance = nullptr;

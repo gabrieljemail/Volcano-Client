@@ -704,6 +704,17 @@ public:
         configStorage.Load();
         config = &configStorage;
 
+        // A first run starts from settings a modest GPU and CPU can keep up with; the player raises them in Settings.
+        // Only a missing settings.json gets this, so an existing install keeps what it has.
+        if (configStorage.IsFresh())
+        {
+            config->Set("Graphics.RenderDistance", uint32_t{6});
+            config->Set("Graphics.Clouds", uint32_t{1});        // Fast
+            config->Set("Graphics.Particles", uint32_t{1});     // Decreased
+            config->Set("Graphics.BiomeBlend", uint32_t{1});
+            config->Set("Graphics.Shadows.Enabled", false);
+        }
+
         targetFPS = static_cast<uint16_t>(std::get<uint32_t>(config->Get("Graphics.TargetFPS", uint32_t{60})));
     }
 

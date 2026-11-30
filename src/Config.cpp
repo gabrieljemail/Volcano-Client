@@ -95,7 +95,8 @@ void Config::Load()
     path = ExecutableDirectory() + "/settings.json";
 
     std::ifstream file(path);
-    if (file.is_open())
+    fresh = !file.is_open();
+    if (!fresh)
     {
         try {
             file >> data;

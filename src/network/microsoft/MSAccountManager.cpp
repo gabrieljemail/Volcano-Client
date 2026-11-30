@@ -187,8 +187,8 @@ std::string MSAccountManager::ClientId()
 
 std::string MSAccountManager::OfflineUsername()
 {
-    std::string raw = config != nullptr ? std::get<std::string>(config->Get("Network.DevUsername", std::string("VoidDev")))
-                                        : std::string("VoidDev");
+    std::string raw = config != nullptr ? std::get<std::string>(config->Get("Network.DevUsername", std::string("Player")))
+                                        : std::string("Player");
     std::string name;
     for (char c : raw)
     {
