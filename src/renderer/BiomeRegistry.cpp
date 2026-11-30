@@ -74,6 +74,25 @@ BiomeColorSet ColorsFor(const BiomeInfo& info, const ColorMap& grassMap, const C
 
 } // namespace
 
+namespace {
+
+// The vanilla biomes whose JSON says has_precipitation: false.
+bool IsDryBiome(const std::string& name)
+{
+    static const char* const dry[] = {
+        "desert", "badlands", "eroded_badlands", "wooded_badlands", "savanna", "savanna_plateau", "windswept_savanna",
+        "nether_wastes", "crimson_forest", "warped_forest", "soul_sand_valley", "basalt_deltas",
+        "the_end", "small_end_islands", "end_midlands", "end_highlands", "end_barrens", "the_void",
+    };
+    for (const char* entry : dry)
+    {
+        if (name == entry) return true;
+    }
+    return false;
+}
+
+} // namespace
+
 bool FillVanillaBiome(BiomeInfo& info)
 {
     struct Vanilla {
@@ -162,6 +181,7 @@ bool FillVanillaBiome(BiomeInfo& info)
         if (shortName != biome.name) continue;
         info.temperature = biome.temperature;
         info.downfall = biome.downfall;
+        info.hasPrecipitation = !IsDryBiome(shortName);
         if (biome.water >= 0) info.waterColor = biome.water;
         if (biome.grass >= 0) info.grassColor = biome.grass;
         if (biome.foliage >= 0) info.foliageColor = biome.foliage;
@@ -182,7 +202,12 @@ void BiomeRegistry::Set(const std::vector<BiomeInfo>& biomes)
     snapshot->biomes.reserve(biomes.size());
     BiomeInfo plains;
     snapshot->fallback = ColorsFor(plains, grassMap, foliageMap, dryMap);
-    for (const BiomeInfo& info : biomes) snapshot->biomes.push_back(ColorsFor(info, grassMap, foliageMap, dryMap));
+    snapshot->fallbackClimate = { plains.temperature, plains.hasPrecipitation };
+    for (const BiomeInfo& info : biomes)
+    {
+        snapshot->biomes.push_back(ColorsFor(info, grassMap, foliageMap, dryMap));
+        snapshot->climates.push_back({ info.temperature, info.hasPrecipitation });
+    }
 
     {
         std::lock_guard<std::mutex> lock(registryMutex);

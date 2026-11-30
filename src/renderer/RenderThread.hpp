@@ -12,6 +12,7 @@ import Volcano;
 #endif
 #include "engine/RenderEngine.hpp"
 #include "engine/SceneView.hpp"
+#include "misc/WeatherEffects.hpp"
 
 using namespace std;
 
@@ -77,6 +78,9 @@ private:
     // Current FOV boost in degrees, eased toward its target (Graphics.
     // FOVEffects while sprinting/flying, 0 otherwise
     float currentFovOffset = 0.0f;
+
+    // Rain patter, splashes and thunder; fed the scene view each frame (see BuildSceneView).
+    WeatherEffects weatherEffects;
 
     void WaitForTargetFrame();
     void UpdateDeltaTime();

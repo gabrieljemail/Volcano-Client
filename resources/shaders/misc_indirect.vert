@@ -48,6 +48,13 @@ void main() {
     // See MiscVertex::Pack: textureLayer (0-15), blockLight (16-19), skyLight
     // (20-23), tintMode (24-25: 0=none, 1=foliage, 2=water).
     fragLayer = bitfieldExtract(inPacked, 0, 16);
+    // Animated fluids carry their frame count and frame time in the tint's high bits (MiscVertex::PackAnimation);
+    // the layer then steps through the frames, which are consecutive layers, with the clock.
+    uint frameCount = bitfieldExtract(inTint, 16, 8);
+    if (frameCount > 1u) {
+        uint frameTicks = max(bitfieldExtract(inTint, 24, 8), 1u);
+        fragLayer += uint(camera.time * 20.0 / float(frameTicks)) % frameCount;
+    }
     uint blockLight = bitfieldExtract(inPacked, 16, 4);
     uint skyLight = bitfieldExtract(inPacked, 20, 4);
     fragBiomeTint = bitfieldExtract(inPacked, 24, 3);

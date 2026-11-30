@@ -74,7 +74,7 @@ void frag_main()
     float3 param_4 = -sun;
     float param_5 = 1.0f + push_horizon.w;
     float4 moonTexel = Celestial(param_3, param_4, param_5);
-    color += ((sunTexel.xyz * sunTexel.w) + (moonTexel.xyz * moonTexel.w));
+    color += (((sunTexel.xyz * sunTexel.w) + (moonTexel.xyz * moonTexel.w)) * push_sunDir.w);
     outColor = float4(color, 1.0f);
 }
 

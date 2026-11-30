@@ -522,7 +522,7 @@ void SkyboxPass::Record(FrameContext& frame)
         push.mvp = scene.proj * glm::mat4(glm::mat3(scene.view));
         push.skyTop = glm::vec4(scene.skyTopColor, 1.0f);
         push.horizon = glm::vec4(scene.skyColor, static_cast<float>(scene.moonPhase));
-        push.sunDir = glm::vec4(scene.sunDirection, 0.0f);
+        push.sunDir = glm::vec4(scene.sunDirection, 1.0f - scene.rainLevel);
     }
 
     VkCommandBuffer cmd = frame.commandBuffer;
