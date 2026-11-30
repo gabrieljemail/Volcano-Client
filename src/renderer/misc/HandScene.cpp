@@ -25,11 +25,6 @@ namespace {
 
 constexpr float PI = glm::pi<float>();
 constexpr float UNITS_PER_BLOCK = 16.0f;
-// An attack's swing plays in full at the raised hand height until the attack indicator is this full (0 to 1);
-// then it is cut and the hand shows the indicator instead, low and rising as it charges.
-constexpr float SWING_CUT_STRENGTH = 0.5f;
-// Swings that aren't attacks (placing, mining) play out; the hand drops after this much of one.
-constexpr float SWING_HANDOFF = 0.85f;
 constexpr float HAND_FOV_DEGREES = 80.0f; // Vanilla's default FOV.
 constexpr float HELD_ITEM_PITCH_DEGREES = 0.0f; // Pitch of held items about their center; negative tips them forward.
 
@@ -181,42 +176,11 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
     float strength = state->interaction != nullptr ? state->interaction->GetAttackStrengthScale(partialTick) : 1.0f;
     float targetHeight = strength * strength * strength;
 
-    // An attack resets the indicator, so a swing that starts with it low is one: it plays at the raised hand
-    // until the indicator reaches SWING_CUT_STRENGTH (or the swing ends), then cuts to the indicator's height.
-    if (attack <= 0.0f)
-    {
-        if (swingMode == SwingMode::Playing) mainHandHeight = targetHeight;
-        swingMode = SwingMode::Idle;
-    }
-    else
-    {
-        if (swingMode == SwingMode::Idle)
-        {
-            bool mining = state->miningTicksRequired.load(std::memory_order_relaxed) > 0;
-            swingMode = (strength < SWING_CUT_STRENGTH && !mining) ? SwingMode::Playing : SwingMode::Plain;
-        }
-        if (swingMode == SwingMode::Playing && strength >= SWING_CUT_STRENGTH)
-        {
-            swingMode = SwingMode::Cut;
-            mainHandHeight = targetHeight;
-        }
-    }
-
+    // Vanilla's ItemInHandRenderer: the swing (getAttackAnim) always plays in full, and the hand's height follows the
+    // attack indicator on its own, at most 0.4 per tick. An attack empties the indicator, so the hand drops while the
+    // swing plays; the two don't cut each other off.
     float shownAttack = attack;
-    if (swingMode == SwingMode::Playing)
-    {
-        mainHandHeight = 1.0f;
-    }
-    else if (swingMode == SwingMode::Cut)
-    {
-        shownAttack = 0.0f;
-        mainHandHeight = Math::MoveToward(mainHandHeight, targetHeight, 0.4f * elapsedTicks);
-    }
-    else if (attack <= 0.0f || attack >= SWING_HANDOFF)
-    {
-        // Held still during a plain swing; the drop and rise start once it's nearly done.
-        mainHandHeight = Math::MoveToward(mainHandHeight, targetHeight, 0.4f * elapsedTicks);
-    }
+    mainHandHeight = Math::MoveToward(mainHandHeight, targetHeight, 0.4f * elapsedTicks);
 
     // The server's light at the player's eye, through the terrain's curve (no
     // shadows or AO), eased so stepping through a doorway doesn't pop.
