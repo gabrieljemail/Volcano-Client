@@ -1,11 +1,14 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <random>
+#include <string>
 #include <vector>
 #include "MainMenuScreen.hpp"
 #include "SettingsScreen.hpp"
 #include "../../../UpdateChecker.hpp"
 #include "../../../platform/OS.hpp"
+#include "../../../resources/ResourceManager.hpp"
 #include "../ControlRenderer.hpp"
 #include "../GUIController.hpp"
 #include "../models/Button.hpp"
@@ -21,6 +24,29 @@ struct LayoutButton {
     std::function<void()> action;
     std::optional<Pincel::Element> element;
 };
+
+// A random non-empty line of assets/minecraft/texts/splashes.txt; empty when the file isn't there.
+std::string PickSplash()
+{
+    auto bytes = ResourceManager::Instance().ReadBytes("assets/minecraft/texts/splashes.txt");
+    if (!bytes) return {};
+
+    std::vector<std::string> lines;
+    std::string line;
+    for (size_t i = 0; i <= bytes->size(); ++i)
+    {
+        char c = i < bytes->size() ? static_cast<char>((*bytes)[i]) : '\n';
+        if (c == '\n' || c == '\r')
+        {
+            if (!line.empty()) lines.push_back(line);
+            line.clear();
+        }
+        else line += c;
+    }
+    if (lines.empty()) return {};
+    std::mt19937 random{std::random_device{}()};
+    return lines[std::uniform_int_distribution<size_t>(0, lines.size() - 1)(random)];
+}
 
 } // namespace
 
@@ -46,6 +72,17 @@ Screen* CreateMainMenuScreen(Application* state, Screen* singleplayerScreen, Scr
     mainMenuScreen->build = [buttons](ControlRenderer& ui)
     {
         for (LayoutButton& button : *buttons) button.element = ui.Find(button.id);
+
+        // The splash under the title: one line of the game's splashes.txt, chosen once per run.
+        static const std::string splash = PickSplash();
+        if (!splash.empty())
+        {
+            if (std::optional<Pincel::Element> text = ui.Find("splash"))
+            {
+                text->SetText(splash);
+                text->SetVisible(true);
+            }
+        }
 
         // At startup only, the splash screen's fade to black is followed by the panorama fading in, with the menu a
         // moment behind it. The layout defines the animations; later builds (coming back from Settings) show it plain.

@@ -18,9 +18,15 @@
 			<Text fontWeight="semibold" fontSize="24">Quit</Text>
 		</Button>
 	</Row>
+	<Animation name="splashPulse" duration="0.5s" easing="ease-in-out">
+		<Keyframe at="from" scale="0.94"/>
+		<Keyframe at="to" scale="1.06"/>
+	</Animation>
 	<Column id="menuColumn" cornerRadius="8" padding="12" gap="4" anchor:centerX="screen" anchor:centerY="screen" width="360" alignItems="center">
 		<Image src="../resources/logo_large.png" width="128" height="128" imageFilter="nearest"/>
-		<Text textShadow="2 2 #000000aa" fontWeight="semibold" fontSize="34" margin="0 0 16 0">Volcano Client</Text>
+		<Text textShadow="2 2 #000000aa" fontWeight="semibold" fontSize="34" margin="0 0 2 0">Volcano Client</Text>
+			<!-- A random line of the game's splashes.txt, set by code; hidden if there is none. -->
+			<Text id="splash" visible="false" foreground="#ffff55" textShadow="2 2 #3f3f15" fontWeight="semibold" fontSize="20" margin="0 0 14 0" animation="splashPulse 0.5s ease-in-out infinite alternate"></Text>
 		<Button id="singleplayer" background="#2b2b2b" width="fill" cornerRadius="8" padding="8" gap="8" alignItems="center">
 			<Image src="../resources/volcano/icons/user.png" height="20" imageFilter="smooth"/>
 			<Text fontWeight="semibold" fontSize="24">Singleplayer</Text>
