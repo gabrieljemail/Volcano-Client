@@ -99,6 +99,32 @@ public:
         return it->second.getBlock(localX, worldY - WORLD_MIN_Y, localZ);
     }
 
+    // The highest block in a column for which blocks(Block) is true, or WORLD_MIN_Y - 1 if there is none (or the
+    // chunk isn't loaded). Takes the lock once and skips empty sections, so it is cheap enough to run per column.
+    template<typename Fn>
+    int HighestBlockY(int worldX, int worldZ, Fn&& blocks) const
+    {
+        int chunkX = FloorDiv(worldX, CHUNK_SIZE_X);
+        int chunkZ = FloorDiv(worldZ, CHUNK_SIZE_Z);
+
+        std::shared_lock lock(mutex);
+        auto it = chunks.find(ChunkKey(chunkX, chunkZ));
+        if (it == chunks.end()) return WORLD_MIN_Y - 1;
+
+        const Chunk& chunk = it->second;
+        int localX = worldX - chunkX * CHUNK_SIZE_X;
+        int localZ = worldZ - chunkZ * CHUNK_SIZE_Z;
+        for (int sectionY = SECTIONS_PER_CHUNK - 1; sectionY >= 0; sectionY--)
+        {
+            if (chunk.IsSectionEmpty(sectionY)) continue;
+            for (int y = sectionY * 16 + 15; y >= sectionY * 16; y--)
+            {
+                if (blocks(chunk.getBlock(localX, y, localZ))) return y + WORLD_MIN_Y;
+            }
+        }
+        return WORLD_MIN_Y - 1;
+    }
+
     bool HasBlockEntity(glm::ivec3 worldPosition) const
     {
         glm::ivec3 chunkPos = ChunkOf(worldPosition);

@@ -15,6 +15,7 @@
 #include "passes/ShaderPackPass.hpp"
 #include "passes/SkyboxPass.hpp"
 #include "passes/CloudPass.hpp"
+#include "passes/WeatherPass.hpp"
 #include "passes/ParticlePass.hpp"
 #include "passes/MapPass.hpp"
 #include "passes/ShadowPass.hpp"
@@ -335,6 +336,7 @@ void VulkanRenderEngine::RegisterBuiltInPasses()
     AddPass(std::make_unique<Passes::MapPass>());
     AddPass(std::make_unique<Passes::ParticlePass>());
     AddPass(std::make_unique<Passes::CloudPass>());
+    AddPass(std::make_unique<Passes::WeatherPass>());
     AddPass(std::make_unique<Passes::SelectionPass>());
     AddPass(std::make_unique<Passes::HandPass>());
     AddPass(std::make_unique<Passes::ShaderPackPass>());

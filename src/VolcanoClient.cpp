@@ -244,6 +244,9 @@ int main(int argc, char** argv)
     state.particles = &particleSystem;
     particleSystem.Init();
 
+    Volcano::WeatherState weatherState;
+    state.weather = &weatherState;
+
     Volcano::SoundRegistry soundRegistry("assets/minecraft/sounds");
     state.soundRegistry = &soundRegistry;
 

@@ -23,6 +23,7 @@ struct BiomeInfo {
     std::string name;               // "minecraft:plains"
     float temperature = 0.8f;
     float downfall = 0.4f;
+    bool hasPrecipitation = true;   // false in deserts, savannas, badlands, the Nether and the End.
     std::optional<int32_t> grassColor; // effects.grass_color, when the biome overrides the colormap.
     std::optional<int32_t> foliageColor;
     std::optional<int32_t> dryFoliageColor;
@@ -35,6 +36,12 @@ struct BiomeInfo {
 // registry it sends and only a modded biome arrives with data. Fills `info` for a vanilla name; false for other names.
 bool FillVanillaBiome(BiomeInfo& info);
 
+// What weather does in a biome.
+struct BiomeClimate {
+    float temperature = 0.8f;
+    bool hasPrecipitation = true;
+};
+
 // The biome ids a chunk carries index into the registry the server sent during configuration, in the order it sent
 // it. Set() turns that list into colors once (using the colormap images in the resource pack, the way vanilla does)
 // and the meshers read the result through a snapshot, so a registry that is replaced mid-mesh stays consistent.
@@ -43,9 +50,15 @@ public:
     struct Snapshot {
         std::vector<BiomeColorSet> biomes;
         BiomeColorSet fallback; // For an id past the end of the list.
+        std::vector<BiomeClimate> climates; // Same order as `biomes`.
+        BiomeClimate fallbackClimate;
 
         const BiomeColorSet& At(int id) const {
             return id >= 0 && static_cast<size_t>(id) < biomes.size() ? biomes[static_cast<size_t>(id)] : fallback;
+        }
+
+        const BiomeClimate& ClimateAt(int id) const {
+            return id >= 0 && static_cast<size_t>(id) < climates.size() ? climates[static_cast<size_t>(id)] : fallbackClimate;
         }
     };
 

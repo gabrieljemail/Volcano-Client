@@ -43,6 +43,7 @@ import Volcano;
 #include "passes/D3D11HandPass.hpp"
 #include "passes/D3D11SelectionPass.hpp"
 #include "passes/D3D11CloudPass.hpp"
+#include "passes/D3D11WeatherPass.hpp"
 #include "passes/D3D11ParticlePass.hpp"
 #include "passes/D3D11MapPass.hpp"
 
@@ -292,6 +293,7 @@ void D3D11RenderEngine::Init()
     AddPass(std::make_unique<D3D11MapPass>(device, context));
     AddPass(std::make_unique<D3D11ParticlePass>(device, context)); // Vulkan order: items, non-cubic, particles, clouds, selection, hand
     AddPass(std::make_unique<D3D11CloudPass>(device, context));
+    AddPass(std::make_unique<D3D11WeatherPass>(device, context)); // Vulkan order: ..., clouds, weather, selection, hand
     AddPass(std::make_unique<D3D11SelectionPass>(device, context));
     AddPass(std::make_unique<D3D11HandPass>(device, context));
     CreatePasses();

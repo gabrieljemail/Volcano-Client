@@ -46,6 +46,7 @@ using Volcano::MapManager;
 using Volcano::LightEngine;
 using Volcano::ItemRenderer;
 using Volcano::ParticleSystem;
+using Volcano::WeatherState;
 using Volcano::ResourceManager;
 using Volcano::MSAccountManager;
 using Volcano::SkinFetcher;

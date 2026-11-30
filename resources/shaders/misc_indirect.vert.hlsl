@@ -118,6 +118,12 @@ int4 spvBitfieldSExtract(int4 Base, int Offset, int Count)
 void vert_main()
 {
     fragLayer = spvBitfieldUExtract(inPacked, 0, 16);
+    uint frameCount = spvBitfieldUExtract(inTint, 16, 8);
+    if (frameCount > 1u)
+    {
+        uint frameTicks = max(spvBitfieldUExtract(inTint, 24, 8), 1u);
+        fragLayer += (uint((camera_time * 20.0f) / float(frameTicks)) % frameCount);
+    }
     uint blockLight = spvBitfieldUExtract(inPacked, 16, 4);
     uint skyLight = spvBitfieldUExtract(inPacked, 20, 4);
     fragBiomeTint = spvBitfieldUExtract(inPacked, 24, 3);
