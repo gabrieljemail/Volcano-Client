@@ -349,7 +349,7 @@ struct WinHttpHandle
 
 bool OS::HttpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers,
     const std::string& requestBody, int& status, std::vector<uint8_t>& body, std::string& error,
-    const std::function<void(uint64_t, uint64_t)>& progress)
+    const std::function<void(uint64_t, uint64_t)>& progress, bool allowPlainHttp)
 {
     body.clear();
     status = 0;
@@ -358,9 +358,11 @@ bool OS::HttpRequest(const std::string& method, const std::string& url, const st
     URL_COMPONENTS parts{};
     parts.dwStructSize = sizeof(parts);
     parts.dwSchemeLength = parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = static_cast<DWORD>(-1);
-    if (!WinHttpCrackUrl(wideUrl.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS)
+    bool cracked = WinHttpCrackUrl(wideUrl.c_str(), 0, 0, &parts) != FALSE;
+    bool secure = cracked && parts.nScheme == INTERNET_SCHEME_HTTPS;
+    if (!cracked || !(secure || (allowPlainHttp && parts.nScheme == INTERNET_SCHEME_HTTP)))
     {
-        error = "Not a valid https address: " + url;
+        error = std::string(allowPlainHttp ? "Not a valid http or https address: " : "Not a valid https address: ") + url;
         return false;
     }
     std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
@@ -379,7 +381,7 @@ bool OS::HttpRequest(const std::string& method, const std::string& url, const st
         return false;
     }
     WinHttpHandle request(WinHttpOpenRequest(connection.handle, ToWide(method).c_str(), path.c_str(), nullptr, WINHTTP_NO_REFERER,
-        WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+        WINHTTP_DEFAULT_ACCEPT_TYPES, secure ? WINHTTP_FLAG_SECURE : 0));
     if (request.handle == nullptr)
     {
         error = "The request failed (error " + std::to_string(GetLastError()) + ").";
@@ -439,10 +441,10 @@ bool OS::HttpRequest(const std::string& method, const std::string& url, const st
 }
 
 bool OS::HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string& error,
-    const std::function<void(uint64_t, uint64_t)>& progress)
+    const std::function<void(uint64_t, uint64_t)>& progress, bool allowPlainHttp)
 {
     int status = 0;
-    if (!HttpRequest("GET", url, {}, "", status, body, error, progress)) return false;
+    if (!HttpRequest("GET", url, {}, "", status, body, error, progress, allowPlainHttp)) return false;
     if (status != 200)
     {
         error = "The server answered " + std::to_string(status) + ".";

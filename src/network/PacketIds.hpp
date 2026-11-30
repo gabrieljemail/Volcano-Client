@@ -45,6 +45,7 @@ namespace PlayC2S { // Play state, serverbound (client -> server)
     constexpr int32_t ConfigurationAcknowledged = 0x10; // Empty: answers Start Configuration.
     constexpr int32_t ConfirmTeleportation = 0x00;
     constexpr int32_t CustomClickAction = 0x44; // A dialog button with a custom action.
+    constexpr int32_t ResourcePackResponse = 0x31; // UUID, varint result (ServerPacks::Result).
     constexpr int32_t KeepAlive = 0x1C;
     constexpr int32_t SetPlayerPosition = 0x1E;
 
@@ -197,6 +198,8 @@ namespace PlayS2C { // Play state, clientbound (server -> client)
     constexpr int32_t SetTitlesAnimation = 0x73;   // i32 fade in, stay, fade out (ticks).
     constexpr int32_t ClearDialog = 0x8B;
     constexpr int32_t ShowDialog = 0x8C;           // Inline dialog NBT, or a minecraft:dialog registry id + 1.
+    constexpr int32_t RemoveResourcePack = 0x50;   // Optional UUID (none = every pack).
+    constexpr int32_t AddResourcePack = 0x51;      // UUID, url, hash, forced, optional prompt.
     constexpr int32_t LoginPlay = 0x31;                // LOGIN
     constexpr int32_t KeepAlive = 0x2C;                // KEEP_ALIVE
     constexpr int32_t ChunkDataAndUpdateLight = 0x2D;  // LEVEL_CHUNK_WITH_LIGHT

@@ -66,16 +66,17 @@ public:
 
     // Downloads `url` (https) into `body`, following redirects and checking the server's certificate against the system's
     // trust store. `progress(received, total)` runs as data arrives (total is 0 when unknown). Blocking, thread safe.
-    // Returns false with a reason in `error`.
+    // Returns false with a reason in `error`. `allowPlainHttp` also accepts http:// addresses, for downloads the caller
+    // verifies itself (a server resource pack, checked against its hash).
     static bool HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string& error,
-        const std::function<void(uint64_t received, uint64_t total)>& progress = nullptr);
+        const std::function<void(uint64_t received, uint64_t total)>& progress = nullptr, bool allowPlainHttp = false);
 
     // One https request with any method, headers ("Name: value") and body. Returns true when a response arrived, whatever its
     // status (`status`, and `response` holds the body, error bodies included); false with a reason in `error` otherwise.
     // Blocking, thread safe.
     static bool HttpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers,
         const std::string& requestBody, int& status, std::vector<uint8_t>& response, std::string& error,
-        const std::function<void(uint64_t received, uint64_t total)>& progress = nullptr);
+        const std::function<void(uint64_t received, uint64_t total)>& progress = nullptr, bool allowPlainHttp = false);
 
     // Opens an http or https address in the default browser. Anything else is refused (false).
     static bool OpenUrl(const std::string& url);

@@ -1,4 +1,5 @@
 #include "ResourceManager.hpp"
+#include "ServerPacks.hpp"
 #include "ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -79,8 +80,23 @@ void ResourceManager::Reload()
     std::vector<std::string> packs = state->config->GetStringArray("Graphics.ResourcePacks");
     if (!state->config->Has("Graphics.ResourcePacks")) state->config->SetStringArray("Graphics.ResourcePacks", packs);
 
+    std::vector<std::string> serverPacks = ServerPacks::ActivePaths();
+
     std::unique_lock<std::shared_mutex> lock(mutex);
     layers.clear();
+
+    // Packs a server pushed sit above the user's, newest first.
+    for (const std::string& path : serverPacks)
+    {
+        Layer layer;
+        layer.zip = ZipArchive::Open(path);
+        if (layer.zip == nullptr)
+        {
+            Log::Error("[RESOURCES] Couldn't open the server resource pack: " + path);
+            continue;
+        }
+        layers.push_back(std::move(layer));
+    }
 
     for (const std::string& name : packs)
     {

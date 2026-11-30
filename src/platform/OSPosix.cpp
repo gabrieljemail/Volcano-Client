@@ -370,7 +370,7 @@ const char* OS::GetObjectExtension()
 
 bool OS::HttpRequest(const std::string& method, const std::string& url, const std::vector<std::string>& headers,
     const std::string& requestBody, int& status, std::vector<uint8_t>& response, std::string& error,
-    const std::function<void(uint64_t, uint64_t)>& progress)
+    const std::function<void(uint64_t, uint64_t)>& progress, bool /*allowPlainHttp*/)
 {
     response.clear();
     status = 0;
@@ -460,12 +460,12 @@ bool OS::HttpRequest(const std::string& method, const std::string& url, const st
 }
 
 bool OS::HttpGet(const std::string& url, std::vector<uint8_t>& body, std::string& error,
-    const std::function<void(uint64_t, uint64_t)>& progress)
+    const std::function<void(uint64_t, uint64_t)>& progress, bool allowPlainHttp)
 {
     body.clear();
 
-    // Only plain https addresses reach the shell, so nothing in the URL can be read as a command.
-    bool safe = url.rfind("https://", 0) == 0;
+    // Only plain http(s) addresses reach the shell, so nothing in the URL can be read as a command.
+    bool safe = url.rfind("https://", 0) == 0 || (allowPlainHttp && url.rfind("http://", 0) == 0);
     for (char c : url)
     {
         if (!(std::isalnum(static_cast<unsigned char>(c)) || std::strchr("-._~:/?&=%", c) != nullptr)) safe = false;

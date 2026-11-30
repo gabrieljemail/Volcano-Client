@@ -27,6 +27,7 @@
 #include "../renderer/BiomeRegistry.hpp"
 #include "../renderer/blockentity/SignText.hpp"
 #include "../dialog/DialogManager.hpp"
+#include "../resources/ServerPacks.hpp"
 #include "NBT.hpp"
 #include "../renderer/terrain/models/BlockRegistry.hpp"
 #include "../renderer/gui/models/Chat.hpp"
@@ -118,6 +119,52 @@ void HandleShowDialog(PacketReader& reader, bool holder)
         Dialogs::DialogManager::Instance().QueueShow(std::move(dialog), Dialogs::Source::Server);
     } catch (const std::exception& e) {
         Log::Warn(std::string("[DIALOG] Couldn't read Show Dialog: ") + e.what());
+    }
+}
+
+// Add Resource Pack, which both states send. The answers go out in the state the offer arrived in.
+void HandleAddResourcePack(PacketReader& reader, Application* state, bool configuration)
+{
+    try {
+        ServerPacks::Offer offer;
+        reader.ReadBytes(offer.uuid.data(), offer.uuid.size());
+        offer.url = reader.ReadString();
+        offer.hash = reader.ReadString();
+        reader.ReadBool(); // Forced: the server acts on our answer either way.
+        if (reader.ReadBool()) ReadAnonymousNbtJson(reader); // The prompt isn't shown.
+
+        auto respond = [state, uuid = offer.uuid, configuration](ServerPacks::Result result) {
+            std::shared_ptr<Connection> connection = state->activeConnection.load();
+            if (connection == nullptr) return;
+            PacketWriter writer;
+            writer.WriteBytes(uuid.data(), uuid.size());
+            writer.WriteVarInt(static_cast<int32_t>(result));
+            if (configuration) connection->QueueConfigurationPacket(ConfigC2S::ResourcePackResponse, writer.Data());
+            else connection->QueuePacket(PlayC2S::ResourcePackResponse, writer.Data());
+        };
+
+        if (!std::get<bool>(state->config->Get("Network.ServerResourcePacks", true))) {
+            respond(ServerPacks::Result::Declined);
+            return;
+        }
+        ServerPacks::Add(state->config->ResolvePath("serverpacks"), offer, respond);
+    } catch (const std::exception& e) {
+        Log::Warn(std::string("[PACK] Couldn't read Add Resource Pack: ") + e.what());
+    }
+}
+
+void HandleRemoveResourcePack(PacketReader& reader)
+{
+    try {
+        std::optional<ServerPacks::Uuid> uuid;
+        if (reader.ReadBool()) {
+            ServerPacks::Uuid id;
+            reader.ReadBytes(id.data(), id.size());
+            uuid = id;
+        }
+        ServerPacks::Remove(uuid);
+    } catch (const std::exception& e) {
+        Log::Warn(std::string("[PACK] Couldn't read Remove Resource Pack: ") + e.what());
     }
 }
 
@@ -900,9 +947,12 @@ bool NetworkClient::RunConfiguration(Application* state)
 
     for (;;) {
         std::vector<uint8_t> payload;
+        // Wake every 50 ms so answers other threads queue (a pack download finishing, a dialog click) don't wait for
+        // the server's next packet.
+        while (!connection.WaitForReadable(std::chrono::milliseconds(50))) connection.FlushOutbound(true);
         int32_t packetId = connection.ReadPacket(payload);
         PacketReader reader(payload.data(), payload.size());
-        connection.FlushOutbound(true); // Dialog clicks queued from the render thread while this state was waiting.
+        connection.FlushOutbound(true);
 
         if (packetId == ConfigS2C::ShowDialog) {
             HandleShowDialog(reader, false);
@@ -944,7 +994,13 @@ bool NetworkClient::RunConfiguration(Application* state)
         }
 
         if (packetId == ConfigS2C::AddResourcePack) {
-            state->SetConnectionDetail("Server resource pack offered (ignored)");
+            state->SetConnectionDetail("Downloading server resource pack");
+            HandleAddResourcePack(reader, state, true);
+            continue;
+        }
+
+        if (packetId == ConfigS2C::RemoveResourcePack) {
+            HandleRemoveResourcePack(reader);
             continue;
         }
 
@@ -1494,6 +1550,16 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
 
         if (packetId == PlayS2C::ClearDialog) {
             Dialogs::DialogManager::Instance().QueueClear(Dialogs::Source::Server);
+            continue;
+        }
+
+        if (packetId == PlayS2C::AddResourcePack) {
+            HandleAddResourcePack(reader, state, false);
+            continue;
+        }
+
+        if (packetId == PlayS2C::RemoveResourcePack) {
+            HandleRemoveResourcePack(reader);
             continue;
         }
 

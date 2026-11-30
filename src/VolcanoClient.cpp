@@ -26,6 +26,7 @@ import Volcano;
 #include "resources/BaseAssets.hpp"
 #include "resources/ResourceManager.hpp"
 #include "resources/ResourceReloader.hpp"
+#include "resources/ServerPacks.hpp"
 #include "platform/OS.hpp"
 #include "audio/SoundRegistry.hpp"
 #include "audio/BlockSounds.hpp"
@@ -583,6 +584,7 @@ int main(int argc, char** argv)
             // See Application::ResetWorldState's own comment
             state.SetConnectionPhase(Volcano::ConnectionPhase::Idle);
             state.ResetWorldState();
+            Volcano::ServerPacks::RequestPendingReload();
 
             disconnectReasonText->SetLabel(reason);
             disconnectReasonText->SetVisibile(!reason.empty());
@@ -600,6 +602,7 @@ int main(int argc, char** argv)
             modLoader.Fire(Volcano::EventType::LEAVE_PLAY_STATE);
             state.SetConnectionPhase(Volcano::ConnectionPhase::Idle);
             state.ResetWorldState();
+            Volcano::ServerPacks::RequestPendingReload();
 
             disconnectReasonText->SetVisibile(false);
             Volcano::GUIController::OpenScreen(destination);

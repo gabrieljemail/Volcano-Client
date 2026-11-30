@@ -2,6 +2,7 @@
 #include "../CrashReporter.hpp"
 #include "../Logger.hpp"
 #include "../ServerSwitchTransition.hpp"
+#include "../resources/ServerPacks.hpp"
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -106,6 +107,10 @@ void NetworkThread::ThreadEntry(std::stop_token stopToken)
             state->activeConnection.store(nullptr);
         }
 
+        // A server's resource packs end with the connection. The reload that puts the user's own packs back is
+        // requested once the old world has been reset (RequestPendingReload).
+        ServerPacks::Clear();
+
         cookies = client->TakeCookies();
         std::optional<NetworkClient::TransferTarget> transfer = client->TakeTransfer();
         if (transfer.has_value() && localServerDir.empty() && !stopToken.stop_requested() && !state->shouldClose)
@@ -115,6 +120,7 @@ void NetworkThread::ThreadEntry(std::stop_token stopToken)
             transferred = true;
             if (state->serverSwitch != nullptr) state->serverSwitch->Begin(); // Blur the old world before it is cleared.
             state->ResetWorldState(); // The new server sends its own world.
+            ServerPacks::RequestPendingReload();
             continue;
         }
 

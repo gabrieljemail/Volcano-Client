@@ -77,7 +77,7 @@ Completion: **about 60% Complete.** (Estimate; milestone 2 is mostly entity cove
 #### Not implemented:
 * Jukebox records and note blocks (music itself is in)
 * Smooth lighting/SSAO (LATE)
-* Resource pack reloading from server-pushed packs (they are currently ignored entirely)
+* Server resource pack prompt (the pack is accepted and loaded without asking), a per-server accept memory, and the pack's prompt message
 * Mod loading (LATE): loader, versioned C API, events, packet/sound listeners, HUD elements and example mod (sdk/) exist; client commands, persisted keybindings, mod settings entries and item-behavior registry do not
 * Blocking with shields, bows/tridents
 * Dynamic motion sampled animations
@@ -233,7 +233,7 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 
 ### Networking and platform
 [~] Online-mode login is in and joins work; secure chat keys are not.
-[ ] Resource pack prompts and downloads.
+[x] Server resource packs (2026-11-29, `ServerPacks`): Add / Remove Resource Pack in Configuration and Play. The pack downloads on a worker thread (http or https, SHA-1 checked, cached in `serverpacks/<sha1>.zip`) while the splash screen shows "Downloading server resource pack (x MB of y MB)..." (Vulkan only; the window title on D3D11). Then a normal resource reload applies it as the top layer, and the server gets Accepted, Downloaded and Loaded (or Declined, Failed download, Invalid URL). The pack is dropped, with a reload, when the connection ends or the server removes it. `Network.ServerResourcePacks: false` declines every offer. Verified live against a local Paper server with a throttled `resource-pack` URL (download, cached rejoin, disconnect); not run against a public server, a forced pack, a pack pushed in Play state, or on D3D11. The reload after a disconnect now waits for `ResetWorldState` (`ServerPacks::RequestPendingReload`); that ordering is built but not re-run live. Packs of an older `pack_format` are handed to the loader as they are.
 [ ] Linux build and test pass (an Alpine/Weston test is planned; `execinfo.h` needs a musl guard); controller support.
 
 ## Rendering additions (2026-10-16, untested live)

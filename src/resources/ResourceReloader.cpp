@@ -1,5 +1,6 @@
 #include "ResourceReloader.hpp"
 #include "ResourceManager.hpp"
+#include "ServerPacks.hpp"
 #include "../ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -25,6 +26,7 @@ import Volcano;
 #include "../renderer/terrain/MeshingThread.hpp"
 #include "../renderer/terrain/models/BlockRegistry.hpp"
 #include "../renderer/terrain/models/World.hpp"
+#include <algorithm>
 #include <atomic>
 #include <exception>
 #include <mutex>
@@ -89,14 +91,31 @@ void Reload(Application* state)
     if (engine->GetVulkan() != nullptr) SplashScreen::Show(*engine, state->config);
     SplashScreen::SetProgress(0.02f);
 
+    // A server resource pack still downloading takes the first part of the bar; the rest of the reload fits after it.
+    ServerPacks::ReloadStarted();
+    float base = 0.0f;
+    bool downloaded = ServerPacks::WaitForDownloads(
+        [&base](float fraction, const std::string& status) {
+            SplashScreen::SetStatus(status);
+            if (fraction >= 0.0f) base = std::max(base, 0.02f + fraction * 0.28f);
+            SplashScreen::SetProgress(base);
+        },
+        [state] { return state->shouldClose; });
+    if (downloaded)
+    {
+        base = 0.3f;
+        SplashScreen::SetStatus("Loading server resource pack...");
+    }
+    auto progress = [base](float value) { SplashScreen::SetProgress(base + value * (1.0f - base)); };
+
     // The mesher reads layer indices and block visuals, so park it first.
     if (attachedMeshing != nullptr) attachedMeshing->Pause();
-    SplashScreen::SetProgress(0.05f);
+    progress(0.05f);
 
     Step("ResourceManager", [&] { ResourceManager::Instance().Reload(); });
     ModelLoader::ClearCache();
     ItemModel::ClearCache();
-    SplashScreen::SetProgress(0.08f);
+    progress(0.08f);
 
     // Re-resolve block visuals, then translate the ids already stored in
     // loaded chunks (they hold Block structs, not state ids).
@@ -107,19 +126,19 @@ void Reload(Application* state)
             state->world->TransformBlocks([&remap](const Block& block) { return remap.Apply(block); });
         }
     });
-    SplashScreen::SetProgress(0.15f);
+    progress(0.15f);
 
     Step("TextureManager", [&] {
-        textures.Reload([](float fraction) { SplashScreen::SetProgress(0.15f + fraction * 0.60f); });
+        textures.Reload([&progress](float fraction) { progress(0.15f + fraction * 0.60f); });
     });
-    SplashScreen::SetProgress(0.75f);
+    progress(0.75f);
 
     Step("ItemRegistry", [&] { ItemRegistry::Init(textures); });
 
     // Point everything at the new atlas.
     if (textures.array.layerCount > 0) engine->AttachTextures(textures);
     Step("Passes", [&] { engine->ReloadPassTextures(); });
-    SplashScreen::SetProgress(0.80f);
+    progress(0.80f);
 
     Step("ItemRenderer", [&] {
         if (state->itemRenderer != nullptr) state->itemRenderer->ReloadTextures();
@@ -128,27 +147,29 @@ void Reload(Application* state)
 #endif
     });
     Step("GUI", [&] { GUIController::ReloadTextures(&textures); });
-    SplashScreen::SetProgress(0.88f);
+    progress(0.88f);
 
     if (engine->GetVulkan() != nullptr)
     {
         Step("EntityRenderer", [&] { EntityRenderer::ReloadTextures(); });
     }
-    SplashScreen::SetProgress(0.92f);
+    progress(0.92f);
 
     Step("Lang", [&] { ReloadLang(); });
     Step("Sounds", [&] {
         if (state->soundRegistry != nullptr) state->soundRegistry->IndexSounds();
     });
-    SplashScreen::SetProgress(0.95f);
+    progress(0.95f);
 
     if (state->modLoader != nullptr) state->modLoader->Fire(EventType::TEXTURES_LOADED);
 
     size_t sections = RemeshWorld(state);
     if (attachedMeshing != nullptr) attachedMeshing->Resume();
 
-    SplashScreen::SetProgress(1.0f);
+    progress(1.0f);
+    SplashScreen::SetStatus(""); // Back to the default text for the next splash.
     SplashScreen::Hide();
+    ServerPacks::ReloadFinished();
     Log::Info("[RESOURCES] Reload complete; remeshing " + std::to_string(sections) + " sections.");
     running = false;
 }
