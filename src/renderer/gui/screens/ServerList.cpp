@@ -621,7 +621,9 @@ void UpdateList(ControlRenderer& ui, ListState& list, const ServerListActions& a
             }
             list.tipShown = joined;
         }
-        list.tip.SetInsets(Pincel::Insets{ .left = static_cast<int>(ui.Mouse().x) + ui.Units(14.0f), .top = static_cast<int>(ui.Mouse().y) + ui.Units(14.0f), .right = std::nullopt });
+        // The icon is at the right edge, so the tip opens to the left of the mouse.
+        const int tipLeft = std::max(0, static_cast<int>(ui.Mouse().x) - ui.Units(14.0f) - list.tip.GetRect().w);
+        list.tip.SetInsets(Pincel::Insets{ .left = tipLeft, .top = static_cast<int>(ui.Mouse().y) + ui.Units(14.0f), .right = std::nullopt });
         list.tip.SetVisible(true);
     }
     else

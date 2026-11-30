@@ -437,6 +437,33 @@ void ReloadLang()
     g_lang = std::move(fresh);
 }
 
+uint32_t ResolveColorName(const std::string& name, uint32_t fallback)
+{
+    return ResolveColor(name, fallback);
+}
+
+std::vector<ChatSegment> Translate(const std::string& key, const std::vector<std::vector<ChatSegment>>& args,
+    uint32_t color, bool italic)
+{
+    Style style;
+    style.color = color;
+    style.italic = italic;
+
+    std::vector<std::vector<ChatSegment>> styled = args;
+    for (std::vector<ChatSegment>& arg : styled) {
+        for (ChatSegment& segment : arg) {
+            if (segment.colorRGB == 0xFFFFFFu) segment.colorRGB = color;
+            if (italic) segment.italic = true;
+        }
+    }
+
+    std::vector<ChatSegment> out;
+    std::shared_ptr<const LangMap> lang = Lang();
+    if (auto it = lang->find(key); it != lang->end()) FormatTranslation(it->second, styled, style, out);
+    else out.push_back(Make(key, style));
+    return out;
+}
+
 std::vector<ChatSegment> ParseTextComponent(const NBT::Tag& tag)
 {
     std::vector<ChatSegment> segments;

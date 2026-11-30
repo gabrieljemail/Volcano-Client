@@ -19,6 +19,13 @@ void Chat::AddMessage(const ChatEvent& event)
 {
     ChatLine line;
 
+    if (!event.display.empty())
+    {
+        line.segments = event.display;
+        Push(std::move(line));
+        return;
+    }
+
     if (!event.sender.empty())
     {
         line.segments.push_back(ChatSegment{ "<", 0xAAAAAAu });

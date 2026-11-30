@@ -56,6 +56,14 @@ std::vector<ChatSegment> ReadTextComponent(PacketReader& reader);
 // discarded) - for logging or anywhere only the words matter.
 std::string PlainText(const std::vector<ChatSegment>& segments);
 
+// The color a name ("gold") or "#rrggbb" stands for, or `fallback`.
+uint32_t ResolveColorName(const std::string& name, uint32_t fallback);
+
+// The lang entry `key` filled in with already-flattened arguments (the "%s" slots, in order), in the given color and
+// italic. Arguments keep their own styling, but one left at the default white takes `color`. An unknown key shows itself.
+std::vector<ChatSegment> Translate(const std::string& key, const std::vector<std::vector<ChatSegment>>& args,
+    uint32_t color = 0xFFFFFFu, bool italic = false);
+
 // Re-reads assets/minecraft/lang/en_us.json through ResourceManager. Thread
 // safe; call after ResourceManager::Reload().
 void ReloadLang();

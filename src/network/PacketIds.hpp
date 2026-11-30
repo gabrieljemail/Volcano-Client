@@ -244,6 +244,7 @@ namespace PlayS2C { // Play state, clientbound (server -> client)
 
     // Content (Text Component) + overlay (Boolean: true = action bar,
     // false = chat) - see NetworkClient::RunPlayLoop.
+    constexpr int32_t DisguisedChatMessage = 0x21;     // DISGUISED_CHAT
     constexpr int32_t SystemChatMessage = 0x79;        // SYSTEM_CHAT
     // ID verified; the body's signing/filter field order beyond
     // sender+message is still best-effort (parsed from the long-stable

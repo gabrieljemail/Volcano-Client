@@ -9,6 +9,7 @@
 #include "../renderer/entity/models/EntityMotion.hpp"
 #include <thread>
 #include "TextComponent.hpp"
+#include "ChatTypes.hpp"
 #include "SkinFetcher.hpp"
 #include "Uuid.hpp"
 #include "models/ChatEvent.hpp"
@@ -257,18 +258,52 @@ void ReadDimensionTypeRegistry(PacketReader& reader)
     }
 }
 
+// The minecraft:chat_type registry, which says how Player Chat and Disguised Chat lines are laid out.
+void ReadChatTypeRegistry(PacketReader& reader)
+{
+    ChatTypes::Begin();
+    try {
+        int32_t count = reader.ReadVarInt();
+        if (count < 0 || count > 1024) throw std::runtime_error("implausible chat type count " + std::to_string(count));
+        for (int32_t i = 0; i < count; i++) {
+            std::string name = reader.ReadString();
+            nlohmann::json json = nullptr;
+            if (reader.ReadBool()) json = ReadAnonymousNbtJson(reader);
+            ChatTypes::Add(name, json);
+        }
+    } catch (const std::exception& e) {
+        Log::Warn(std::string("Couldn't read the chat type registry: ") + e.what());
+    }
+}
+
+// A chat line's event: the sender and text, and the line as the server's chat type lays it out when it is known.
+ChatEvent MakeChatEvent(int32_t chatType, std::vector<ChatSegment> sender, std::vector<ChatSegment> message,
+    const std::vector<ChatSegment>* target)
+{
+    ChatEvent event;
+    if (auto line = ChatTypes::Decorate(chatType, sender, message, target)) event.display = std::move(*line);
+    event.sender = std::move(sender);
+    event.message = std::move(message);
+    return event;
+}
+
 void FireChatReceived(Application* state, const ChatEvent& event)
 {
     if (state->modLoader == nullptr || !state->modLoader->HasHandlers(EventType::CHAT_RECEIVED)) return;
 
     std::string text;
-    if (!event.sender.empty())
+    if (!event.display.empty())
+    {
+        text = PlainText(event.display);
+    }
+    else if (!event.sender.empty())
     {
         text += "<";
         for (const ChatSegment& segment : event.sender) text += segment.text;
         text += "> ";
     }
-    for (const ChatSegment& segment : event.message) text += segment.text;
+    if (event.display.empty())
+        for (const ChatSegment& segment : event.message) text += segment.text;
 
     VC_EventData data{ sizeof(VC_EventData), text.c_str(), 0, 0, 0, 0 };
     state->modLoader->Fire(EventType::CHAT_RECEIVED, &data);
@@ -979,6 +1014,7 @@ bool NetworkClient::RunConfiguration(Application* state)
             if (registryId == "minecraft:worldgen/biome") ReadBiomeRegistry(reader);
             else if (registryId == "minecraft:dimension_type") ReadDimensionTypeRegistry(reader);
             else if (registryId == "minecraft:dialog") ReadDialogRegistry(reader);
+            else if (registryId == "minecraft:chat_type") ReadChatTypeRegistry(reader);
             state->SetConnectionDetail("Receiving registries (" + std::to_string(registryCount) + "): " + registryId);
             continue;
         }
@@ -2825,16 +2861,35 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     reader.Skip(static_cast<size_t>(longCount) * 8);
                 }
 
-                reader.ReadVarInt(); // chat type registry id, unused
-                ChatEvent event;
-                event.sender = ReadTextComponent(reader);
-                if (reader.ReadBool()) ReadTextComponent(reader); // target name, unused (whisper/team target)
-                event.message = std::move(message);
+                int32_t chatType = reader.ReadVarInt();
+                std::vector<ChatSegment> sender = ReadTextComponent(reader);
+                std::vector<ChatSegment> target;
+                bool hasTarget = reader.ReadBool();
+                if (hasTarget) target = ReadTextComponent(reader); // Whisper or team message recipient.
+                ChatEvent event = MakeChatEvent(chatType, std::move(sender), std::move(message), hasTarget ? &target : nullptr);
 
                 GUI::Chat::AddMessage(event);
                 FireChatReceived(state, event);
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Player Chat Message: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::DisguisedChatMessage) {
+            // The server's own text under a chat type: /say, /me, /msg and plugin broadcasts.
+            try {
+                std::vector<ChatSegment> message = ReadTextComponent(reader);
+                int32_t chatType = reader.ReadVarInt();
+                std::vector<ChatSegment> sender = ReadTextComponent(reader);
+                std::vector<ChatSegment> target;
+                bool hasTarget = reader.ReadBool();
+                if (hasTarget) target = ReadTextComponent(reader);
+                ChatEvent event = MakeChatEvent(chatType, std::move(sender), std::move(message), hasTarget ? &target : nullptr);
+                GUI::Chat::AddMessage(event);
+                FireChatReceived(state, event);
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse Disguised Chat Message: ") + e.what());
             }
             continue;
         }

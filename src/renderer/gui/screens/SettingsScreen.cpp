@@ -227,6 +227,20 @@ Screen* CreateVideoScreen(Application* state, Screen* settingsScreen)
         "Triple can smooth out frame pacing at the cost of slightly more input lag."));
     screen->components.push_back(WithTooltip(MakeToggle(config, "Indirect Draw", "Graphics.IndirectDraw", true),
         "Draws the world with far fewer GPU commands, which cuts CPU use. Turn off if you see missing or glitched terrain."));
+    screen->components.push_back(WithTooltip(new OptionButton("Mesh Workers", { "Auto", "1", "2", "3", "4", "6", "8" },
+        [config]
+        {
+            static constexpr uint32_t counts[] = { 0, 1, 2, 3, 4, 6, 8 };
+            uint32_t value = std::get<uint32_t>(config->Get("Graphics.MeshWorkers", uint32_t{0}));
+            for (size_t i = 0; i < std::size(counts); i++) if (counts[i] >= value) return i;
+            return std::size(counts) - 1;
+        },
+        [config](size_t index)
+        {
+            static constexpr uint32_t counts[] = { 0, 1, 2, 3, 4, 6, 8 };
+            config->Set("Graphics.MeshWorkers", counts[std::min(index, std::size(counts) - 1)]);
+        }),
+        "Threads that build chunk geometry. Auto uses your cores minus two (up to 6). Fewer frees CPU for other programs, more loads terrain faster. Applies the next time you join a world."));
     screen->components.push_back(WithTooltip(MakeToggle(config, "Debug Entity Tags", "Debug.EntityTags", false),
         "Shows a tag with the type and coordinates above every entity. Off shows only player names, like vanilla."));
     screen->components.push_back(WithTooltip(MakeToggle(config, "Entity Occlusion", "Graphics.EntityOcclusionCulling", false),
