@@ -184,6 +184,8 @@ Screen* CreateVideoScreen(Application* state, Screen* settingsScreen)
         [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.Clouds", uint32_t{2})), 2)); },
         [config](size_t index) { config->Set("Graphics.Clouds", static_cast<uint32_t>(index)); }),
         "Fast draws flat clouds, Fancy draws them with thickness."));
+    screen->components.push_back(WithTooltip(MakeSlider(config, "Plant Distance", "Graphics.PlantDistance", 25, 100, 75, "%"),
+        "How far out grass, flowers and ferns are drawn, as a share of the render distance (rounded up to whole chunks). 100% draws them all the way. Lower is faster."));
     screen->components.push_back(WithTooltip(new OptionButton("Particles", { "All", "Decreased", "Minimal" },
         [config] { return static_cast<size_t>(std::min<uint32_t>(std::get<uint32_t>(config->Get("Graphics.Particles", uint32_t{0})), 2)); },
         [config](size_t index) { config->Set("Graphics.Particles", static_cast<uint32_t>(index)); }),

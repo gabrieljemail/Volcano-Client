@@ -30,8 +30,9 @@ public:
     // always multiples of it). Returns the triangles submitted.
     // `groupByBuffer` reorders the draws so meshes in the same slab blocks are adjacent, which turns one draw call per
     // block change into one per block pair. Only for depth-tested opaque lists: the order of a blended list matters.
+    // `plants`, when given, drops the plant indices of sections beyond its distance.
     uint64_t Draw(VkCommandBuffer cmd, uint32_t frameIndex, const std::vector<const Mesh*>& meshes, VkDeviceSize vertexStride,
-        bool groupByBuffer = false);
+        bool groupByBuffer = false, const PlantCulling* plants = nullptr);
 
 private:
     AllocatedBuffer instances[FRAMES]{};

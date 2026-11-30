@@ -2,11 +2,20 @@
 #ifndef MESH_H
 #define MESH_H
 
+#include <cmath>
 #include <cstdint>
 #include <chrono>
 #include <glm/glm.hpp>
 
 namespace Volcano {
+
+// Where the viewer is and how far plants are still drawn, in whole chunks: a section's plants (grass, flowers, ferns...)
+// are skipped when its chunk is further than `chunks` from the viewer's. 0 draws them everywhere.
+struct PlantCulling {
+    int viewerChunkX = 0;
+    int viewerChunkZ = 0;
+    int chunks = 0;
+};
 
 struct Vertex {
     glm::vec3 position;
@@ -30,6 +39,9 @@ struct Mesh {
     void* indexBuffer = nullptr;
     uint64_t indexOffset = 0;
     uint32_t indexCount = 0;
+    // The last this many indices are the section's plants, drawn only within the plant distance (PlantCulling). They
+    // sit at the end of the index buffer so a far section just draws a shorter range.
+    uint32_t plantIndexCount = 0;
 
     // Exact byte sizes of the slab regions above (0 if not slab-allocated),
     // so the region can be handed back via SlabBuffer::Free when this mesh
@@ -45,6 +57,16 @@ struct Mesh {
     // section already has and retry later, rather than treat it as "nothing
     // to draw here" and erase it.
     bool allocationFailed = false;
+
+    // How many indices to draw for this viewer: all of them, or without the plants when the section is too far.
+    uint32_t DrawIndexCount(const PlantCulling& culling) const {
+        if (plantIndexCount == 0 || culling.chunks <= 0) return indexCount;
+        const int chunkX = static_cast<int>(std::floor(modelMatrix[3].x / 16.0f));
+        const int chunkZ = static_cast<int>(std::floor(modelMatrix[3].z / 16.0f));
+        const int dx = chunkX - culling.viewerChunkX, dz = chunkZ - culling.viewerChunkZ;
+        if (dx * dx + dz * dz <= culling.chunks * culling.chunks) return indexCount;
+        return indexCount - plantIndexCount;
+    }
 };
 
 }; // namespace Volcano

@@ -33,7 +33,7 @@ public:
 
 private:
     void DrawList(const std::vector<const Mesh*>& meshes, Application* state,
-        uint32_t triangleCategory);
+        uint32_t triangleCategory, const PlantCulling* plants = nullptr);
 
     ID3D11Device* device = nullptr;
     ID3D11DeviceContext* context = nullptr;

@@ -205,6 +205,34 @@ std::optional<FluidSequence> ReadFluidSequence(const char* stem)
 
 constexpr const char* FLUID_STEMS[] = { "water_still", "water_flow", "lava_still", "lava_flow" };
 
+// A texture's see-through texels are often stored black, and the mip chain averages that black into the texels around
+// it: leaves darken and grow dark fringes with distance. Giving the empty texels the average color of the solid ones
+// leaves the picture alone (their alpha is 0) and keeps the mips from bleeding black.
+void BleedTransparentColor(uint8_t* rgba, size_t pixelCount)
+{
+    uint64_t sum[3] = { 0, 0, 0 };
+    uint64_t solid = 0;
+    bool hasEmpty = false;
+    for (size_t i = 0; i < pixelCount; i++)
+    {
+        const uint8_t* pixel = rgba + i * 4;
+        if (pixel[3] == 0) { hasEmpty = true; continue; }
+        if (pixel[3] < 128) continue;
+        sum[0] += pixel[0]; sum[1] += pixel[1]; sum[2] += pixel[2];
+        solid++;
+    }
+    if (!hasEmpty || solid == 0) return;
+
+    const uint8_t average[3] = { static_cast<uint8_t>(sum[0] / solid), static_cast<uint8_t>(sum[1] / solid),
+        static_cast<uint8_t>(sum[2] / solid) };
+    for (size_t i = 0; i < pixelCount; i++)
+    {
+        uint8_t* pixel = rgba + i * 4;
+        if (pixel[3] != 0) continue;
+        pixel[0] = average[0]; pixel[1] = average[1]; pixel[2] = average[2];
+    }
+}
+
 std::string StemOf(const std::string& logicalPath)
 {
     size_t slash = logicalPath.find_last_of('/');
@@ -374,6 +402,7 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
         }
         stbi_image_free(pixels);
 
+        BleedTransparentColor(scaled.data(), static_cast<size_t>(layerSize) * layerSize);
         std::memcpy(array.rgbaPixels.data() + static_cast<size_t>(layer) * layerBytes,
             scaled.data(), layerBytes);
         layerLookup[texture.stem] = static_cast<uint16_t>(layer);

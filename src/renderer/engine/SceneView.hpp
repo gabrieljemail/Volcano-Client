@@ -3,6 +3,7 @@
 #define VOLCANO_ENGINE_SCENE_VIEW_H
 
 #include <glm/glm.hpp>
+#include "../models/Mesh.hpp"
 
 namespace Volcano::Engine {
 
@@ -17,6 +18,9 @@ struct SceneView {
 
     // Eye position in world space
     glm::vec3 cameraPosition{0.0f};
+
+    // How far from the viewer's chunk the sections still draw their plants.
+    PlantCulling plantCulling;
 
     // The walk's sway, already in `view` (identity without view bobbing). The
     // held hand applies it too, since it is drawn with a projection of its own.

@@ -107,7 +107,7 @@ void D3D11NonCubicPass::Create(const ShaderLibrary& /*shaders*/)
 }
 
 void D3D11NonCubicPass::DrawList(const std::vector<const Mesh*>& meshes, Application* state,
-    uint32_t triangleCategory)
+    uint32_t triangleCategory, const PlantCulling* plants)
 {
     const auto now = std::chrono::steady_clock::now();
     for (const Mesh* mesh : meshes)
@@ -131,8 +131,9 @@ void D3D11NonCubicPass::DrawList(const std::vector<const Mesh*>& meshes, Applica
             ID3D11Buffer* indexBuffer = static_cast<ID3D11Buffer*>(mesh->indexBuffer);
             context->IASetIndexBuffer(indexBuffer, DXGI_FORMAT_R32_UINT,
                 static_cast<UINT>(mesh->indexOffset));
-            context->DrawIndexed(mesh->indexCount, 0, 0);
-            if (count) state->trianglesDrawn[triangleCategory] += mesh->indexCount / 3;
+            const uint32_t indexCount = plants != nullptr ? mesh->DrawIndexCount(*plants) : mesh->indexCount;
+            context->DrawIndexed(indexCount, 0, 0);
+            if (count) state->trianglesDrawn[triangleCategory] += indexCount / 3;
         }
         else
         {
@@ -179,7 +180,7 @@ void D3D11NonCubicPass::Record(FrameContext& frame)
         const std::vector<const Mesh*>& meshes =
             GetVisible(cutoutCache, state->nonCubicRenderList, frame, true);
         PhaseTimer drawTimer(state, Application::CHUNK_PHASE_DRAW);
-        DrawList(meshes, state, Application::TRIANGLES_CUTOUT);
+        DrawList(meshes, state, Application::TRIANGLES_CUTOUT, &frame.scene->plantCulling);
     }
 
     // Translucent phase (water): depth test on, writes off, drawn right after

@@ -32,7 +32,8 @@ protected:
     // triangles count toward (debug HUD only, skipped while it's hidden).
     // Mesh::vertexBuffer/indexBuffer are opaque handles - VkBuffer under
     // this backend.
-    void DrawMesh(VkCommandBuffer cmd, const Mesh& mesh, Application* state, Application::TriangleCategory category) const
+    void DrawMesh(VkCommandBuffer cmd, const Mesh& mesh, Application* state, Application::TriangleCategory category,
+        const PlantCulling* plants = nullptr) const
     {
         const VkBuffer vertexBuffer = static_cast<VkBuffer>(mesh.vertexBuffer);
         const VkBuffer indexBuffer = static_cast<VkBuffer>(mesh.indexBuffer);
@@ -48,8 +49,9 @@ protected:
         if (mesh.indexCount > 0)
         {
             vkCmdBindIndexBuffer(cmd, indexBuffer, mesh.indexOffset, VK_INDEX_TYPE_UINT32);
-            vkCmdDrawIndexed(cmd, mesh.indexCount, 1, 0, 0, 0);
-            if (state && state->debugHudVisible) state->trianglesDrawn[category] += mesh.indexCount / 3;
+            const uint32_t indexCount = plants != nullptr ? mesh.DrawIndexCount(*plants) : mesh.indexCount;
+            vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);
+            if (state && state->debugHudVisible) state->trianglesDrawn[category] += indexCount / 3;
         } else
         {
             vkCmdDraw(cmd, mesh.vertexCount, 1, 0, 0);

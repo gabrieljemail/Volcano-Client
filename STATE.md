@@ -255,6 +255,10 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [x] Texture array budget: the pack has about 2065 block and item textures against the 2048-layer limit, which left no room for the layers added after it (grass side tint, item tints, fluid animation frames), so the fluid animation never loaded. `TextureManager` now leaves out 141 frames of the clock, compass, recovery compass and light item families that nothing draws (only clock_00, compass_16 and recovery_compass_16 are used) and reserves layers for the added ones first; 7 block copies of shared names still drop. Fluid animation therefore runs for the first time, **untested live**.
 [x] Slab size: `Graphics.SlabSize.MaxScalePercent` defaulted to 100, so the render-distance scaling never raised a slab above its base and the 32 MB non-cubic slab ran out at large render distances, leaving most sections unmeshed. The default is now 6400 (a ceiling; slabs only commit what they use). An existing settings.json keeps its stored 100 until edited.
 
+[x] Leaves are cut out: the opaque terrain pass now discards texels under 50% alpha (it used to draw them black), and transparent texels take the average color of the solid ones so mip maps don't bleed black (`TextureManager::BleedTransparentColor`).
+[x] Flat, still water and lava tops merge into rectangles per section layer (`FlushFlatFluidTops`, texture repeating across them); sloped and flowing cells stay per-cell.
+[x] Plant distance: grass, flowers and ferns are drawn out to `Graphics.PlantDistance` percent of the render distance (default 75, rounded up to whole chunks; Settings -> Video -> Quality). Plants are the last indices of each section's cutout mesh and far sections draw a shorter range (`Mesh::plantIndexCount`, `PlantCulling`). Shadow casting still includes them.
+
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.
 [x] Drop key: tap drops one item, hold (0.35 s) or Ctrl drops the stack (`DropKey.hpp`). Not tested against a server yet.

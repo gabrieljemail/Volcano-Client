@@ -44,7 +44,7 @@ void ChunkDrawBatch::Destroy()
 }
 
 uint64_t ChunkDrawBatch::Draw(VkCommandBuffer cmd, uint32_t frameIndex, const std::vector<const Mesh*>& givenMeshes, VkDeviceSize vertexStride,
-    bool groupByBuffer)
+    bool groupByBuffer, const PlantCulling* plants)
 {
     if (givenMeshes.empty()) return 0;
 
@@ -114,14 +114,15 @@ uint64_t ChunkDrawBatch::Draw(VkCommandBuffer cmd, uint32_t frameIndex, const st
             fade = std::clamp(std::chrono::duration<float>(now - mesh->fadeStart).count() / FADE_SECONDS, 0.0f, 1.0f);
         }
 
+        const uint32_t indexCount = plants != nullptr ? mesh->DrawIndexCount(*plants) : mesh->indexCount;
         commandData[count] = {
-            mesh->indexCount, 1,
+            indexCount, 1,
             static_cast<uint32_t>(mesh->indexOffset / sizeof(uint32_t)),
             static_cast<int32_t>(mesh->vertexOffset / vertexStride),
             count
         };
         instanceData[count] = glm::vec4(glm::vec3(mesh->modelMatrix[3]), fade);
-        triangles += mesh->indexCount / 3;
+        triangles += indexCount / 3;
         count++;
     }
     flush();

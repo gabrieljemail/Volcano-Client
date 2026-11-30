@@ -77,7 +77,8 @@ void NonCubicPass::Record(FrameContext& frame)
         PhaseTimer drawTimer(frame.state, Application::CHUNK_PHASE_DRAW);
         if (indirect)
         {
-            uint64_t triangles = cutoutBatch.Draw(cmd, frame.frameIndex, meshes, sizeof(MiscVertex), true);
+            uint64_t triangles = cutoutBatch.Draw(cmd, frame.frameIndex, meshes, sizeof(MiscVertex), true,
+                &frame.scene->plantCulling);
             if (frame.state->debugHudVisible) frame.state->trianglesDrawn[Application::TRIANGLES_CUTOUT] += triangles;
         }
         else
@@ -85,7 +86,7 @@ void NonCubicPass::Record(FrameContext& frame)
             for (const Mesh* mesh : meshes)
             {
                 if (mesh->vertexCount == 0) continue;
-                DrawMesh(cmd, *mesh, frame.state, Application::TRIANGLES_CUTOUT);
+                DrawMesh(cmd, *mesh, frame.state, Application::TRIANGLES_CUTOUT, &frame.scene->plantCulling);
             }
         }
     } // nonCubicRenderListMutex released here

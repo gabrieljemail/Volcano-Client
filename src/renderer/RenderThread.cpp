@@ -593,6 +593,16 @@ Engine::SceneView RenderThread::BuildSceneView()
     float renderDistanceBlocks = static_cast<float>(
         std::get<uint32_t>(state->config->Get("Graphics.RenderDistance", uint32_t{8}))) * 16.0f;
     scene.fogEnd = renderDistanceBlocks;
+
+    // Plants (grass, flowers, ferns) are drawn out to a share of the render distance, rounded up to whole chunks.
+    {
+        const int renderDistanceChunks = static_cast<int>(renderDistanceBlocks / 16.0f);
+        const int percent = static_cast<int>(std::get<uint32_t>(state->config->Get("Graphics.PlantDistance", uint32_t{75})));
+        const int chunks = static_cast<int>(std::ceil(static_cast<float>(renderDistanceChunks * percent) / 100.0f));
+        scene.plantCulling.chunks = chunks >= renderDistanceChunks ? 0 : std::max(chunks, 1);
+        scene.plantCulling.viewerChunkX = static_cast<int>(std::floor(scene.cameraPosition.x / 16.0f));
+        scene.plantCulling.viewerChunkZ = static_cast<int>(std::floor(scene.cameraPosition.z / 16.0f));
+    }
     scene.fogStart = renderDistanceBlocks - std::clamp(renderDistanceBlocks / 10.0f, 4.0f, 64.0f);
 
     // Vanilla's hardcoded per-face shade (LevelRenderer::getShade), stored

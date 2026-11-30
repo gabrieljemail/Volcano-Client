@@ -161,6 +161,10 @@ void frag_main()
             tint = fragTint;
         }
     }
+    if (texColor.w < 0.5f)
+    {
+        discard;
+    }
     float skyLevel = fragSkyLight;
     float sunFacing = dot(fragSpecular.xyz, camera_sunDirection.xyz);
     float3 param = fragViewOffset;
@@ -177,32 +181,32 @@ void frag_main()
     float ambient = min(skyBrightness, 0.85000002384185791015625f);
     float light = max(ambient, blockBrightness);
     light *= fragAOMultiplier;
-    float _519;
+    float _525;
     if (camera_lightingEnabled > 0.5f)
     {
         float param_7 = light;
-        _519 = lerp(light, NotGamma(param_7), camera_brightnessFactor);
+        _525 = lerp(light, NotGamma(param_7), camera_brightnessFactor);
     }
     else
     {
-        _519 = 1.0f;
+        _525 = 1.0f;
     }
-    light = _519;
+    light = _525;
     float3 param_8 = fragViewOffset;
     float3 color = (((texColor.xyz * tint) * light) * fragFaceShade) + Specular(param_8);
     if (camera_shadowParams.w > 0.5f)
     {
         bool outside = (-dot(float3(camera_view[0].z, camera_view[1].z, camera_view[2].z), fragViewOffset)) > camera_shadowSplits.z;
-        float3 _567;
+        float3 _573;
         if (outside)
         {
-            _567 = lerp(color, float3(0.0f, 0.20000000298023223876953125f, 1.0f), 0.60000002384185791015625f.xxx);
+            _573 = lerp(color, float3(0.0f, 0.20000000298023223876953125f, 1.0f), 0.60000002384185791015625f.xxx);
         }
         else
         {
-            _567 = lerp(float3(1.0f, 0.0f, 1.0f), color, shadow.xxx);
+            _573 = lerp(float3(1.0f, 0.0f, 1.0f), color, shadow.xxx);
         }
-        color = _567;
+        color = _573;
     }
     float3 param_9 = fragViewOffset;
     float3 foggedColor = lerp(color, camera_fogColor.xyz, FogFactor(param_9).xxx);

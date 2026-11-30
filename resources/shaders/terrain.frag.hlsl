@@ -133,6 +133,10 @@ void frag_main()
             tint = fragTint;
         }
     }
+    if (texColor.w < 0.5f)
+    {
+        discard;
+    }
     float skyLevel = fragSkyLight;
     float param = skyLevel;
     float param_1 = camera_lightFalloff;
@@ -143,17 +147,17 @@ void frag_main()
     float ambient = min(skyBrightness, 0.85000002384185791015625f);
     float light = max(ambient, blockBrightness);
     light *= fragAOMultiplier;
-    float _277;
+    float _283;
     if (camera_lightingEnabled > 0.5f)
     {
         float param_4 = light;
-        _277 = lerp(light, NotGamma(param_4), camera_brightnessFactor);
+        _283 = lerp(light, NotGamma(param_4), camera_brightnessFactor);
     }
     else
     {
-        _277 = 1.0f;
+        _283 = 1.0f;
     }
-    light = _277;
+    light = _283;
     float3 param_5 = fragViewOffset;
     float3 color = (((texColor.xyz * tint) * light) * fragFaceShade) + Specular(param_5);
     float3 param_6 = fragViewOffset;

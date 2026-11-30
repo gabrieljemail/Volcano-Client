@@ -144,6 +144,10 @@ void main() {
         tint = fragTint;
     }
 
+    // Leaves (and any other cube with see-through texels) are drawn here as opaque cubes, so their empty texels must be
+    // cut out rather than drawn as the black they are stored as.
+    if (texColor.a < 0.5) discard;
+
     // skyLightFactor scales the sky channel only — block light stays
     // constant day or night, matching a torch/glowstone.
     float skyLevel = fragSkyLight;

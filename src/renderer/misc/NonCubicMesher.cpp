@@ -417,9 +417,80 @@ static glm::vec2 FluidFlow(const BlockRegistry::NonCubeVisual& visual, const Chu
     return flow;
 }
 
+// A still, flat fluid surface (every corner at one height, no current) waiting to be merged with the cells beside it:
+// a lake or an ocean is thousands of these and each used to be a quad of its own.
+struct FlatFluidTop {
+    bool used = false;
+    bool merged = false;
+    float height = 0.0f;
+    uint8_t sky = 0, block = 0;
+    uint8_t tintKind = 0;
+    uint32_t tintColor = 0;
+
+    bool SameAs(const FlatFluidTop& other) const {
+        return used && other.used && !other.merged && std::fabs(height - other.height) < 1e-4f && sky == other.sky
+            && block == other.block && tintKind == other.tintKind && tintColor == other.tintColor;
+    }
+};
+
+struct FlatFluidTops {
+    std::array<FlatFluidTop, CHUNK_SIZE_X * CHUNK_SIZE_Z> cells;
+    bool any = false;
+
+    void Add(int x, int z, float height, LightSample light, const MiscTint& tint) {
+        FlatFluidTop& cell = cells[static_cast<size_t>(z) * CHUNK_SIZE_X + static_cast<size_t>(x)];
+        cell = { true, false, height, light.sky, light.block, tint.kind, tint.color };
+        any = true;
+    }
+};
+
+// Emits the collected tops of one layer (blocks `y` above the section's floor) as the fewest rectangles the greedy
+// sweep finds, the sprite repeating across each (the texture array's sampler wraps), and empties the set.
+static void FlushFlatFluidTops(FlatFluidTops& tops, uint8_t kind, int y, const TextureManager& textureManager,
+        std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices) {
+    if (!tops.any) return;
+    const FluidSprite still = FluidSpriteFor(textureManager, kind == 2 ? "lava_still" : "water_still");
+
+    for (int z = 0; z < CHUNK_SIZE_Z; z++) {
+        for (int x = 0; x < CHUNK_SIZE_X; x++) {
+            FlatFluidTop& first = tops.cells[static_cast<size_t>(z) * CHUNK_SIZE_X + static_cast<size_t>(x)];
+            if (!first.used || first.merged) continue;
+
+            int width = 1;
+            while (x + width < CHUNK_SIZE_X
+                   && first.SameAs(tops.cells[static_cast<size_t>(z) * CHUNK_SIZE_X + static_cast<size_t>(x + width)])) width++;
+            int depth = 1;
+            for (; z + depth < CHUNK_SIZE_Z; depth++) {
+                bool rowMatches = true;
+                for (int i = 0; i < width && rowMatches; i++) {
+                    rowMatches = first.SameAs(tops.cells[static_cast<size_t>(z + depth) * CHUNK_SIZE_X + static_cast<size_t>(x + i)]);
+                }
+                if (!rowMatches) break;
+            }
+            for (int dz = 0; dz < depth; dz++) {
+                for (int dx = 0; dx < width; dx++) {
+                    tops.cells[static_cast<size_t>(z + dz) * CHUNK_SIZE_X + static_cast<size_t>(x + dx)].merged = true;
+                }
+            }
+
+            const float top = static_cast<float>(y) + first.height;
+            const float fx = static_cast<float>(x), fz = static_cast<float>(z);
+            const float fw = static_cast<float>(width), fd = static_cast<float>(depth);
+            const std::array<glm::vec3, 4> corners = {
+                glm::vec3(fx, top, fz), glm::vec3(fx + fw, top, fz),
+                glm::vec3(fx + fw, top, fz + fd), glm::vec3(fx, top, fz + fd) };
+            const std::array<glm::vec2, 4> uvs = { glm::vec2(0.0f, 0.0f), glm::vec2(fw, 0.0f),
+                glm::vec2(fw, fd), glm::vec2(0.0f, fd) };
+            EmitFluidQuad(vertices, indices, corners, uvs, still, MiscTint{ first.tintKind, first.tintColor },
+                LightSample{ first.sky, first.block });
+        }
+    }
+    tops = FlatFluidTops{};
+}
+
 static void MeshFluid(const BlockRegistry::NonCubeVisual& visual, const Chunk& chunk, const World& world,
         int bx, int by, int bz, const glm::vec3& blockOrigin, const TextureManager& textureManager,
-        std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices) {
+        std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices, FlatFluidTops& flatTops) {
     const uint8_t kind = visual.fluidKind;
     const bool lava = kind == 2;
     const FluidSprite still = FluidSpriteFor(textureManager, lava ? "lava_still" : "water_still");
@@ -464,9 +535,15 @@ static void MeshFluid(const BlockRegistry::NonCubeVisual& visual, const Chunk& c
         // its width, the way vanilla's FluidRenderer draws it. Corners go NW, NE, SE, SW.
         glm::vec2 flow = submerged ? glm::vec2(0.0f) : FluidFlow(visual, chunk, world, bx, by, bz);
         if (glm::dot(flow, flow) < 1e-10f) {
-            const std::array<glm::vec2, 4> uvs = { glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f),
-                glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f) };
-            EmitFluidQuad(vertices, indices, top, uvs, still, tint, lightAt(bx, by + 1, bz));
+            const bool flat = hNW == hNE && hNE == hSE && hSE == hSW;
+            if (flat) {
+                // Joined with its neighbours later (FlushFlatFluidTops).
+                flatTops.Add(bx, bz, hNW, lightAt(bx, by + 1, bz), tint);
+            } else {
+                const std::array<glm::vec2, 4> uvs = { glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f),
+                    glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f) };
+                EmitFluidQuad(vertices, indices, top, uvs, still, tint, lightAt(bx, by + 1, bz));
+            }
         } else {
             float angle = std::atan2(flow.y, flow.x) - glm::half_pi<float>();
             float s = std::sin(angle) * 0.25f, c = std::cos(angle) * 0.25f;
@@ -585,6 +662,10 @@ NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk,
     std::vector<uint32_t> cutoutIndices;
     std::vector<MiscVertex> translucentVertices;
     std::vector<uint32_t> translucentIndices;
+    // Plants are collected apart and appended to the cutout mesh last, so a far section can draw without them (see
+    // Mesh::plantIndexCount).
+    std::vector<MiscVertex> plantVertices;
+    std::vector<uint32_t> plantIndices;
 
     int yMin = sectionY * SECTION_SIZE_Y;
     int yMax = yMin + SECTION_SIZE_Y;
@@ -597,6 +678,7 @@ NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk,
         ~ScopeGuard() { g_tintScope = nullptr; }
     } scopeGuard(&tintScope);
 
+    FlatFluidTops flatWater, flatLava;
     for (int y = yMin; y < yMax; y++) {
         for (int z = 0; z < CHUNK_SIZE_Z; z++) {
             for (int x = 0; x < CHUNK_SIZE_X; x++) {
@@ -612,14 +694,14 @@ NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk,
                 glm::vec3 blockOrigin(static_cast<float>(x), static_cast<float>(y - yMin), static_cast<float>(z));
 
                 if (visual.shape == BlockRegistry::NonCubeShape::Cross) {
-                    MeshCross(visual, chunk, x, y, z, blockOrigin, textureManager, cutoutVertices, cutoutIndices);
+                    MeshCross(visual, chunk, x, y, z, blockOrigin, textureManager, plantVertices, plantIndices);
                     continue;
                 }
 
                 if (visual.shape == BlockRegistry::NonCubeShape::Liquid) {
                     // Lava is opaque; water alpha-blends.
-                    if (visual.fluidKind == 2) MeshFluid(visual, chunk, world, x, y, z, blockOrigin, textureManager, cutoutVertices, cutoutIndices);
-                    else MeshFluid(visual, chunk, world, x, y, z, blockOrigin, textureManager, translucentVertices, translucentIndices);
+                    if (visual.fluidKind == 2) MeshFluid(visual, chunk, world, x, y, z, blockOrigin, textureManager, cutoutVertices, cutoutIndices, flatLava);
+                    else MeshFluid(visual, chunk, world, x, y, z, blockOrigin, textureManager, translucentVertices, translucentIndices, flatWater);
                     continue;
                 }
 
@@ -633,10 +715,20 @@ NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk,
                 }
             }
         }
+        FlushFlatFluidTops(flatWater, 1, y - yMin, textureManager, translucentVertices, translucentIndices);
+        FlushFlatFluidTops(flatLava, 2, y - yMin, textureManager, cutoutVertices, cutoutIndices);
     }
 
     glm::mat4 modelMatrix = glm::translate(glm::mat4(1.0f),
         glm::vec3(chunk.getX() * CHUNK_SIZE_X, WORLD_MIN_Y + yMin, chunk.getZ() * CHUNK_SIZE_Z));
+
+    // The plants go after everything else in the cutout mesh.
+    const uint32_t plantIndexCount = static_cast<uint32_t>(plantIndices.size());
+    {
+        const uint32_t base = static_cast<uint32_t>(cutoutVertices.size());
+        cutoutVertices.insert(cutoutVertices.end(), plantVertices.begin(), plantVertices.end());
+        for (uint32_t index : plantIndices) cutoutIndices.push_back(base + index);
+    }
 
     // The slabs are unique_ptrs, null until created: initialize before taking
     // .get() below (BuildMesh's own call runs too late for these arguments).
@@ -644,6 +736,7 @@ NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk,
 
     ChunkMeshes result;
     result.cutout = BuildMesh(cutoutVertices, cutoutIndices, modelMatrix, vertexSlab.get(), indexSlab.get());
+    if (result.cutout.indexCount > 0) result.cutout.plantIndexCount = plantIndexCount;
     result.translucent = BuildMesh(translucentVertices, translucentIndices, modelMatrix,
         translucentVertexSlab.get(), translucentIndexSlab.get());
     return result;
