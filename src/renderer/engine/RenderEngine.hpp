@@ -135,6 +135,10 @@ public:
     // update while Application::debugHudVisible.
     std::vector<std::pair<std::string, float>> GetPassRecordTimes() const;
 
+    // {name, smoothed GPU ms} per pass, in draw order, then "Other" (what follows the last pass: the Hi-Z build and
+    // the like). Empty where the backend has no GPU timers.
+    std::vector<std::pair<std::string, float>> GetPassGpuTimes() const;
+
     // ---- Shaders ----
 
     ShaderLibrary& GetShaderLibrary() { return shaders; }
@@ -152,6 +156,10 @@ public:
     void RequestShaderReload() { shaderReloadRequested.store(true); }
 
 protected:
+    // Called right after each pass has recorded while the debug HUD is up, for a backend that times passes on the GPU.
+    virtual void AfterPassRecorded(FrameContext& /*frame*/, RenderPass& /*pass*/) {}
+    float otherGpuMs = -1.0f; // GPU time after the last pass; < 0 = not measured.
+
     // For the backends' screenshot readback: gives the finished frame to the pending capture sink, if there is one.
     // Returns whether a sink took it (otherwise the backend saves a file).
     bool DeliverFrameCapture(std::vector<uint8_t>& rgba, uint32_t width, uint32_t height);

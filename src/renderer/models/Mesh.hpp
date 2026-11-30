@@ -17,6 +17,12 @@ struct PlantCulling {
     int chunks = 0;
 };
 
+// A run of a mesh's indices to draw.
+struct DrawRange {
+    uint32_t first = 0;
+    uint32_t count = 0;
+};
+
 struct Vertex {
     glm::vec3 position;
     glm::vec3 color;
@@ -58,14 +64,47 @@ struct Mesh {
     // to draw here" and erase it.
     bool allocationFailed = false;
 
-    // How many indices to draw for this viewer: all of them, or without the plants when the section is too far.
-    uint32_t DrawIndexCount(const PlantCulling& culling) const {
-        if (plantIndexCount == 0 || culling.chunks <= 0) return indexCount;
-        const int chunkX = static_cast<int>(std::floor(modelMatrix[3].x / 16.0f));
-        const int chunkZ = static_cast<int>(std::floor(modelMatrix[3].z / 16.0f));
-        const int dx = chunkX - culling.viewerChunkX, dz = chunkZ - culling.viewerChunkZ;
-        if (dx * dx + dz * dz <= culling.chunks * culling.chunks) return indexCount;
-        return indexCount - plantIndexCount;
+    // Terrain meshes keep their indices grouped by the direction the face looks (ChunkMesher's face order: up, down,
+    // north, south, east, west): group g is [faceIndexStart[g], faceIndexStart[g + 1]). Zero for every other mesh.
+    uint32_t faceIndexStart[7] = { 0, 0, 0, 0, 0, 0, 0 };
+    bool HasFaceGroups() const { return indexCount > 0 && faceIndexStart[6] == indexCount; }
+
+    // What to draw of this section for a viewer, as at most 6 ranges of the index buffer; returns how many. All of it,
+    // except that the plants are left out beyond the plant distance (`plants`), and the faces that look away from the
+    // viewer are left out (`viewer`, in world space): a face pointing +x can only be seen from beyond the section's
+    // west side, and so on, so for a terrain section on one side of the camera about half of its faces never need
+    // to reach the vertex shader.
+    uint32_t DrawRanges(const PlantCulling* plants, const glm::vec3* viewer, DrawRange out[6]) const {
+        uint32_t limit = indexCount;
+        if (plants != nullptr && plantIndexCount != 0 && plants->chunks > 0) {
+            const int chunkX = static_cast<int>(std::floor(modelMatrix[3].x / 16.0f));
+            const int chunkZ = static_cast<int>(std::floor(modelMatrix[3].z / 16.0f));
+            const int dx = chunkX - plants->viewerChunkX, dz = chunkZ - plants->viewerChunkZ;
+            if (dx * dx + dz * dz > plants->chunks * plants->chunks) limit -= plantIndexCount;
+        }
+        if (viewer == nullptr || !HasFaceGroups()) {
+            if (limit == 0) return 0;
+            out[0] = { 0, limit };
+            return 1;
+        }
+
+        const glm::vec3 origin(modelMatrix[3]);
+        const bool visible[6] = {
+            viewer->y > origin.y,          // up
+            viewer->y < origin.y + 16.0f,  // down
+            viewer->z < origin.z + 16.0f,  // north (-z)
+            viewer->z > origin.z,          // south (+z)
+            viewer->x > origin.x,          // east (+x)
+            viewer->x < origin.x + 16.0f,  // west (-x)
+        };
+        uint32_t count = 0;
+        for (int g = 0; g < 6; g++) {
+            const uint32_t first = faceIndexStart[g], length = faceIndexStart[g + 1] - faceIndexStart[g];
+            if (!visible[g] || length == 0) continue;
+            if (count > 0 && out[count - 1].first + out[count - 1].count == first) out[count - 1].count += length;
+            else out[count++] = { first, length };
+        }
+        return count;
     }
 };
 

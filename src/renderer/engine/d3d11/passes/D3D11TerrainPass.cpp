@@ -133,6 +133,8 @@ void D3D11TerrainPass::Record(FrameContext& frame)
     Application* state = frame.state;
     Passes::ChunkCull::PhaseTimer drawTimer(state, Application::CHUNK_PHASE_DRAW);
 
+    // Faces that look away from the camera are left out (the wireframe view shows everything).
+    const glm::vec3* viewer = !wireframe && frame.scene->directionalCulling ? &frame.scene->cameraPosition : nullptr;
     for (const Mesh* mesh : visible)
     {
         if (mesh->vertexBuffer == nullptr || mesh->vertexCount == 0) continue;
@@ -153,8 +155,13 @@ void D3D11TerrainPass::Record(FrameContext& frame)
             ID3D11Buffer* indexBuffer = static_cast<ID3D11Buffer*>(mesh->indexBuffer);
             context->IASetIndexBuffer(indexBuffer, DXGI_FORMAT_R32_UINT,
                 static_cast<UINT>(mesh->indexOffset));
-            context->DrawIndexed(mesh->indexCount, 0, 0);
-            if (state && state->debugHudVisible) state->trianglesDrawn[Application::TRIANGLES_TERRAIN] += mesh->indexCount / 3;
+            DrawRange ranges[6];
+            const uint32_t rangeCount = mesh->DrawRanges(nullptr, viewer, ranges);
+            for (uint32_t r = 0; r < rangeCount; r++)
+            {
+                context->DrawIndexed(ranges[r].count, ranges[r].first, 0);
+                if (state && state->debugHudVisible) state->trianglesDrawn[Application::TRIANGLES_TERRAIN] += ranges[r].count / 3;
+            }
         }
         else
         {

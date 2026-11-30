@@ -133,8 +133,13 @@ private:
     void ApplyFramesInFlight();
     // GPU frame time: two timestamps per frame slot (start/end of its
     // command buffer), read back once that slot's fence has signaled.
+    // Per slot: [0] the start, [1] the end, then one after each pass recorded (TIMED_PASSES at most).
+    static constexpr uint32_t TIMED_PASSES = 30;
+    static constexpr uint32_t QUERIES_PER_SLOT = 2 + TIMED_PASSES;
     VkQueryPool timestampPool = VK_NULL_HANDLE;
     bool timestampPending[3]{};
+    std::vector<std::string> timedPassNames[3]; // The passes whose timestamps this slot recorded, in order.
+    void AfterPassRecorded(FrameContext& frame, RenderPass& pass) override;
     double timestampMsPerTick = 0.0;
     uint64_t timestampMask = 0;
     void CreateTimestampPool();

@@ -44,7 +44,7 @@ void ChunkDrawBatch::Destroy()
 }
 
 uint64_t ChunkDrawBatch::Draw(VkCommandBuffer cmd, uint32_t frameIndex, const std::vector<const Mesh*>& givenMeshes, VkDeviceSize vertexStride,
-    bool groupByBuffer, const PlantCulling* plants)
+    bool groupByBuffer, const PlantCulling* plants, const glm::vec3* viewer)
 {
     if (givenMeshes.empty()) return 0;
 
@@ -98,6 +98,7 @@ uint64_t ChunkDrawBatch::Draw(VkCommandBuffer cmd, uint32_t frameIndex, const st
     {
         if (count >= CAPACITY) break;
         if (mesh->indexCount == 0 || mesh->vertexOffset % vertexStride != 0) continue;
+        if (count + 6 > CAPACITY) break; // Room for every run this mesh could need.
 
         if (count > runStart && (mesh->vertexBuffer != runVertexHandle || mesh->indexBuffer != runIndexHandle)) flush();
         if (count == runStart)
@@ -114,16 +115,21 @@ uint64_t ChunkDrawBatch::Draw(VkCommandBuffer cmd, uint32_t frameIndex, const st
             fade = std::clamp(std::chrono::duration<float>(now - mesh->fadeStart).count() / FADE_SECONDS, 0.0f, 1.0f);
         }
 
-        const uint32_t indexCount = plants != nullptr ? mesh->DrawIndexCount(*plants) : mesh->indexCount;
-        commandData[count] = {
-            indexCount, 1,
-            static_cast<uint32_t>(mesh->indexOffset / sizeof(uint32_t)),
-            static_cast<int32_t>(mesh->vertexOffset / vertexStride),
-            count
-        };
-        instanceData[count] = glm::vec4(glm::vec3(mesh->modelMatrix[3]), fade);
-        triangles += indexCount / 3;
-        count++;
+        // One command per run of indices to draw (usually one; a terrain section split by the faces that look away).
+        DrawRange ranges[6];
+        const uint32_t rangeCount = mesh->DrawRanges(plants, viewer, ranges);
+        for (uint32_t r = 0; r < rangeCount && count < CAPACITY; r++)
+        {
+            commandData[count] = {
+                ranges[r].count, 1,
+                static_cast<uint32_t>(mesh->indexOffset / sizeof(uint32_t)) + ranges[r].first,
+                static_cast<int32_t>(mesh->vertexOffset / vertexStride),
+                count
+            };
+            instanceData[count] = glm::vec4(glm::vec3(mesh->modelMatrix[3]), fade);
+            triangles += ranges[r].count / 3;
+            count++;
+        }
     }
     flush();
 

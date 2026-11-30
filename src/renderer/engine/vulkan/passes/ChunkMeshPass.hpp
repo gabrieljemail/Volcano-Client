@@ -33,7 +33,7 @@ protected:
     // Mesh::vertexBuffer/indexBuffer are opaque handles - VkBuffer under
     // this backend.
     void DrawMesh(VkCommandBuffer cmd, const Mesh& mesh, Application* state, Application::TriangleCategory category,
-        const PlantCulling* plants = nullptr) const
+        const PlantCulling* plants = nullptr, const glm::vec3* viewer = nullptr) const
     {
         const VkBuffer vertexBuffer = static_cast<VkBuffer>(mesh.vertexBuffer);
         const VkBuffer indexBuffer = static_cast<VkBuffer>(mesh.indexBuffer);
@@ -49,9 +49,13 @@ protected:
         if (mesh.indexCount > 0)
         {
             vkCmdBindIndexBuffer(cmd, indexBuffer, mesh.indexOffset, VK_INDEX_TYPE_UINT32);
-            const uint32_t indexCount = plants != nullptr ? mesh.DrawIndexCount(*plants) : mesh.indexCount;
-            vkCmdDrawIndexed(cmd, indexCount, 1, 0, 0, 0);
-            if (state && state->debugHudVisible) state->trianglesDrawn[category] += indexCount / 3;
+            DrawRange ranges[6];
+            const uint32_t rangeCount = mesh.DrawRanges(plants, viewer, ranges);
+            for (uint32_t r = 0; r < rangeCount; r++)
+            {
+                vkCmdDrawIndexed(cmd, ranges[r].count, 1, ranges[r].first, 0, 0);
+                if (state && state->debugHudVisible) state->trianglesDrawn[category] += ranges[r].count / 3;
+            }
         } else
         {
             vkCmdDraw(cmd, mesh.vertexCount, 1, 0, 0);

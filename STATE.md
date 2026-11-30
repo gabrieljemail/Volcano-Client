@@ -14,7 +14,6 @@ Remaining work, roughly in milestone order. **(M2)** marks what milestone 2 need
 * [ ] Absorption hearts and the status effect HUD (icons, plus effect-driven FOV and screen changes)
 * [ ] Elytra (rendering and flight)
 * [ ] Chunk fade-in
-* [ ] Fix combat (knockback direction, see PvP notes)
 * [ ] Biome tints and the Nether/End dimension visuals. (Weather is in; the lightning bolt itself isn't drawn, only its flash and thunder, and the server's Sound Effect packets aren't handled yet.)
 * [ ] Dyed leather and armor trims. Enchant glint is done on held items and worn armor ; GUI icons get a static baked glint; still missing on dropped items (the entity data only carries the item id).
 * [ ] Automatic singleplayer server generator
@@ -260,6 +259,9 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [x] Plant distance: grass, flowers and ferns are drawn out to `Graphics.PlantDistance` percent of the render distance (default 75, rounded up to whole chunks; Settings -> Video -> Quality). Plants are the last indices of each section's cutout mesh and far sections draw a shorter range (`Mesh::plantIndexCount`, `PlantCulling`). Shadow casting still includes them.
 
 [x] The F3 overlay is drawn by Pincel (two widgets, `volcano:debug_left` and `volcano:debug_right`, in `HudRenderer`) instead of the ImGui foreground list; the left column steps aside while the chat box is open, and the chat log is hidden while F3 is up. Entries are merged into fewer, longer lines (FPS with frame time, GPU with its wait, the per-pass CPU times on one line, triangles by category on one line, memory, slabs, packets sent and received). Mods still register with `SetDebugDisplay`. Verified live; the wording of the Sent and Received lines was shortened after that run.
+
+[x] Per-pass GPU timers (Vulkan): a timestamp after each pass, shown on the F3 GPU line (`RenderEngine::AfterPassRecorded`, `GetPassGpuTimes`). In the test forest at render distance 8 the 5 ms GPU frame is Terrain 2.4 to 2.9, NonCubic 0.6, Hi-Z and the rest 0.8, Skybox 0.4, GUI 0.2.
+[x] Directional face culling: terrain sections keep their indices grouped by face direction and skip the directions facing away from the camera (`Mesh::DrawRanges`, `Graphics.DirectionalCulling`, default on). Submitted terrain triangles fell 42% (587k to 341k) but terrain GPU time only 6%, so the terrain pass is not vertex-bound. Turning specular off changed nothing, a quarter of the pixels did not make it cheaper, and the alpha-test discard costs about 0.3 ms; what the rest is remains unknown. D3D11 path written, untested.
 
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.

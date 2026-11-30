@@ -168,6 +168,16 @@ std::vector<std::string> RenderEngine::GetPassNames() const
     return names;
 }
 
+std::vector<std::pair<std::string, float>> RenderEngine::GetPassGpuTimes() const
+{
+    std::vector<std::pair<std::string, float>> times;
+    if (otherGpuMs < 0.0f) return times;
+    times.reserve(passes.size() + 1);
+    for (const auto& pass : passes) times.emplace_back(pass->GetName(), pass->GetGpuMs());
+    times.emplace_back("Other", otherGpuMs);
+    return times;
+}
+
 std::vector<std::pair<std::string, float>> RenderEngine::GetPassRecordTimes() const
 {
     std::vector<std::pair<std::string, float>> times;
@@ -298,6 +308,7 @@ void RenderEngine::RecordPasses(FrameContext& frame, PassStage stage)
         pass->Record(frame);
         float ms = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count();
         pass->SetRecordMs(pass->GetRecordMs() + (ms - pass->GetRecordMs()) * 0.05f);
+        AfterPassRecorded(frame, *pass);
     }
 
     if (profile && stage == PassStage::OVERLAY)

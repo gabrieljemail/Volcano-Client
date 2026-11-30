@@ -59,14 +59,16 @@ void TerrainPass::Record(FrameContext& frame)
     PhaseTimer drawTimer(frame.state, Application::CHUNK_PHASE_DRAW);
     if (indirect)
     {
-        uint64_t triangles = batch.Draw(cmd, frame.frameIndex, visible, sizeof(PackedVertex), true);
+        uint64_t triangles = batch.Draw(cmd, frame.frameIndex, visible, sizeof(PackedVertex), true,
+            nullptr, frame.scene->directionalCulling ? &frame.scene->cameraPosition : nullptr);
         if (frame.state->debugHudVisible) frame.state->trianglesDrawn[Application::TRIANGLES_TERRAIN] += triangles;
         return;
     }
 
     for (const Mesh* mesh : visible)
     {
-        DrawMesh(cmd, *mesh, frame.state, Application::TRIANGLES_TERRAIN);
+        DrawMesh(cmd, *mesh, frame.state, Application::TRIANGLES_TERRAIN, nullptr,
+            frame.scene->directionalCulling ? &frame.scene->cameraPosition : nullptr);
     }
 }
 

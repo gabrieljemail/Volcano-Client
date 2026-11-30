@@ -1190,7 +1190,21 @@ void GUIController::RegisterBuiltinDebugDisplays()
     AddBuiltin<std::string>("Performance", "GPU", []
     {
         float gpuMs = state->timings.gpuMs.load();
-        return (gpuMs < 0.0f ? std::string("n/a") : FormatMs(gpuMs)) + ", waiting " + FormatMs(state->timings.gpuWaitMs.load());
+        std::string text = (gpuMs < 0.0f ? std::string("n/a") : FormatMs(gpuMs)) + ", waiting " + FormatMs(state->timings.gpuWaitMs.load());
+        // Where it goes: each pass that takes a measurable share, on one line.
+        std::string passes;
+        if (state->renderEngine)
+        {
+            for (const auto& [passName, ms] : state->renderEngine->GetPassGpuTimes())
+            {
+                if (ms < 0.05f) continue;
+                char entry[64];
+                std::snprintf(entry, sizeof(entry), "%s %.2f", passName.c_str(), static_cast<double>(ms));
+                passes += (passes.empty() ? "" : ", ") + std::string(entry);
+            }
+        }
+        if (!passes.empty()) text += std::string(1, char(10)) + std::string(1, char(9)) + passes;
+        return text;
     });
     AddBuiltin<std::string>("Performance", "Mesher", []
     {

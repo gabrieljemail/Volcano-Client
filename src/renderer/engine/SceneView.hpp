@@ -22,6 +22,9 @@ struct SceneView {
     // How far from the viewer's chunk the sections still draw their plants.
     PlantCulling plantCulling;
 
+    // Leave out the faces of terrain sections that look away from the camera (Mesh::DrawRanges).
+    bool directionalCulling = true;
+
     // The walk's sway, already in `view` (identity without view bobbing). The
     // held hand applies it too, since it is drawn with a projection of its own.
     glm::mat4 viewBob{1.0f};

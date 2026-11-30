@@ -594,6 +594,8 @@ Engine::SceneView RenderThread::BuildSceneView()
         std::get<uint32_t>(state->config->Get("Graphics.RenderDistance", uint32_t{8}))) * 16.0f;
     scene.fogEnd = renderDistanceBlocks;
 
+    scene.directionalCulling = std::get<bool>(state->config->Get("Graphics.DirectionalCulling", true));
+
     // Plants (grass, flowers, ferns) are drawn out to a share of the render distance, rounded up to whole chunks.
     {
         const int renderDistanceChunks = static_cast<int>(renderDistanceBlocks / 16.0f);

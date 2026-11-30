@@ -305,7 +305,7 @@ void VulkanRenderEngine::CreateTimestampPool()
     VkQueryPoolCreateInfo poolInfo{};
     poolInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
     poolInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-    poolInfo.queryCount = 3 * 2;
+    poolInfo.queryCount = 3 * QUERIES_PER_SLOT;
     if (vkCreateQueryPool(GetDevice(), &poolInfo, nullptr, &timestampPool) != VK_SUCCESS) timestampPool = VK_NULL_HANDLE;
 }
 
@@ -315,13 +315,42 @@ void VulkanRenderEngine::ReadTimestamps(uint32_t slot)
     if (timestampPool == VK_NULL_HANDLE || !timestampPending[slot]) return;
     timestampPending[slot] = false;
 
-    uint64_t ticks[2];
-    if (vkGetQueryPoolResults(GetDevice(), timestampPool, slot * 2, 2, sizeof(ticks), ticks,
-            sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
+    const size_t timedCount = timedPassNames[slot].size();
+    std::vector<uint64_t> ticks(2 + timedCount);
+    if (vkGetQueryPoolResults(GetDevice(), timestampPool, slot * QUERIES_PER_SLOT, static_cast<uint32_t>(ticks.size()),
+            ticks.size() * sizeof(uint64_t), ticks.data(), sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) return;
 
-    float ms = static_cast<float>(((ticks[1] - ticks[0]) & timestampMask) * timestampMsPerTick);
+    auto between = [&](uint64_t from, uint64_t to)
+    {
+        return static_cast<float>(((to - from) & timestampMask) * timestampMsPerTick);
+    };
+    float ms = between(ticks[0], ticks[1]);
     float previous = state->timings.gpuMs.load();
     state->timings.gpuMs.store(previous < 0.0f ? ms : previous + (ms - previous) * 0.05f);
+
+    // Each pass owns the time since the one before it (the first, since the start of the frame).
+    uint64_t last = ticks[0];
+    for (size_t i = 0; i < timedCount; i++)
+    {
+        const uint64_t now = ticks[2 + i];
+        if (RenderPass* pass = FindPass(timedPassNames[slot][i]))
+        {
+            pass->SetGpuMs(pass->GetGpuMs() + (between(last, now) - pass->GetGpuMs()) * 0.05f);
+        }
+        last = now;
+    }
+    const float other = between(last, ticks[1]);
+    otherGpuMs = otherGpuMs < 0.0f ? other : otherGpuMs + (other - otherGpuMs) * 0.05f;
+}
+
+// A timestamp once everything the pass recorded has finished, so the gap to the previous one is that pass's GPU time.
+void VulkanRenderEngine::AfterPassRecorded(FrameContext& frame, RenderPass& pass)
+{
+    std::vector<std::string>& timed = timedPassNames[frame.frameIndex];
+    if (timestampPool == VK_NULL_HANDLE || timed.size() >= TIMED_PASSES) return;
+    vkCmdWriteTimestamp(frame.commandBuffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool,
+        frame.frameIndex * QUERIES_PER_SLOT + 2 + static_cast<uint32_t>(timed.size()));
+    timed.push_back(pass.GetName());
 }
 
 void VulkanRenderEngine::RegisterBuiltInPasses()
@@ -491,8 +520,9 @@ void VulkanRenderEngine::SubmitFrame(const SceneView& scene)
     BeginCommandBuffer(cmd);
     if (profile && timestampPool != VK_NULL_HANDLE)
     {
-        vkCmdResetQueryPool(cmd, timestampPool, currentFrame * 2, 2);
-        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampPool, currentFrame * 2);
+        vkCmdResetQueryPool(cmd, timestampPool, currentFrame * QUERIES_PER_SLOT, QUERIES_PER_SLOT);
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, timestampPool, currentFrame * QUERIES_PER_SLOT);
+        timedPassNames[currentFrame].clear();
     }
     UploadCamera(scene);
     shadowsActiveThisFrame = false;
@@ -527,7 +557,7 @@ void VulkanRenderEngine::SubmitFrame(const SceneView& scene)
     hizBuildPass.Record(cmd, currentFrame, frame.viewProj);
     if (profile && timestampPool != VK_NULL_HANDLE)
     {
-        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool, currentFrame * 2 + 1);
+        vkCmdWriteTimestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timestampPool, currentFrame * QUERIES_PER_SLOT + 1);
         timestampPending[currentFrame] = true;
     }
     vkEndCommandBuffer(cmd);

@@ -323,7 +323,7 @@ struct TintContext {
 // [yMin, yMax) rather than the full chunk height.
 static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int yMin, int yMax,
         TintContext& tintContext, bool smoothLighting,
-        std::vector<PackedVertex>& vertices, std::vector<uint32_t>& indices) {
+        std::vector<PackedVertex>& vertices, std::array<std::vector<uint32_t>, 6>& indicesByFace) {
     const int dims[3] = { CHUNK_SIZE_X, CHUNK_SIZE_Y, CHUNK_SIZE_Z };
     int rangeStart[3] = { 0, yMin, 0 };
     int rangeEnd[3] = { dims[0], yMax, dims[2] };
@@ -452,6 +452,7 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
                 int darkB = vertices[baseIndex + 1].word0 >> 24 & 0x3u;
                 int darkC = vertices[baseIndex + 2].word0 >> 24 & 0x3u;
                 int darkD = vertices[baseIndex + 3].word0 >> 24 & 0x3u;
+                std::vector<uint32_t>& indices = indicesByFace[static_cast<size_t>(faceIndex)];
                 if (darkA + darkC <= darkB + darkD) {
                     indices.insert(indices.end(), { baseIndex, baseIndex + 1, baseIndex + 2,
                         baseIndex + 2, baseIndex + 3, baseIndex });
@@ -475,7 +476,7 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
 
 Mesh ChunkMesher::MeshChunkSection(const Chunk& chunk, const World& world, const TextureManager& textureManager, int sectionY) {
     std::vector<PackedVertex> vertices;
-    std::vector<uint32_t> indices;
+    std::array<std::vector<uint32_t>, 6> indicesByFace;
 
     int yMin = sectionY * SECTION_SIZE_Y;
     int yMax = yMin + SECTION_SIZE_Y;
@@ -484,10 +485,21 @@ Mesh ChunkMesher::MeshChunkSection(const Chunk& chunk, const World& world, const
     int blendRadius = config ? static_cast<int>(std::get<uint32_t>(config->Get("Graphics.BiomeBlend", uint32_t{2}))) : 2;
     TintContext tintContext{ textureManager, chunk, world, sectionY, blendRadius };
     for (int axis = 0; axis < 3; axis++) {
-        GreedyMeshAxis(chunk, world, axis, yMin, yMax, tintContext, smoothLighting, vertices, indices);
+        GreedyMeshAxis(chunk, world, axis, yMin, yMax, tintContext, smoothLighting, vertices, indicesByFace);
     }
 
+    // One index buffer, grouped by the direction the faces look (Mesh::faceIndexStart), so a section can skip the
+    // directions facing away from the camera.
+    std::vector<uint32_t> indices;
+    uint32_t faceIndexStart[7] = { 0, 0, 0, 0, 0, 0, 0 };
+    for (size_t face = 0; face < 6; face++) {
+        faceIndexStart[face] = static_cast<uint32_t>(indices.size());
+        indices.insert(indices.end(), indicesByFace[face].begin(), indicesByFace[face].end());
+    }
+    faceIndexStart[6] = static_cast<uint32_t>(indices.size());
+
     Mesh mesh{};
+    std::copy(std::begin(faceIndexStart), std::end(faceIndexStart), std::begin(mesh.faceIndexStart));
     mesh.vertexCount = static_cast<uint32_t>(vertices.size());
     mesh.indexCount = static_cast<uint32_t>(indices.size());
     mesh.modelMatrix = glm::translate(glm::mat4(1.0f),

@@ -131,9 +131,13 @@ void D3D11NonCubicPass::DrawList(const std::vector<const Mesh*>& meshes, Applica
             ID3D11Buffer* indexBuffer = static_cast<ID3D11Buffer*>(mesh->indexBuffer);
             context->IASetIndexBuffer(indexBuffer, DXGI_FORMAT_R32_UINT,
                 static_cast<UINT>(mesh->indexOffset));
-            const uint32_t indexCount = plants != nullptr ? mesh->DrawIndexCount(*plants) : mesh->indexCount;
-            context->DrawIndexed(indexCount, 0, 0);
-            if (count) state->trianglesDrawn[triangleCategory] += indexCount / 3;
+            DrawRange ranges[6];
+            const uint32_t rangeCount = mesh->DrawRanges(plants, nullptr, ranges);
+            for (uint32_t r = 0; r < rangeCount; r++)
+            {
+                context->DrawIndexed(ranges[r].count, ranges[r].first, 0);
+                if (count) state->trianglesDrawn[triangleCategory] += ranges[r].count / 3;
+            }
         }
         else
         {

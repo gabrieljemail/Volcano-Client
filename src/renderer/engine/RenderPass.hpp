@@ -28,6 +28,12 @@ public:
     float GetRecordMs() const { return recordMs; }
     void SetRecordMs(float ms) { recordMs = ms; }
 
+    // Smoothed GPU time of the pass's work, in ms, from timestamp queries after it (Vulkan only; 0 elsewhere or while the
+    // debug HUD is hidden). Measured as the gap since the previous pass's timestamp, so it includes anything the driver
+    // moved between them.
+    float GetGpuMs() const { return gpuMs; }
+    void SetGpuMs(float ms) { gpuMs = ms; }
+
     // Which part of the frame this pass records in (see PassStage):
     //  PRE_MAIN
     virtual PassStage GetStage() const { return PassStage::MAIN; }
@@ -52,6 +58,7 @@ private:
     std::string name;
     bool enabled = true;
     float recordMs = 0.0f;
+    float gpuMs = 0.0f;
 };
 
 } // namespace Volcano::Engine

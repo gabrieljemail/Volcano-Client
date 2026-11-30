@@ -20,7 +20,7 @@ namespace Volcano::Engine::Passes {
 class ChunkDrawBatch {
 public:
     static constexpr uint32_t FRAMES = 3;        // >= maxFramesInFlight
-    static constexpr uint32_t CAPACITY = 32768;  // sections per list per frame; any beyond are skipped
+    static constexpr uint32_t CAPACITY = 65536;  // sections per list per frame; any beyond are skipped
 
     void Create();
     void Destroy();
@@ -30,9 +30,10 @@ public:
     // always multiples of it). Returns the triangles submitted.
     // `groupByBuffer` reorders the draws so meshes in the same slab blocks are adjacent, which turns one draw call per
     // block change into one per block pair. Only for depth-tested opaque lists: the order of a blended list matters.
-    // `plants`, when given, drops the plant indices of sections beyond its distance.
+    // `plants`, when given, drops the plant indices of sections beyond its distance; `viewer` (a world position) drops
+    // the faces of terrain sections that look away from it. See Mesh::DrawRanges.
     uint64_t Draw(VkCommandBuffer cmd, uint32_t frameIndex, const std::vector<const Mesh*>& meshes, VkDeviceSize vertexStride,
-        bool groupByBuffer = false, const PlantCulling* plants = nullptr);
+        bool groupByBuffer = false, const PlantCulling* plants = nullptr, const glm::vec3* viewer = nullptr);
 
 private:
     AllocatedBuffer instances[FRAMES]{};
