@@ -130,6 +130,14 @@ public:
     }
     static void RemoveDebugDisplay(const std::string& category, const std::string& name);
 
+    // The F3 overlay's text, as the HUD widgets draw it: categories in order, the first filling the left column until
+    // it holds about half the lines. lines[0] of a block is the category's name.
+    struct DebugBlock { std::vector<std::string> lines; };
+    struct DebugOverlayContent { std::vector<DebugBlock> left, right; };
+    // Changes whenever the entries are evaluated again (twice a second while the overlay is visible).
+    static uint64_t DebugRevision();
+    static DebugOverlayContent GetDebugOverlay();
+
     // API:
     // Render a window, pinned to a screen anchor plus a pixel offset from it
     // (see GUI::ScreenAnchor) rather than an absolute position
@@ -268,7 +276,6 @@ private:
     static void RegisterDebugEntry(const std::string& category, const std::string& name, std::function<std::string()> format);
     static void RegisterBuiltinDebugDisplays();
     static void UpdateDebugDisplay(float deltaTime);
-    static void RenderDebugOverlay();
     static GUI::Screen* pauseScreen;
     static GUI::Screen* deathScreen;
     static GUI::GUIComponent* deathMessageText;

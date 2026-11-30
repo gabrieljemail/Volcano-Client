@@ -154,6 +154,14 @@ private:
     std::vector<Pincel::Element> chatRows;                      // One per line of the log, as built.
     std::vector<std::vector<ChatSegment>> chatRowSegments;      // What each row was built from, span for segment.
     std::shared_ptr<const ChatHover> shownHover;
+
+    // The F3 overlay: two widgets, the left and right columns, each rebuilt when the entries are evaluated again.
+    Pincel::Element debugHost[2];
+    uint64_t debugBuiltRevision[2] = { ~0ull, ~0ull };
+    int debugBuiltScale[2] = { -1, -1 };
+    float debugBuiltFactor[2] = { 0.0f, 0.0f };
+    bool chatIsOpen = false;
+    bool UpdateDebugColumn(int side, const HudMetrics& metrics);
     std::optional<ChatClick> pendingClick;
     int shownExperienceWidth = -1;
     int shownLevel = -1;

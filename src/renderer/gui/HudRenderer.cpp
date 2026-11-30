@@ -17,6 +17,7 @@ import Volcano;
 #include "PincelSprite.hpp"
 #include "Theme.hpp"
 #include "models/Chat.hpp"
+#include "GUIController.hpp"
 #include "hud/HudWidgets.hpp"
 #include "../VulkanInit.hpp"
 
@@ -163,11 +164,29 @@ bool HudRenderer::Init(Engine::RenderEngine& engine)
     // is made while it builds, and has to end up over the others.
     widgets.LoadLayouts("hud.json");
     RegisterBuiltInWidgets(widgets, state);
+    // The F3 overlay, a column on each side. It sits under the chat; the chat is hidden while it is up.
+    for (int side = 0; side < 2; side++)
+    {
+        HostedWidget::Description column;
+        column.id = side == 0 ? "volcano:debug_left" : "volcano:debug_right";
+        column.name = side == 0 ? "Debug Info (Left)" : "Debug Info (Right)";
+        column.layout = WidgetLayout::At(side == 0 ? Anchor::TopLeft : Anchor::TopRight, side == 0 ? 2.0f : -2.0f, 2.0f);
+        column.build = [this, side](Element box, const HudMetrics&)
+        {
+            debugHost[side] = box;
+            debugBuiltRevision[side] = ~0ull;
+        };
+        column.update = [this, side](const HudMetrics& metrics) { return UpdateDebugColumn(side, metrics); };
+        widgets.Register(std::make_unique<HostedWidget>(std::move(column)));
+    }
+
     HostedWidget::Description chat;
     chat.id = "volcano:chat";
     chat.name = "Chat";
     chat.layout = WidgetLayout::At(Anchor::TopLeft, CHAT_MARGIN, CHAT_MARGIN);
     chat.build = [this](Element box, const HudMetrics& metrics) { BuildChat(box, metrics); };
+    // The chat steps aside while F3 is up, unless it is being typed in.
+    chat.update = [this](const HudMetrics&) { return chatIsOpen || !state->debugHudVisible; };
     chat.preferredSize = [](const HudMetrics& metrics)
     {
         return std::pair<int, int>{ metrics.Units(CHAT_WIDTH), metrics.Units(CHAT_HEIGHT) };
@@ -276,6 +295,67 @@ void HudRenderer::Build()
 
     // The armor, movement state, scoreboard, effects, titles and chat are widgets, placed by their layouts.
     widgets.Build(*canvas, scale, static_cast<int>(width), static_cast<int>(height));
+}
+
+// One column of the F3 overlay: each category's name over its lines, on a dim panel. Rebuilt when the entries are
+// evaluated again (twice a second). Returns whether there is anything to show.
+bool HudRenderer::UpdateDebugColumn(int side, const HudMetrics& metrics)
+{
+    if (!state->debugHudVisible) return false;
+    if (side == 0 && chatIsOpen) return false; // The chat box takes this corner while it is open.
+
+    Element host = debugHost[side];
+    uint64_t revision = GUIController::DebugRevision();
+    if (revision == debugBuiltRevision[side] && metrics.scale == debugBuiltScale[side] && metrics.factor == debugBuiltFactor[side])
+    {
+        return true;
+    }
+    debugBuiltRevision[side] = revision;
+    debugBuiltScale[side] = metrics.scale;
+    debugBuiltFactor[side] = metrics.factor;
+
+    GUIController::DebugOverlayContent content = GUIController::GetDebugOverlay();
+    const std::vector<GUIController::DebugBlock>& blocks = side == 0 ? content.left : content.right;
+    host.RemoveChildren();
+    if (blocks.empty())
+    {
+        host.SetSize(0, 0);
+        return false;
+    }
+
+    // Monospace, so the widest line's width is known and the panel fits its text instead of wrapping it.
+    constexpr float FONT_UNITS = 12.0f;
+    constexpr float ADVANCE = 0.61f; // Of the font size; a little over the glyphs', so no line wraps.
+    size_t widest = 0;
+    for (const GUIController::DebugBlock& block : blocks)
+    {
+        for (const std::string& line : block.lines)
+        {
+            size_t characters = 0;
+            for (unsigned char c : line) if ((c & 0xC0) != 0x80) characters++; // UTF-8 lead bytes.
+            widest = std::max(widest, characters);
+        }
+    }
+    const int padding = metrics.Units(3.0f);
+    const int panelWidth = static_cast<int>(std::ceil(static_cast<float>(widest) * ADVANCE * static_cast<float>(metrics.Units(FONT_UNITS)))) + padding * 2;
+
+    const Color header{ 255, 213, 79 };
+    host.SetBackground(Color{ 0, 0, 0, 0.45f })
+        .SetPadding(static_cast<uint16_t>(padding))
+        .SetFontFamily(Pincel::FontFamily::Mono)
+        .SetFontSize(static_cast<uint16_t>(metrics.Units(FONT_UNITS)))
+        .SetSize(static_cast<uint16_t>(panelWidth), 0)
+        .SetAlign(side == 0 ? Pincel::Align::Start : Pincel::Align::End, Pincel::Align::Start);
+    for (size_t i = 0; i < blocks.size(); i++)
+    {
+        if (i > 0) host.AddStack(Orientation::Vertical).SetSize(1, static_cast<uint16_t>(metrics.Units(4.0f)));
+        for (size_t line = 0; line < blocks[i].lines.size(); line++)
+        {
+            Element text = host.AddText(blocks[i].lines[line]);
+            text.SetForeground(line == 0 ? header : LABEL_TEXT);
+        }
+    }
+    return true;
 }
 
 // The chat widget: the log, and under it the box while typing and the lines set aside, in `host`. The popup is its own
@@ -751,6 +831,7 @@ void HudRenderer::RefreshChat(const ChatBox& chat)
         }
     }
 
+    chatIsOpen = chat.open;
     chatTyping.SetVisible(chat.open);
     if (chat.justOpened)
     {

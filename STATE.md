@@ -259,6 +259,8 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [x] Flat, still water and lava tops merge into rectangles per section layer (`FlushFlatFluidTops`, texture repeating across them); sloped and flowing cells stay per-cell.
 [x] Plant distance: grass, flowers and ferns are drawn out to `Graphics.PlantDistance` percent of the render distance (default 75, rounded up to whole chunks; Settings -> Video -> Quality). Plants are the last indices of each section's cutout mesh and far sections draw a shorter range (`Mesh::plantIndexCount`, `PlantCulling`). Shadow casting still includes them.
 
+[x] The F3 overlay is drawn by Pincel (two widgets, `volcano:debug_left` and `volcano:debug_right`, in `HudRenderer`) instead of the ImGui foreground list; the left column steps aside while the chat box is open, and the chat log is hidden while F3 is up. Entries are merged into fewer, longer lines (FPS with frame time, GPU with its wait, the per-pass CPU times on one line, triangles by category on one line, memory, slabs, packets sent and received). Mods still register with `SetDebugDisplay`. Verified live; the wording of the Sent and Received lines was shortened after that run.
+
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.
 [x] Drop key: tap drops one item, hold (0.35 s) or Ctrl drops the stack (`DropKey.hpp`). Not tested against a server yet.

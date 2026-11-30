@@ -1004,6 +1004,7 @@ using DebugCategory = std::map<std::string, DebugEntry, CaseInsensitiveLess>;
 std::mutex debugMutex;
 std::map<std::string, DebugCategory, CaseInsensitiveLess> debugCategories;
 
+std::atomic<uint64_t> debugRevision{0};
 bool debugWasVisible = false;
 bool debugDirty = false;
 float debugRefreshTimer = 0.0f;
@@ -1049,6 +1050,7 @@ void GUIController::RegisterDebugEntry(const std::string& category, const std::s
     std::lock_guard<std::mutex> lock(debugMutex);
     debugCategories[category][name] = DebugEntry{ std::move(format), std::string() };
     debugDirty = true;
+    debugRevision++;
 }
 
 void GUIController::RemoveDebugDisplay(const std::string& category, const std::string& name)
@@ -1059,6 +1061,7 @@ void GUIController::RemoveDebugDisplay(const std::string& category, const std::s
 
     found->second.erase(name);
     if (found->second.empty()) debugCategories.erase(found);
+    debugRevision++;
 }
 
 // Re-evaluates every entry twice a second, and only while the overlay is
@@ -1092,49 +1095,40 @@ void GUIController::UpdateDebugDisplay(float deltaTime)
             }
         }
     }
+    debugRevision++;
 }
 
-// Draws the entries as "<name>: <value>" lines under their category, in two
-// columns: left-aligned on the left of the screen, right-aligned on the right,
-// categories in order and filling the left first. Uses the foreground draw
-// list (a transparent, input-free layer over the whole screen), so nothing
-// here takes focus or blocks clicks; AddTextShadows still shadows it.
-void GUIController::RenderDebugOverlay()
+uint64_t GUIController::DebugRevision()
 {
-    if (!state->debugHudVisible) return;
+    return debugRevision.load();
+}
 
-    struct Line
-    {
-        std::string text;
-        bool header;
-    };
-    struct Block
-    {
-        std::vector<Line> lines;
-    };
-    std::vector<Block> blocks;
+// The entries as "<name>: <value>" lines under their category, split into two columns: the first categories on the left
+// until it holds about half the lines, the rest on the right. A value may run over several lines (separated by newline
+// characters); a tab at the start of one indents it.
+GUIController::DebugOverlayContent GUIController::GetDebugOverlay()
+{
+    std::vector<DebugBlock> blocks;
     size_t totalLines = 0;
     {
         std::lock_guard<std::mutex> lock(debugMutex);
         for (const auto& [categoryName, category] : debugCategories)
         {
-            Block block;
-            block.lines.push_back({ categoryName, true });
+            DebugBlock block;
+            block.lines.push_back(categoryName);
             for (const auto& [entryName, entry] : category)
             {
-                // Continuation lines (after "\n" or "\n\t") are indented; ImGui has
-                // no tab glyph, so a tab is drawn as 4 spaces.
                 std::string text = entryName + ": " + entry.cached;
                 size_t start = 0;
                 while (true)
                 {
                     size_t end = text.find('\n', start);
                     std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
-                    for (size_t tab = line.find('\t'); tab != std::string::npos; tab = line.find('\t', tab + 4))
+                    for (size_t tab = line.find('\t'); tab != std::string::npos; tab = line.find('\t', tab + 2))
                     {
-                        line.replace(tab, 1, "    ");
+                        line.replace(tab, 1, "  ");
                     }
-                    block.lines.push_back({ line, false });
+                    block.lines.push_back(std::move(line));
                     if (end == std::string::npos) break;
                     start = end + 1;
                 }
@@ -1143,148 +1137,128 @@ void GUIController::RenderDebugOverlay()
             blocks.push_back(std::move(block));
         }
     }
-    if (blocks.empty()) return;
 
-    // The left column takes categories until it holds at least half the lines.
-    size_t leftCount = 0;
-    for (size_t leftLines = 0; leftCount < blocks.size() && leftLines * 2 < totalLines; leftCount++)
+    DebugOverlayContent content;
+    size_t leftLines = 0;
+    for (DebugBlock& block : blocks)
     {
-        leftLines += blocks[leftCount].lines.size();
-    }
-
-    constexpr float margin = 8.0f;
-    const ImVec2 display = ImGui::GetIO().DisplaySize;
-    const float lineHeight = ImGui::GetTextLineHeightWithSpacing();
-    ImDrawList* draw = ImGui::GetForegroundDrawList();
-    const ImU32 headerColor = IM_COL32(255, 213, 79, 255);
-    const ImU32 textColor = IM_COL32(235, 235, 235, 255);
-
-    float leftY = margin, rightY = margin;
-    for (size_t i = 0; i < blocks.size(); i++)
-    {
-        const bool left = i < leftCount;
-        float& y = left ? leftY : rightY;
-        for (const Line& line : blocks[i].lines)
+        if (leftLines * 2 < totalLines)
         {
-            float x = left ? margin : display.x - margin - ImGui::CalcTextSize(line.text.c_str()).x;
-            draw->AddText(ImVec2(x, y), line.header ? headerColor : textColor, line.text.c_str());
-            y += lineHeight;
+            leftLines += block.lines.size();
+            content.left.push_back(std::move(block));
         }
-        y += lineHeight * 0.5f; // Gap before the next category.
+        else
+        {
+            content.right.push_back(std::move(block));
+        }
     }
+    return content;
 }
 
 // The codebase's own entries. Each is evaluated only while the overlay is
 // visible (see UpdateDebugDisplay), so none of this runs with F3 off.
 void GUIController::RegisterBuiltinDebugDisplays()
 {
-    AddBuiltin<uint32_t>("Performance", "FPS", [] { return static_cast<uint32_t>(std::lround(fps)); });
-    AddBuiltin<std::string>("Performance", "Frame Time", [] { return FormatMs(frameTime); });
+    // Few, wide lines: the overlay is two columns over the game, and several short entries cost a line each.
+    AddBuiltin<std::string>("Performance", "FPS", []
+    {
+        return std::to_string(static_cast<uint32_t>(std::lround(fps))) + " (" + FormatMs(frameTime) + ")";
+    });
     AddBuiltin<std::string>("Performance", "Render CPU", []
     {
-        // Total, then where it goes: per-pass record time (hiding the near-zero
-        // ones) and the chunk passes' cull / sort / draw split.
+        // Total, the passes that take time on one line, and the chunk passes' cull / sort / draw split on the next.
         std::string text = FormatMs(state->timings.renderCpuMs.load());
+        std::string passes;
         if (state->renderEngine)
         {
             for (const auto& [passName, ms] : state->renderEngine->GetPassRecordTimes())
             {
-                if (ms >= 0.05f) text += "\n\t" + passName + ": " + FormatMs(ms);
+                if (ms < 0.05f) continue;
+                char entry[64];
+                std::snprintf(entry, sizeof(entry), "%s %.2f", passName.c_str(), static_cast<double>(ms));
+                passes += (passes.empty() ? "" : ", ") + std::string(entry);
             }
         }
+        if (!passes.empty()) text += "\n\t" + passes;
         char phases[96];
-        std::snprintf(phases, sizeof(phases), "\n\tChunk cull / sort / draw: %.2f / %.2f / %.2f ms",
+        std::snprintf(phases, sizeof(phases), "\n\tchunks cull %.2f, sort %.2f, draw %.2f",
             static_cast<double>(state->chunkPhaseMs[Application::CHUNK_PHASE_CULL]),
             static_cast<double>(state->chunkPhaseMs[Application::CHUNK_PHASE_SORT]),
             static_cast<double>(state->chunkPhaseMs[Application::CHUNK_PHASE_DRAW]));
         return text + phases;
     });
-    AddBuiltin<std::string>("Performance", "Waiting on GPU", [] { return FormatMs(state->timings.gpuWaitMs.load()); });
-    AddBuiltin<std::string>("Performance", "GPU Time", []
+    AddBuiltin<std::string>("Performance", "GPU", []
     {
         float gpuMs = state->timings.gpuMs.load();
-        return gpuMs < 0.0f ? std::string("n/a") : FormatMs(gpuMs);
+        return (gpuMs < 0.0f ? std::string("n/a") : FormatMs(gpuMs)) + ", waiting " + FormatMs(state->timings.gpuWaitMs.load());
     });
     AddBuiltin<std::string>("Performance", "Mesher", []
     {
-        return FormatMs(state->timings.meshMs.load()) + "/section, "
-            + std::to_string(state->timings.meshQueue.load()) + " queued";
-    });
-    AddBuiltin<std::string>("Performance", "Present Mode", []
-    {
-        // Application::presentMode is the swapchain's actual active
-        // VkPresentModeKHR
+        // Application::presentMode is the swapchain's actual active VkPresentModeKHR.
+        const char* present = "unknown";
         switch (static_cast<VkPresentModeKHR>(state->presentMode))
         {
-            case VK_PRESENT_MODE_FIFO_KHR: return std::string("VSync (FIFO)");
-            case VK_PRESENT_MODE_IMMEDIATE_KHR: return std::string("Immediate");
-            case VK_PRESENT_MODE_MAILBOX_KHR: return std::string("Mailbox");
-            case VK_PRESENT_MODE_FIFO_RELAXED_KHR: return std::string("FIFO Relaxed");
-            default: return std::string("Unknown");
+            case VK_PRESENT_MODE_FIFO_KHR: present = "VSync (FIFO)"; break;
+            case VK_PRESENT_MODE_IMMEDIATE_KHR: present = "Immediate"; break;
+            case VK_PRESENT_MODE_MAILBOX_KHR: present = "Mailbox"; break;
+            case VK_PRESENT_MODE_FIFO_RELAXED_KHR: present = "FIFO Relaxed"; break;
+            default: break;
         }
+        return FormatMs(state->timings.meshMs.load()) + "/section, " + std::to_string(state->timings.meshQueue.load())
+            + " queued | present " + present;
     });
 
-    AddBuiltin<std::array<std::string, 5>>("Rendering", "Triangles", []
-    {
-        uint64_t total = 0;
-        for (uint64_t count : state->trianglesDrawn) total += count;
-        return std::array<std::string, 5>{
-            std::to_string(total),
-            "Terrain: " + std::to_string(state->trianglesDrawn[Application::TRIANGLES_TERRAIN]),
-            "Cutout: " + std::to_string(state->trianglesDrawn[Application::TRIANGLES_CUTOUT]),
-            "Water: " + std::to_string(state->trianglesDrawn[Application::TRIANGLES_TRANSLUCENT]),
-            "Entities: " + std::to_string(state->trianglesDrawn[Application::TRIANGLES_ENTITY])
-        };
-    });
     AddBuiltin<std::string>("Rendering", "Sections", []
     {
         return std::to_string(state->sectionsTested - state->sectionsOccluded) + " drawn, "
             + std::to_string(state->sectionsOccluded) + " Hi-Z occluded";
     });
+    AddBuiltin<std::string>("Rendering", "Triangles", []
+    {
+        uint64_t total = 0;
+        for (uint64_t count : state->trianglesDrawn) total += count;
+        auto thousands = [](uint64_t count) { return count < 10000 ? std::to_string(count) : std::to_string((count + 500) / 1000) + "k"; };
+        return thousands(total) + " (terrain " + thousands(state->trianglesDrawn[Application::TRIANGLES_TERRAIN])
+            + ", cutout " + thousands(state->trianglesDrawn[Application::TRIANGLES_CUTOUT])
+            + ", water " + thousands(state->trianglesDrawn[Application::TRIANGLES_TRANSLUCENT])
+            + ", entities " + thousands(state->trianglesDrawn[Application::TRIANGLES_ENTITY]) + ")";
+    });
 
-    AddBuiltin<std::string>("Memory", "RAM", [] { return ToMB(GetProcessMemoryUsageBytes()); });
-    AddBuiltin<std::string>("Memory", "VRAM", []
+    AddBuiltin<std::string>("Memory", "Process", []
     {
         VmaBudget heapBudgets[VK_MAX_MEMORY_HEAPS]{};
         vmaGetHeapBudgets(vmaAllocator, heapBudgets);
         uint64_t usage = 0;
         for (const VmaBudget& budget : heapBudgets) usage += budget.usage;
-        return ToMB(usage);
+        return "RAM " + ToMB(GetProcessMemoryUsageBytes()) + ", VRAM " + ToMB(usage);
     });
-    AddBuiltin<std::string>("Memory", "Cubic Slab", []
+    AddBuiltin<std::string>("Memory", "Slabs", []
     {
-        SlabStats slab = ChunkMesher::GetSlabStats();
-        return ToMB(slab.used) + " used / " + ToMB(slab.capacity) + " committed (limit " + ToMB(slab.limit) + ", " + std::to_string(slab.blocks) + " blocks)";
-    });
-    AddBuiltin<std::string>("Memory", "Non-Cubic Slab", []
-    {
-        SlabStats slab = NonCubicMesher::GetSlabStats();
-        return ToMB(slab.used) + " used / " + ToMB(slab.capacity) + " committed (limit " + ToMB(slab.limit) + ", " + std::to_string(slab.blocks) + " blocks)";
+        // Used / committed, and the most each may grow to.
+        SlabStats cubic = ChunkMesher::GetSlabStats();
+        SlabStats nonCubic = NonCubicMesher::GetSlabStats();
+        return "cubic " + ToMB(cubic.used) + "/" + ToMB(cubic.capacity) + " (limit " + ToMB(cubic.limit) + ")"
+            + "\n\tnon-cubic " + ToMB(nonCubic.used) + "/" + ToMB(nonCubic.capacity) + " (limit " + ToMB(nonCubic.limit) + ")";
     });
 
     AddBuiltin<std::string>("System", "CPU", []
     {
         return std::to_string(state->systemInfo.cpuLogicalCores) + "x " + state->systemInfo.cpuModel;
     });
-    AddBuiltin<std::string>("System", "GPU", [] { return state->systemInfo.gpuModel; });
-    AddBuiltin<std::string>("System", "Display", []
+    AddBuiltin<std::string>("System", "GPU", []
     {
-        // Live framebuffer size, not Application::resolution (the
-        // startup-config value). Safe here: this runs on the GLFW window's thread.
+        // The live framebuffer size, not Application::resolution (the startup-config value). Safe here: this runs on
+        // the GLFW window's thread.
         int width = 0, height = 0;
         glfwGetFramebufferSize(state->window, &width, &height);
-        return std::to_string(width) + "x" + std::to_string(height) + " (" + state->systemInfo.gpuDriverVendor + ")";
-    });
-    AddBuiltin<std::string>("System", "Graphics API", []
-    {
         const SystemInfo& sys = state->systemInfo;
-        return "Vulkan " + std::to_string(VK_API_VERSION_MAJOR(sys.vulkanApiVersion)) + "."
-            + std::to_string(VK_API_VERSION_MINOR(sys.vulkanApiVersion)) + "."
-            + std::to_string(VK_API_VERSION_PATCH(sys.vulkanApiVersion));
+        return sys.gpuModel + "\n\tVulkan " + std::to_string(VK_API_VERSION_MAJOR(sys.vulkanApiVersion)) + "."
+            + std::to_string(VK_API_VERSION_MINOR(sys.vulkanApiVersion)) + "." + std::to_string(VK_API_VERSION_PATCH(sys.vulkanApiVersion))
+            + ", " + std::to_string(width) + "x" + std::to_string(height);
     });
 
-    // Network: what actually crossed the wire (see NetworkStats), to tell "the
-    // server stopped sending" from "the client stopped handling it".
+    // Network: what actually crossed the wire (see NetworkStats), to tell "the server stopped sending" from "the
+    // client stopped handling it".
     AddBuiltin<std::string>("Network", "Traffic", [last = TrafficSample{}]() mutable
     {
         // Rates over the time since the HUD last evaluated this.
@@ -1306,72 +1280,39 @@ void GUIController::RegisterBuiltinDebugDisplays()
         last = TrafficSample{ true, now, packetsIn, packetsOut, bytesIn, bytesOut };
         return text;
     });
-    AddBuiltin<std::string>("Network", "Last Packet", []
+    // The last packet each way, and the keep-alive timing: if the server's own clock (id delta) advances far less than
+    // the wall-clock gap between challenges, the server is running slow or its packets are being held up.
+    AddBuiltin<std::string>("Network", "Latency", []
     {
-        auto format = [](double ms) {
+        auto age = [](double ms) {
             if (ms < 0.0) return std::string("never");
             char buffer[32];
-            std::snprintf(buffer, sizeof(buffer), "%.0f ms ago", ms);
+            std::snprintf(buffer, sizeof(buffer), "%.0f ms", ms);
             return std::string(buffer);
         };
-        return "in " + format(NetworkStats::AgeMs(networkStats.lastInTicks.load()))
-            + ", out " + format(NetworkStats::AgeMs(networkStats.lastOutTicks.load()));
-    });
-    AddBuiltin<std::string>("Network", "Counters", []
-    {
-        auto in = [](int32_t id) { return networkStats.inById[static_cast<size_t>(id)].load(); };
-        auto out = [](int32_t id) { return networkStats.outById[static_cast<size_t>(id)].load(); };
-        std::string text = "since launch, in / out";
-        text += "\n\tTeleports: " + std::to_string(in(PlayS2C::SynchronizePlayerPosition))
-            + " received / " + std::to_string(out(PlayC2S::ConfirmTeleportation)) + " confirmed";
-        text += "\n\tMovement: " + std::to_string(out(PlayC2S::SetPlayerPosition) + out(PlayC2S::SetPlayerPositionAndRotation))
-            + " position, " + std::to_string(out(PlayC2S::SetPlayerRotation)) + " rotation, "
-            + std::to_string(out(PlayC2S::SetPlayerMovementFlags)) + " flags";
-        text += "\n\tTick ends: " + std::to_string(out(PlayC2S::ClientTickEnd));
-        text += "\n\tBlocks: " + std::to_string(in(PlayS2C::BlockUpdate) + in(PlayS2C::MultiBlockChange))
-            + " updates in / " + std::to_string(out(PlayC2S::BlockPlace)) + " places out";
-        text += "\n\tEntities: " + std::to_string(in(PlayS2C::RelEntityMove) + in(PlayS2C::EntityMoveLook))
-            + " moves + " + std::to_string(in(PlayS2C::EntityTeleport)) + " teleports in";
-        text += "\n\tCombat: " + std::to_string(out(PlayC2S::Attack)) + " attacks / "
-            + std::to_string(out(PlayC2S::UseEntity)) + " interacts out";
-        // What the server sent back that an accepted hit would cause: if attacks
-        // go up and none of these do, the server is dropping them.
-        text += "\n\tServer replies: " + std::to_string(in(PlayS2C::DamageEvent)) + " damage, "
-            + std::to_string(in(PlayS2C::HurtAnimation)) + " hurt, "
-            + std::to_string(in(PlayS2C::SetEntityMotion)) + " motion, "
-            + std::to_string(in(PlayS2C::EntityEvent)) + " entity events, "
-            + std::to_string(in(PlayS2C::Animate)) + " animations";
-        text += "\n\tHeld slot / loaded: " + std::to_string(out(PlayC2S::SetHeldItem)) + " slot reports, "
-            + std::to_string(out(PlayC2S::PlayerLoaded)) + " player-loaded";
-        text += "\n\tKeep-alive: " + std::to_string(in(PlayS2C::KeepAlive)) + " in / "
-            + std::to_string(out(PlayC2S::KeepAlive)) + " out";
-        return text;
-    });
-    // Keep-alive timing. If the server's own clock (id delta) advances far
-    // less than the wall-clock gap between challenges, the server is running
-    // slow or its packets are being held up.
-    AddBuiltin<std::string>("Network", "Keep-alive", []
-    {
-        if (networkStats.keepAliveInTicks.load() == 0) return std::string("none received");
+        std::string text = "last packet in " + age(NetworkStats::AgeMs(networkStats.lastInTicks.load()))
+            + " / out " + age(NetworkStats::AgeMs(networkStats.lastOutTicks.load())) + " ago";
+        if (networkStats.keepAliveInTicks.load() == 0) return text + "\n\tkeep-alive: none yet";
+
         char buffer[192];
         int64_t gapUs = networkStats.keepAliveGapUs.load();
         int64_t replyUs = networkStats.keepAliveReplyUs.load();
-        std::string gap = "n/a";
+        std::snprintf(buffer, sizeof(buffer), "\n\tkeep-alive %.1f s ago, reply %.2f ms",
+            NetworkStats::AgeMs(networkStats.keepAliveInTicks.load()) / 1000.0,
+            replyUs >= 0 ? static_cast<double>(replyUs) / 1000.0 : 0.0);
+        text += buffer;
         if (gapUs >= 0)
         {
-            std::snprintf(buffer, sizeof(buffer), "%.0f ms (server clock +%lld ms)",
+            std::snprintf(buffer, sizeof(buffer), ", gap %.0f ms (server +%lld)",
                 static_cast<double>(gapUs) / 1000.0, static_cast<long long>(networkStats.keepAliveIdDelta.load()));
-            gap = buffer;
+            text += buffer;
         }
-        std::snprintf(buffer, sizeof(buffer), "last %.1f s ago, replied in %.2f ms, gap since previous %s",
-            NetworkStats::AgeMs(networkStats.keepAliveInTicks.load()) / 1000.0,
-            replyUs >= 0 ? static_cast<double>(replyUs) / 1000.0 : 0.0, gap.c_str());
-        return std::string(buffer);
+        return text;
     });
     AddBuiltin<std::string>("Network", "Entities", []
     {
-        // How many the client tracks, and how stale the freshest server update
-        // is — a frozen world shows as a large (or "never") age here.
+        // How many the client tracks, and how stale the freshest server update is: a frozen world shows as a large
+        // (or "never") age here.
         size_t count = 0;
         auto newest = std::chrono::steady_clock::time_point{};
         {
@@ -1386,22 +1327,45 @@ void GUIController::RegisterBuiltinDebugDisplays()
         if (newest != std::chrono::steady_clock::time_point{})
         {
             char buffer[32];
-            std::snprintf(buffer, sizeof(buffer), "%.0f ms ago",
+            std::snprintf(buffer, sizeof(buffer), "%.0f ms",
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - newest).count());
             age = buffer;
         }
-        return std::to_string(count) + " tracked, newest update " + age;
+        return std::to_string(count) + " tracked, newest update " + age + " ago";
+    });
+    AddBuiltin<std::string>("Network", "Sent", []
+    {
+        auto out = [](int32_t id) { return networkStats.outById[static_cast<size_t>(id)].load(); };
+        return std::to_string(out(PlayC2S::SetPlayerPosition) + out(PlayC2S::SetPlayerPositionAndRotation)) + " pos, "
+            + std::to_string(out(PlayC2S::SetPlayerRotation)) + " rot, " + std::to_string(out(PlayC2S::SetPlayerMovementFlags))
+            + " flags, " + std::to_string(out(PlayC2S::ClientTickEnd)) + " ticks"
+            + "\n\t" + std::to_string(out(PlayC2S::Attack)) + " attacks, " + std::to_string(out(PlayC2S::UseEntity))
+            + " interacts, " + std::to_string(out(PlayC2S::BlockPlace)) + " places, "
+            + std::to_string(out(PlayC2S::ConfirmTeleportation)) + " teleport confirms";
+    });
+    AddBuiltin<std::string>("Network", "Received", []
+    {
+        auto in = [](int32_t id) { return networkStats.inById[static_cast<size_t>(id)].load(); };
+        // After an attack, the second line shows whether the server took it: if attacks go up and none of those do, it
+        // is dropping them.
+        return std::to_string(in(PlayS2C::BlockUpdate) + in(PlayS2C::MultiBlockChange)) + " blocks, "
+            + std::to_string(in(PlayS2C::RelEntityMove) + in(PlayS2C::EntityMoveLook)) + " moves, "
+            + std::to_string(in(PlayS2C::EntityTeleport)) + " teleports, "
+            + std::to_string(in(PlayS2C::SynchronizePlayerPosition)) + " syncs"
+            + "\n\t" + std::to_string(in(PlayS2C::DamageEvent)) + " damage, " + std::to_string(in(PlayS2C::HurtAnimation))
+            + " hurt, " + std::to_string(in(PlayS2C::SetEntityMotion)) + " motion, " + std::to_string(in(PlayS2C::EntityEvent))
+            + " events, " + std::to_string(in(PlayS2C::Animate)) + " anims";
     });
 
     AddBuiltin<std::string>("Player", "Position", []
     {
         glm::vec3 position = state->player->GetPosition();
         char text[96];
-        std::snprintf(text, sizeof(text), "(%.5f, %.5f, %.5f)", static_cast<double>(position.x),
+        std::snprintf(text, sizeof(text), "(%.3f, %.3f, %.3f)", static_cast<double>(position.x),
             static_cast<double>(position.y), static_cast<double>(position.z));
         return std::string(text);
     });
-    AddBuiltin<std::string>("Player", "movement_speed", []
+    AddBuiltin<std::string>("Player", "Speed", []
     {
         // What NetworkClient last stored from Update Attributes (or the default).
         double speed = state->attributes ? state->attributes->GetDouble("generic.movement_speed", -1.0) : -1.0;
@@ -1740,7 +1704,6 @@ void GUIController::BuildDrawData(const Engine::SceneView* scene)
             ImGui::End();
         }
 
-        RenderDebugOverlay();
         if (state->input->IsActive("PlayerList")) RenderPlayerListWindow();
         RenderCrosshair();
 
