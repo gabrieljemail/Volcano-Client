@@ -250,6 +250,8 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 
 [x] Status effects HUD: icons top right (beneficial row above the rest) with a draining time bar under each, or with `Graphics.ExpandesStatusEffects` (Settings -> Video -> Display) a list down the bottom left with name, level and time left (`HudWidgets.cpp`). Effect ids and names are a built-in table in vanilla registry order (minecraft-data has no effects.json); an id past the table draws no icon. Verified live on Paper with speed, poison, glowing, regeneration and night vision. Not done: the low-time flicker is still a hide/show, absorption and other effect-driven HUD changes.
 
+[x] `Performance.GPUPriority` (2 normal, 3 above normal, 4 high; Windows): asks the GPU scheduler to favour this process (`OS::SetGpuPriority`, D3DKMTSetProcessSchedulingPriorityClass). Accepted without admin on the dev machine; no measurable FPS change when Volcano was the only GPU user (about 169 FPS before, 165 to 172 after). Not in the settings screen.
+
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.
 [x] Drop key: tap drops one item, hold (0.35 s) or Ctrl drops the stack (`DropKey.hpp`). Not tested against a server yet.

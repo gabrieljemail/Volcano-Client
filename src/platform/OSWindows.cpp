@@ -134,6 +134,18 @@ bool OS::SetMemoryPriority(int level)
     return SetProcessInformation(GetCurrentProcess(), ProcessMemoryPriority, &info, sizeof(info)) != FALSE;
 }
 
+bool OS::SetGpuPriority(int level, long* status)
+{
+    // Not in any import library: gdi32 exports it for the display driver stack.
+    using SetPriorityClassFn = LONG(WINAPI*)(HANDLE, int);
+    HMODULE gdi = GetModuleHandleA("gdi32.dll");
+    auto set = gdi ? reinterpret_cast<SetPriorityClassFn>(GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass")) : nullptr;
+    if (!set) return false;
+    LONG result = set(GetCurrentProcess(), level < 0 ? 0 : level > 4 ? 4 : level);
+    if (status != nullptr) *status = result;
+    return result >= 0; // NT_SUCCESS
+}
+
 bool OS::SetAboveNormalPriority()
 {
     return SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) != FALSE;

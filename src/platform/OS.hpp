@@ -43,6 +43,12 @@ public:
     // returns false elsewhere or when the system refuses.
     static bool SetMemoryPriority(int level);
 
+    // Asks the GPU scheduler to favour this process's work: 0 idle, 1 below normal, 2 normal (the default), 3 above
+    // normal, 4 high. Windows only (D3DKMTSetProcessSchedulingPriorityClass), where the two top levels need the
+    // "increase scheduling priority" right, which ordinary users usually lack. Returns whether the system accepted it;
+    // `status` receives the NTSTATUS on Windows.
+    static bool SetGpuPriority(int level, long* status = nullptr);
+
     // Sleeps with sub-millisecond precision (std::this_thread::sleep_for
     // rounds up to Windows' 15.6 ms scheduler tick, capping FPS at ~64).
     static void PreciseSleep(int64_t microseconds);

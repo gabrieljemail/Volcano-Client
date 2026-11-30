@@ -239,6 +239,11 @@ bool OS::SetMemoryPriority(int)
     return false; // No per-process page priority on Linux or macOS.
 }
 
+bool OS::SetGpuPriority(int, long*)
+{
+    return false; // No GPU scheduling classes outside Windows.
+}
+
 bool OS::SetAboveNormalPriority()
 {
     // Lowering nice below 0 needs CAP_SYS_NICE (or an rlimit); without it this just fails.

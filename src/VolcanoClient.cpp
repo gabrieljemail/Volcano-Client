@@ -171,6 +171,22 @@ int main(int argc, char** argv)
         }
     }
 
+    // Performance.GPUPriority: 2 (normal) leaves the GPU scheduler alone; 3 and 4 (above normal, high) ask it to favour
+    // this process's work over other apps'. It only matters when something else is using the GPU, and the system may
+    // refuse without the right to raise priorities.
+    {
+        int gpuPriority = static_cast<int>(std::get<uint32_t>(state.config->Get("Performance.GPUPriority", uint32_t{2})));
+        if (gpuPriority != 2)
+        {
+            long status = 0;
+            bool applied = Volcano::Platform::OS::SetGpuPriority(gpuPriority, &status);
+            char code[16];
+            std::snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(status));
+            Volcano::Log::Info(applied ? "GPU priority set to " + std::to_string(gpuPriority) + "."
+                                       : "Couldn't set the GPU priority to " + std::to_string(gpuPriority) + " (status " + code + ").");
+        }
+    }
+
     Volcano::ModLoader modLoader(&state);
     state.modLoader = &modLoader;
     modLoader.Init();
