@@ -353,12 +353,71 @@ static float FluidCornerHeight(uint8_t kind, const Chunk& chunk, const World& wo
     return weight > 0.0f ? total / weight : 0.0f;
 }
 
+// Which layer(s) a fluid sprite is drawn from, and its frames (see TextureManager::GetAnimation).
+struct FluidSprite {
+    uint16_t layer = 0;
+    uint32_t animation = 0; // MiscVertex::PackAnimation, or 0 for a static texture.
+};
+
+static FluidSprite FluidSpriteFor(const TextureManager& textureManager, const char* name) {
+    FluidSprite sprite;
+    sprite.layer = textureManager.GetLayerIndex(name);
+    if (const TextureAnimation* animation = textureManager.GetAnimation(name)) {
+        sprite.animation = MiscVertex::PackAnimation(animation->frameCount, animation->frameTicks);
+    }
+    return sprite;
+}
+
+// A fluid quad with a texture coordinate (0..1 across the sprite's frame) on every corner.
+static void EmitFluidQuad(std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices,
+        const std::array<glm::vec3, 4>& corners, const std::array<glm::vec2, 4>& uvs,
+        const FluidSprite& sprite, const MiscTint& tint, LightSample light) {
+    uint32_t base = static_cast<uint32_t>(vertices.size());
+    uint32_t packed = MiscVertex::Pack(sprite.layer, light.sky, light.block, tint.kind);
+    for (size_t i = 0; i < 4; i++) {
+        vertices.push_back(MiscVertex{ corners[i], uvs[i], packed, tint.color | sprite.animation });
+    }
+    indices.insert(indices.end(), { base, base + 1, base + 2, base + 2, base + 3, base });
+}
+
+// Which way the fluid in this block runs, horizontally (vanilla's FlowingFluid.getFlow): toward each lower
+// neighbour, or down a step beside it, weighted by the drop. Zero for a still pool.
+static glm::vec2 FluidFlow(const BlockRegistry::NonCubeVisual& visual, const Chunk& chunk, const World& world,
+        int bx, int by, int bz) {
+    const uint8_t kind = visual.fluidKind;
+    const float ownHeight = visual.fluidHeight;
+    constexpr int STEP_X[4] = { 0, 1, 0, -1 };
+    constexpr int STEP_Z[4] = { -1, 0, 1, 0 };
+
+    glm::vec2 flow(0.0f);
+    for (int i = 0; i < 4; i++) {
+        int x = bx + STEP_X[i], z = bz + STEP_Z[i];
+        FluidCell neighbor = FluidAt(chunk, world, x, by, z);
+        if (neighbor.kind != 0 && neighbor.kind != kind) continue; // Another fluid doesn't pull this one.
+
+        float height = neighbor.kind == kind ? neighbor.height : 0.0f;
+        float pull = 0.0f;
+        if (height == 0.0f) {
+            if (neighbor.solid) continue;
+            FluidCell below = FluidAt(chunk, world, x, by - 1, z);
+            if (below.kind != 0 && below.kind != kind) continue;
+            height = below.kind == kind ? below.height : 0.0f;
+            if (height > 0.0f) pull = ownHeight - (height - 0.8888889f);
+        } else {
+            pull = ownHeight - height;
+        }
+        flow += glm::vec2(static_cast<float>(STEP_X[i]), static_cast<float>(STEP_Z[i])) * pull;
+    }
+    return flow;
+}
+
 static void MeshFluid(const BlockRegistry::NonCubeVisual& visual, const Chunk& chunk, const World& world,
         int bx, int by, int bz, const glm::vec3& blockOrigin, const TextureManager& textureManager,
         std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices) {
     const uint8_t kind = visual.fluidKind;
     const bool lava = kind == 2;
-    uint16_t layer = textureManager.GetLayerIndex(lava ? "lava_still" : "water_still");
+    const FluidSprite still = FluidSpriteFor(textureManager, lava ? "lava_still" : "water_still");
+    const FluidSprite flowing = FluidSpriteFor(textureManager, lava ? "lava_flow" : "water_flow");
     MiscTint tint = lava ? MiscTint{} : TintFor("water_still", bx, by, bz);
     auto lightAt = [&](int x, int y, int z) {
         if (lava) return LightSample{ 15, 15 }; // Lava glows at full brightness.
@@ -369,7 +428,6 @@ static void MeshFluid(const BlockRegistry::NonCubeVisual& visual, const Chunk& c
         if (block.isOpaque()) return true;
         return FluidAt(chunk, world, x, y, z).kind == kind;
     };
-    const glm::vec4 fullUV(0.0f, 0.0f, 16.0f, 16.0f);
 
     float own = FluidHeightAt(kind, chunk, world, bx, by, bz);
     float north = FluidHeightAt(kind, chunk, world, bx, by, bz - 1);
@@ -395,28 +453,52 @@ static void MeshFluid(const BlockRegistry::NonCubeVisual& visual, const Chunk& c
         std::array<glm::vec3, 4> top = {
             glm::vec3(min.x, y0 + hNW, min.z), glm::vec3(max.x, y0 + hNE, min.z),
             glm::vec3(max.x, y0 + hSE, max.z), glm::vec3(min.x, y0 + hSW, max.z) };
-        EmitQuad(vertices, indices, top, fullUV, layer, tint, lightAt(bx, by + 1, bz), false);
+
+        // Still: the whole sprite. Flowing: the flow sprite turned to run along the current, over about 0.7 of
+        // its width, the way vanilla's FluidRenderer draws it. Corners go NW, NE, SE, SW.
+        glm::vec2 flow = submerged ? glm::vec2(0.0f) : FluidFlow(visual, chunk, world, bx, by, bz);
+        if (glm::dot(flow, flow) < 1e-10f) {
+            const std::array<glm::vec2, 4> uvs = { glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f),
+                glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f) };
+            EmitFluidQuad(vertices, indices, top, uvs, still, tint, lightAt(bx, by + 1, bz));
+        } else {
+            float angle = std::atan2(flow.y, flow.x) - glm::half_pi<float>();
+            float s = std::sin(angle) * 0.25f, c = std::cos(angle) * 0.25f;
+            const std::array<glm::vec2, 4> uvs = {
+                glm::vec2(0.5f + (-c - s), 0.5f + (-c + s)), // NW
+                glm::vec2(0.5f + (c - s), 0.5f + (-c - s)),  // NE
+                glm::vec2(0.5f + (c + s), 0.5f + (c - s)),   // SE
+                glm::vec2(0.5f + (-c + s), 0.5f + (c + s)) };// SW
+            EmitFluidQuad(vertices, indices, top, uvs, flowing, tint, lightAt(bx, by + 1, bz));
+        }
     }
     if (!hidden(bx, by - 1, bz)) {
-        EmitQuad(vertices, indices, FaceCorners(min, glm::vec3(max.x, min.y, max.z), 1), fullUV, layer, tint,
-            lightAt(bx, by - 1, bz), false);
+        const std::array<glm::vec2, 4> uvs = { glm::vec2(0.0f, 0.0f), glm::vec2(1.0f, 0.0f),
+            glm::vec2(1.0f, 1.0f), glm::vec2(0.0f, 1.0f) };
+        EmitFluidQuad(vertices, indices, FaceCorners(min, glm::vec3(max.x, min.y, max.z), 1), uvs, still, tint,
+            lightAt(bx, by - 1, bz));
     }
 
-    struct Side { int dx, dz; std::array<glm::vec3, 4> corners; float topHeight; };
+    // Corners run bottom A, bottom B, top B, top A; hA and hB are the surface heights above A and B.
+    struct Side { int dx, dz; std::array<glm::vec3, 4> corners; float hA, hB; };
     Side sides[4] = {
         { 0, -1, { glm::vec3(max.x, y0, min.z), glm::vec3(min.x, y0, min.z),
-                   glm::vec3(min.x, y0 + hNW, min.z), glm::vec3(max.x, y0 + hNE, min.z) }, std::max(hNW, hNE) },
+                   glm::vec3(min.x, y0 + hNW, min.z), glm::vec3(max.x, y0 + hNE, min.z) }, hNE, hNW },
         { 0, 1, { glm::vec3(min.x, y0, max.z), glm::vec3(max.x, y0, max.z),
-                  glm::vec3(max.x, y0 + hSE, max.z), glm::vec3(min.x, y0 + hSW, max.z) }, std::max(hSE, hSW) },
+                  glm::vec3(max.x, y0 + hSE, max.z), glm::vec3(min.x, y0 + hSW, max.z) }, hSW, hSE },
         { 1, 0, { glm::vec3(max.x, y0, max.z), glm::vec3(max.x, y0, min.z),
-                  glm::vec3(max.x, y0 + hNE, min.z), glm::vec3(max.x, y0 + hSE, max.z) }, std::max(hNE, hSE) },
+                  glm::vec3(max.x, y0 + hNE, min.z), glm::vec3(max.x, y0 + hSE, max.z) }, hSE, hNE },
         { -1, 0, { glm::vec3(min.x, y0, min.z), glm::vec3(min.x, y0, max.z),
-                   glm::vec3(min.x, y0 + hSW, max.z), glm::vec3(min.x, y0 + hNW, min.z) }, std::max(hSW, hNW) },
+                   glm::vec3(min.x, y0 + hSW, max.z), glm::vec3(min.x, y0 + hNW, min.z) }, hNW, hSW },
     };
     for (const Side& side : sides) {
         if (hidden(bx + side.dx, by, bz + side.dz)) continue;
-        glm::vec4 uv(0.0f, 0.0f, 16.0f, 16.0f * std::max(side.topHeight, 0.05f));
-        EmitQuad(vertices, indices, side.corners, uv, layer, tint, lightAt(bx + side.dx, by, bz + side.dz), true);
+
+        // Always the flow sprite, a block wide and tall in its top-left quarter, hung from the surface down.
+        const std::array<glm::vec2, 4> uvs = {
+            glm::vec2(0.0f, 0.5f), glm::vec2(0.5f, 0.5f),
+            glm::vec2(0.5f, (1.0f - side.hB) * 0.5f), glm::vec2(0.0f, (1.0f - side.hA) * 0.5f) };
+        EmitFluidQuad(vertices, indices, side.corners, uvs, flowing, tint, lightAt(bx + side.dx, by, bz + side.dz));
     }
 }
 

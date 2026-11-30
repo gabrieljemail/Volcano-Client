@@ -3,6 +3,7 @@
 #define VOLCANO_APPLICATION_H
 
 #include "ApplicationDeps.hpp"
+#include "renderer/misc/WeatherState.hpp"
 
 namespace Volcano {
 
@@ -725,6 +726,7 @@ public:
         worldReady.store(false);
         ridingEntityId.store(-1);
         world->Clear();
+        if (weather != nullptr) weather->Reset();
         auto clearList = [](std::mutex& mutex, std::unordered_map<SectionKey, Mesh, SectionKeyHash>& list)
         {
             std::lock_guard<std::mutex> lock(mutex);
@@ -774,6 +776,10 @@ public:
     };
     std::unordered_map<std::string, SkinSource> skinSources = {};
     std::mutex skinSourcesMutex;
+
+    // Rain, thunder and lightning. OnGameEvent and TriggerLightning are the network thread's, everything else the
+    // render thread's. See WeatherPass.
+    WeatherState* weather{nullptr};
 };
 
 }

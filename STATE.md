@@ -12,11 +12,10 @@ Remaining work, roughly in milestone order. **(M2)** marks what milestone 2 need
 * [~] Falling block entity models **(M2)** (item entity models exist)
 * [ ] More humanoid and quadruped entity models **(M2)**: bats, fish, phantoms, the Nether and End mobs, bosses
 * [ ] Absorption hearts and the status effect HUD (icons, plus effect-driven FOV and screen changes)
-* [ ] Flowing fluid animation (flow direction textures)
 * [ ] Elytra (rendering and flight)
 * [ ] Chunk fade-in
 * [ ] Fix combat (knockback direction, see PvP notes)
-* [ ] Weather, biome tints and the Nether/End dimension visuals
+* [ ] Biome tints and the Nether/End dimension visuals. (Weather is in; the lightning bolt itself isn't drawn, only its flash and thunder, and the server's Sound Effect packets aren't handled yet.)
 * [ ] Dyed leather and armor trims. Enchant glint is done on held items and worn armor ; GUI icons get a static baked glint; still missing on dropped items (the entity data only carries the item id).
 * [ ] Automatic singleplayer server generator
 * [ ] `server.properties` editor in the world's Edit screen: a short curated list (gamemode, difficulty, seed, view/simulation distance, `online-mode` read-only along with `server-port`), "Open file" for the rest. Edit only the touched keys so comments and plugin keys survive; seed the file at creation; changes apply on the next server start.
@@ -58,7 +57,8 @@ Completion: **about 60% Complete.** (Estimate; milestone 2 is mostly entity cove
 * Crash reporter: dialog + `crash-report.txt` with a symbolized stack trace
 * Platform layer (`src/platform/OS*`) for Windows and Linux
 * Container screens (crafting, furnace, chests and the rest), inventory and tooltips (colors, food, durability, attack stats)
-* Fluids: water and lava surfaces with corner-averaged heights (flowing animation still missing)
+* Fluids: water and lava surfaces with corner-averaged heights, flow direction (the top turns with the current, the sides use the flow texture) and animated frames on both backends: `TextureManager` appends each fluid strip's frames as consecutive layers and the misc vertex shaders pick the frame from the camera clock (`MiscVertex::PackAnimation`). **Untested live.**
+* Weather on Vulkan and Direct3D 11: rain and snow columns by biome temperature (`WeatherScene`, `WeatherPass`/`D3D11WeatherPass`, `weather.vert/.frag`), driven by Game Event rain/thunder levels (`WeatherState`); the sky, light and sun/moon dim with rain and thunder, lightning flashes the sky, rain patter (quieter under cover) and splash particles, delayed thunder (`WeatherEffects`). Setting: `Graphics.WeatherRadius` (3-10). **Untested live; the .hlsl twins were written by hand (no spirv-cross here), so regenerate them on Windows.**
 * The formerly excluded multipart blocks (fences, walls, panes, doors, trapdoors, beds, redstone, vines)
 * Block entities (chests, signs, banners, skulls, beds, shulker boxes and more)
 * Player physics: water, lava, ladders, vines, cobwebs, honey, slime, swimming and crawling, riding (everything but elytra)

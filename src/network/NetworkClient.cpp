@@ -198,6 +198,7 @@ void ReadBiomeRegistry(PacketReader& reader)
 
             if (auto v = NbtNumber(**compound, "temperature")) info.temperature = static_cast<float>(*v);
             if (auto v = NbtNumber(**compound, "downfall")) info.downfall = static_cast<float>(*v);
+            if (auto v = NbtNumber(**compound, "has_precipitation")) info.hasPrecipitation = *v != 0.0;
 
             auto effects = (*compound)->find("effects");
             if (effects != (*compound)->end()) {
@@ -1297,6 +1298,8 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 float value = reader.ReadFloat();
                 if (reason == 3) { // change_game_mode
                     state->localGameMode.store(static_cast<uint8_t>(value), std::memory_order_relaxed);
+                } else if (state->weather != nullptr) {
+                    state->weather->OnGameEvent(reason, value); // Rain and thunder levels; other reasons are ignored.
                 }
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Game Event packet: ") + e.what());
@@ -2103,6 +2106,12 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 entity.lastUpdateTime = entity.lastRotationTime = entity.lastHeadTime = std::chrono::steady_clock::now();
 
                 const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entityType);
+
+                // A lightning bolt is a flash of the sky and its thunder here, not an entity to draw.
+                if (info && info->name == "lightning_bolt") {
+                    if (state->weather != nullptr) state->weather->TriggerLightning(entity.position);
+                    continue;
+                }
                 if (info) {
                     entity.boundingBox = glm::vec2(info->width, info->height);
                     if (MotionFor(info->name).simulated) {

@@ -7,7 +7,7 @@ layout(push_constant) uniform Push {
     mat4 mvp;
     vec4 skyTop;   // rgb, w = mode
     vec4 horizon;  // rgb, w = moon phase (0-7)
-    vec4 sunDir;   // xyz
+    vec4 sunDir;   // xyz, w = how visible the sun and moon are (1 - rain)
 } push;
 
 layout(set = 0, binding = 0) uniform samplerCube panorama;
@@ -55,7 +55,7 @@ void main()
     // Both are drawn additively, like vanilla (their textures are on black).
     vec4 sunTexel = Celestial(dir, sun, 0.0);
     vec4 moonTexel = Celestial(dir, -sun, 1.0 + push.horizon.w);
-    color += sunTexel.rgb * sunTexel.a + moonTexel.rgb * moonTexel.a;
+    color += (sunTexel.rgb * sunTexel.a + moonTexel.rgb * moonTexel.a) * push.sunDir.w;
 
     outColor = vec4(color, 1.0);
 }

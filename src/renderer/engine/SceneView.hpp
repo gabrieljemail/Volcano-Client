@@ -48,6 +48,11 @@ struct SceneView {
     float shadeNorthSouth = 0.8f;
     float shadeEastWest = 0.6f;
 
+    // Rain and thunder, 0-1 (the server's levels, eased). dayBrightness and the sky colors above already include
+    // their darkening; this is for the passes that draw the weather itself.
+    float rainLevel = 0.0f;
+    float thunderLevel = 0.0f;
+
     // Terrain specular strength, 0 (off) to 1 (Graphics.Specular).
     float specularStrength = 0.5f;
 

@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <vector>
 #include <cstring>
+#include <nlohmann/json.hpp>
 #include "VulkanInit.hpp"
 #include "Logger.hpp"
 #include "resources/ResourceManager.hpp"
@@ -32,6 +33,7 @@ void TextureManager::Destroy()
     }
     array = TextureArray{};
     layerLookup.clear();
+    animations.clear();
     layerSize = 0;
     mipLevels = 0;
 }
@@ -263,6 +265,7 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
 
     AddGrassSideLayer(layerBytes);
     AddItemTintLayers(layerBytes);
+    AddFluidAnimationLayers(layerBytes);
 
     double megabytes = static_cast<double>(layerSize) * layerSize * 4 * array.layerCount * 4.0 / 3.0 / (1024.0 * 1024.0);
     Log::Info("Decoded " + std::to_string(array.layerCount) + " textures into CPU array ("
@@ -349,6 +352,102 @@ void TextureManager::AddItemTintLayers(size_t layerBytes)
         array.layerCount = newLayer + 1;
         layerLookup[name + "_item"] = static_cast<uint16_t>(newLayer);
     }
+}
+
+// Water and lava are animated strips (stacked square frames, listed by <name>.png.mcmeta). Each strip's frames,
+// in the order the mcmeta plays them, become consecutive layers at the end of the array, and the fluid shaders
+// step through them with the clock. Frames the mcmeta holds for longer than its frametime are repeated.
+void TextureManager::AddFluidAnimationLayers(size_t layerBytes)
+{
+    constexpr uint32_t maxLayers = 2048;
+    constexpr size_t maxFrames = 255; // The vertex carries the count in 8 bits.
+    ResourceManager& resources = ResourceManager::Instance();
+
+    for (const char* stem : { "water_still", "water_flow", "lava_still", "lava_flow" })
+    {
+        const std::string path = std::string("assets/minecraft/textures/block/") + stem + ".png";
+        std::optional<std::vector<uint8_t>> bytes = resources.ReadBytes(path);
+        if (!bytes) continue;
+
+        int w = 0, h = 0, channels = 0;
+        stbi_uc* pixels = stbi_load_from_memory(bytes->data(), static_cast<int>(bytes->size()), &w, &h, &channels, STBI_rgb_alpha);
+        if (pixels == nullptr) continue;
+
+        int frameHeight = (h > w && h % w == 0) ? w : h;
+        int frameTicks = 1;
+        std::vector<int> sequence;
+        if (auto meta = resources.ReadBytes(path + ".mcmeta"))
+        {
+            nlohmann::json json = nlohmann::json::parse(meta->begin(), meta->end(), nullptr, false);
+            if (json.is_object() && json.contains("animation") && json["animation"].is_object())
+            {
+                const nlohmann::json& animation = json["animation"];
+                if (animation.contains("frametime") && animation["frametime"].is_number_integer())
+                    frameTicks = std::max(1, animation["frametime"].get<int>());
+                if (animation.contains("height") && animation["height"].is_number_integer())
+                    frameHeight = std::max(1, animation["height"].get<int>());
+                if (animation.contains("frames") && animation["frames"].is_array())
+                {
+                    for (const nlohmann::json& frame : animation["frames"])
+                    {
+                        int index = -1, time = frameTicks;
+                        if (frame.is_number_integer()) index = frame.get<int>();
+                        else if (frame.is_object() && frame.contains("index") && frame["index"].is_number_integer())
+                        {
+                            index = frame["index"].get<int>();
+                            if (frame.contains("time") && frame["time"].is_number_integer()) time = frame["time"].get<int>();
+                        }
+                        if (index < 0) continue;
+                        int repeats = std::max(1, (time + frameTicks / 2) / frameTicks);
+                        for (int i = 0; i < repeats; i++) sequence.push_back(index);
+                    }
+                }
+            }
+        }
+
+        int stripFrames = std::max(1, h / std::max(frameHeight, 1));
+        if (sequence.empty())
+        {
+            for (int i = 0; i < stripFrames; i++) sequence.push_back(i);
+        }
+        sequence.erase(std::remove_if(sequence.begin(), sequence.end(), [&](int index) { return index >= stripFrames; }), sequence.end());
+        if (sequence.size() > maxFrames) sequence.resize(maxFrames);
+
+        if (sequence.size() < 2 || array.layerCount + sequence.size() > maxLayers)
+        {
+            stbi_image_free(pixels); // Not animated (or no room for it): the static first frame stays.
+            continue;
+        }
+
+        const uint32_t firstLayer = array.layerCount;
+        array.rgbaPixels.resize(layerBytes * (firstLayer + sequence.size()));
+        for (size_t frame = 0; frame < sequence.size(); frame++)
+        {
+            uint8_t* out = array.rgbaPixels.data() + (static_cast<size_t>(firstLayer) + frame) * layerBytes;
+            const size_t top = static_cast<size_t>(sequence[frame]) * static_cast<size_t>(frameHeight);
+            for (uint32_t y = 0; y < layerSize; y++)
+            {
+                size_t sy = top + static_cast<size_t>(y) * static_cast<size_t>(frameHeight) / layerSize;
+                for (uint32_t x = 0; x < layerSize; x++)
+                {
+                    size_t sx = static_cast<size_t>(x) * static_cast<size_t>(w) / layerSize;
+                    std::memcpy(out + (static_cast<size_t>(y) * layerSize + x) * 4, pixels + (sy * static_cast<size_t>(w) + sx) * 4, 4);
+                }
+            }
+        }
+        stbi_image_free(pixels);
+
+        array.layerCount = firstLayer + static_cast<uint32_t>(sequence.size());
+        layerLookup[stem] = static_cast<uint16_t>(firstLayer);
+        animations[stem] = { static_cast<uint16_t>(firstLayer), static_cast<uint8_t>(sequence.size()),
+            static_cast<uint8_t>(std::min(frameTicks, 255)) };
+    }
+}
+
+const TextureAnimation* TextureManager::GetAnimation(const std::string& textureName) const
+{
+    auto it = animations.find(textureName);
+    return it != animations.end() ? &it->second : nullptr;
 }
 
 uint16_t TextureManager::GetLayerIndex(const std::string& textureName) const

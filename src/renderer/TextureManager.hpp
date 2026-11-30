@@ -26,6 +26,14 @@ struct TextureArray {
     std::vector<uint8_t> rgbaPixels;
 };
 
+// An animated texture: its frames sit in `frameCount` consecutive layers from `firstLayer`, each shown for
+// `frameTicks` ticks (1/20 s) in turn. Static textures have none (the array only holds their first frame).
+struct TextureAnimation {
+    uint16_t firstLayer = 0;
+    uint8_t frameCount = 1;
+    uint8_t frameTicks = 1;
+};
+
 class TextureManager {
 public:
     TextureManager();
@@ -61,6 +69,10 @@ public:
     // lookup above gives the item's, this one the block's.
     uint16_t GetBlockLayerIndex(const std::string& textureName) const;
 
+    // The animation of a texture whose frames were loaded (the four fluid textures today), or null. Its
+    // firstLayer is also what GetLayerIndex returns for it.
+    const TextureAnimation* GetAnimation(const std::string& textureName) const;
+
     // Same lookup as GetLayerIndex, without its "not found" log line
     bool HasLayer(const std::string& textureName) const;
     const uint8_t* GetLayerPixels(uint32_t layer) const;
@@ -68,12 +80,14 @@ public:
     TextureArray array;
 private:
     std::unordered_map<std::string, uint16_t> layerLookup;
+    std::unordered_map<std::string, TextureAnimation> animations;
     uint32_t layerSize = 0;
     uint32_t mipLevels = 0;
 
     void CreateArrayImage(uint32_t layerCount);
     void AddGrassSideLayer(size_t layerBytes);
     void AddItemTintLayers(size_t layerBytes);
+    void AddFluidAnimationLayers(size_t layerBytes);
     void UploadLayer(uint32_t layerIndex, const uint8_t* rgbaPixels, uint32_t width, uint32_t height);
     void GenerateMipmaps();
     void CreateSampler();

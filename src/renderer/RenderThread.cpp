@@ -35,7 +35,7 @@ void SendPlayerAbilities(Application* state, bool flying);
 
 namespace Volcano {
 
-RenderThread::RenderThread(Volcano::Application* application) : state(application)
+RenderThread::RenderThread(Volcano::Application* application) : state(application), weatherEffects(application)
 {
     if (state && state->targetFPS > 0)
     {
@@ -617,6 +617,30 @@ Engine::SceneView RenderThread::BuildSceneView()
     scene.skyColor = toLinear(glm::mix(SKY_HORIZON_NIGHT, SKY_HORIZON_DAY, skyColorBrightness));
     scene.skyTopColor = toLinear(glm::mix(SKY_TOP_NIGHT, SKY_TOP_DAY, skyColorBrightness));
 
+    // Rain greys and darkens the sky, thunder more so (vanilla's getSkyColor), and light under it falls by up to a
+    // third of the sky's; a lightning bolt flashes both back up for a moment.
+    float flash = 0.0f;
+    if (state->weather != nullptr)
+    {
+        state->weather->Update(frameDeltaTime);
+        scene.rainLevel = state->weather->Rain();
+        scene.thunderLevel = state->weather->Thunder();
+        flash = state->weather->Flash();
+    }
+    auto dim = [](glm::vec3 color, float amount, float level)
+    {
+        float grey = glm::dot(color, glm::vec3(0.299f, 0.587f, 0.114f)) * level;
+        return glm::mix(color, glm::vec3(grey), amount);
+    };
+    for (glm::vec3* sky : { &scene.skyColor, &scene.skyTopColor })
+    {
+        *sky = dim(*sky, scene.rainLevel * 0.75f, 0.6f);
+        *sky = dim(*sky, scene.thunderLevel * 0.75f, 0.2f);
+        *sky = glm::mix(*sky, glm::vec3(0.8f, 0.8f, 1.0f), flash * 0.45f);
+    }
+    scene.dayBrightness *= (1.0f - scene.rainLevel * 0.3125f) * (1.0f - scene.thunderLevel * 0.3125f);
+    scene.dayBrightness = glm::mix(scene.dayBrightness, 1.0f, flash);
+
     scene.time = chrono::duration<float>(chrono::steady_clock::now() - startTime).count();
     scene.deltaTime = frameDeltaTime;
 
@@ -627,6 +651,7 @@ Engine::SceneView RenderThread::BuildSceneView()
     scene.lightingEnabled = lightingEnabled;
     scene.wireframe = wireframeMode;
     scene.indirectDraw = std::get<bool>(state->config->Get("Graphics.IndirectDraw", true));
+    weatherEffects.Update(scene, frameDeltaTime);
     return scene;
 }
 
