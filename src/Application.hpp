@@ -530,6 +530,7 @@ struct Application {
     // saturation can technically exceed 5) aren't enforced here; this just
     // stores whatever the server actually sends.
     float health{20.0f};
+    float absorption{0.0f}; // Extra hearts on top of the maximum, from Set Entity Data (Player's "additional hearts").
     int32_t food{20};
     float saturation{5.0f};
     std::mutex healthMutex;

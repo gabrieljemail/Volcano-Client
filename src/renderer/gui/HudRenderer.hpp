@@ -65,7 +65,7 @@ private:
     static constexpr int HOTBAR_SLOTS = 9;
     static constexpr int ICONS_PER_ROW = 10;
 
-    struct HeartIcon { Pincel::Element full; Pincel::Element half; };
+    struct HeartIcon { Pincel::Element full; Pincel::Element half; Pincel::Element absorbFull; Pincel::Element absorbHalf; };
     struct FoodIcon { Pincel::Element full; Pincel::Element half; Pincel::Element saturation; Pincel::Element halfSaturation; };
     struct ArmorIcon { Pincel::Element full; Pincel::Element half; };
 
@@ -105,7 +105,9 @@ private:
     int scale = 0;
     uint32_t width = 0;
     uint32_t height = 0;
-    int builtHearts = 0;
+    int builtHearts = 0;     // Slots drawn: the maximum health's hearts, then the absorption's.
+    int builtHealthHearts = 0; // Of those, the ones for health.
+    int HeartSlots(int& healthHearts) const;
     uint64_t chatRevision = ~0ull;
     std::vector<std::string> chatHistory;   // What was sent from the box, oldest first.
     size_t historyPosition = 0;             // Into chatHistory; its size means the draft.

@@ -11,7 +11,7 @@ This document describes the current project state of Volcano Client. Bugs and fe
 Remaining work, roughly in milestone order. **(M2)** marks what milestone 2 needs.
 * [~] Falling block entity models **(M2)** (item entity models exist)
 * [ ] More humanoid and quadruped entity models **(M2)**: bats, fish, phantoms, the Nether and End mobs, bosses
-* [ ] Absorption hearts and the status effect HUD (icons, plus effect-driven FOV and screen changes)
+* [~] Status effect HUD: icons and absorption hearts are in; the effect-driven FOV and screen changes (speed FOV, nausea, blindness, night vision, darkness) are not
 * [ ] Elytra (rendering and flight)
 * [ ] Chunk fade-in
 * [ ] Biome tints and the Nether/End dimension visuals. (Weather is in; the lightning bolt itself isn't drawn, only its flash and thunder, and the server's Sound Effect packets aren't handled yet.)
@@ -264,6 +264,8 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [x] Directional face culling: terrain sections keep their indices grouped by face direction and skip the directions facing away from the camera (`Mesh::DrawRanges`, `Graphics.DirectionalCulling`, default on). Submitted terrain triangles fell 42% (587k to 341k) but terrain GPU time only 6%, so the terrain pass is not vertex-bound. Turning specular off changed nothing, a quarter of the pixels did not make it cheaper, and the alpha-test discard costs about 0.3 ms; what the rest is remains unknown. D3D11 path written, untested.
 
 [x] Max FPS at its maximum (360) is unlimited: the render thread neither sleeps nor spins between frames (`Application::FPS_UNLIMITED`); the slider reads "Unlimited" there. No measurable FPS change on the dev machine (194 vs 196), which is GPU-bound. An unfocused or unhovered window still drops to 5 FPS.
+
+[x] Absorption hearts: extra gold hearts above the health row, from the local player's entity metadata (index 17 in 26.1, found from the join packet; the usual index 15 was wrong). The metadata walker now skips particle options (an effect's swirl comes before the absorption entry in the same packet), so entries after it are read. Verified against Paper with `/effect give ... absorption`.
 
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.

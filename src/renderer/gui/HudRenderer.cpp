@@ -679,10 +679,22 @@ void HudRenderer::PlaceChatPopup(bool open)
     chatPopup.SetInsets(place);
 }
 
-void HudRenderer::BuildStatus(Element parent, int art)
+// How many heart slots there are: the maximum health's, then one per two points of absorption.
+int HudRenderer::HeartSlots(int& healthHearts) const
 {
     float maxHealth = static_cast<float>(state->attributes->GetDouble("generic.max_health", 20.0));
-    builtHearts = std::max(1, static_cast<int>(std::ceil(maxHealth * 0.5f)));
+    float absorption;
+    {
+        std::lock_guard<std::mutex> lock(state->healthMutex);
+        absorption = state->absorption;
+    }
+    healthHearts = std::max(1, static_cast<int>(std::ceil(maxHealth * 0.5f)));
+    return healthHearts + static_cast<int>(std::ceil(absorption * 0.5f));
+}
+
+void HudRenderer::BuildStatus(Element parent, int art)
+{
+    builtHearts = HeartSlots(builtHealthHearts);
 
     hearts.clear();
     for (int i = 0; i < builtHearts; i++)
@@ -691,8 +703,17 @@ void HudRenderer::BuildStatus(Element parent, int art)
         int y = -Art(ROW_OFFSET + static_cast<float>(i / ICONS_PER_ROW) * ROW_HEIGHT);
         AddSprite(parent, "heart/container.png", 9, 9, x, y, art);
         HeartIcon heart;
-        heart.full = AddSprite(parent, "heart/full.png", 9, 9, x, y, art);
-        heart.half = AddSprite(parent, "heart/half.png", 9, 9, x, y, art);
+        if (i < builtHealthHearts)
+        {
+            heart.full = AddSprite(parent, "heart/full.png", 9, 9, x, y, art);
+            heart.half = AddSprite(parent, "heart/half.png", 9, 9, x, y, art);
+        }
+        else
+        {
+            // The slots past the maximum health hold the absorption.
+            heart.absorbFull = AddSprite(parent, "heart/absorbing_full.png", 9, 9, x, y, art);
+            heart.absorbHalf = AddSprite(parent, "heart/absorbing_half.png", 9, 9, x, y, art);
+        }
         hearts.push_back(heart);
     }
 
@@ -731,19 +752,29 @@ void HudRenderer::BuildStatus(Element parent, int art)
 
 void HudRenderer::RefreshStatus()
 {
-    float health, saturation;
+    float health, saturation, absorption;
     int32_t hunger;
     {
         std::lock_guard<std::mutex> lock(state->healthMutex);
         health = state->health;
+        absorption = state->absorption;
         hunger = state->food;
         saturation = state->saturation;
     }
     for (size_t i = 0; i < hearts.size(); i++)
     {
-        float point = static_cast<float>(i * 2);
-        hearts[i].full.SetVisible(health >= point + 2.0f);
-        hearts[i].half.SetVisible(health >= point + 1.0f && health < point + 2.0f);
+        if (static_cast<int>(i) < builtHealthHearts)
+        {
+            float point = static_cast<float>(i * 2);
+            hearts[i].full.SetVisible(health >= point + 2.0f);
+            hearts[i].half.SetVisible(health >= point + 1.0f && health < point + 2.0f);
+        }
+        else
+        {
+            float point = static_cast<float>((static_cast<int>(i) - builtHealthHearts) * 2);
+            hearts[i].absorbFull.SetVisible(absorption >= point + 2.0f);
+            hearts[i].absorbHalf.SetVisible(absorption >= point + 1.0f && absorption < point + 2.0f);
+        }
     }
     for (int i = 0; i < ICONS_PER_ROW; i++)
     {
@@ -1003,9 +1034,9 @@ std::optional<std::string> HudRenderer::Update(float guiScale, const ChatBox& ch
     height = extent.height;
     canvas->SetSize(width, height);
 
-    float maxHealth = static_cast<float>(state->attributes->GetDouble("generic.max_health", 20.0));
-    int heartCount = std::max(1, static_cast<int>(std::ceil(maxHealth * 0.5f)));
-    if (newScale != scale || resized || heartCount != builtHearts)
+    int healthHearts = 0;
+    int heartCount = HeartSlots(healthHearts);
+    if (newScale != scale || resized || heartCount != builtHearts || healthHearts != builtHealthHearts)
     {
         scale = newScale;
         Build();

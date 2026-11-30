@@ -50,6 +50,7 @@
 #include <optional>
 #include <sstream>
 #include <unordered_set>
+#include <fstream>
 
 namespace Volcano {
 
@@ -625,6 +626,7 @@ struct PlayerDataUpdate {
     std::optional<uint8_t> sharedFlags; // Index 0 (Entity.DATA_SHARED_FLAGS_ID).
     std::optional<int32_t> pose;        // Index 6 (Entity.DATA_POSE), Pose ordinal.
     std::optional<float> health;        // Index 9 (LivingEntity.DATA_HEALTH_ID).
+    std::optional<float> absorption;    // Index 17 in 26.1 (Player's additional hearts).
     std::optional<int32_t> itemId;      // Index 8, item stack (ItemEntity.DATA_ITEM).
     std::optional<int32_t> mapId;       // Index 8's stack, when it is a filled map (an item frame's DATA_ITEM): -1 for other items.
 };
@@ -637,9 +639,58 @@ struct PlayerDataUpdate {
 // fixed shape to skip (particles, profiles, ...) ends the walk early -
 // entries arrive in index order and the ones read here come first, so that
 // only ever loses fields this doesn't track.
+// Which particle types (by their protocol id) carry no data, so one can be skipped by its id alone, and the id of
+// the ones whose data is a single int color (an effect's swirl). Read once from minecraft-data.
+struct ParticleShapes {
+    std::unordered_set<int32_t> noData;
+    std::unordered_set<int32_t> colored;
+};
+
+const ParticleShapes& GetParticleShapes()
+{
+    static const ParticleShapes shapes = []
+    {
+        ParticleShapes result;
+        std::ifstream file("resources/minecraft-data/data/pc/26.1/particles.json");
+        if (!file) return result;
+        nlohmann::json list = nlohmann::json::parse(file, nullptr, false);
+        if (!list.is_array()) return result;
+        // The particles whose options hold more than a color (blocks, items, dust, trails...) end the walk instead.
+        static const std::unordered_set<std::string> withData = {
+            "block", "block_marker", "dust", "dust_color_transition", "falling_dust", "item", "vibration", "sculk_charge",
+            "shriek", "dragon_breath", "effect", "instant_effect", "trail", "block_crumble", "dust_pillar", "entity_effect",
+            "tinted_leaves" };
+        for (const nlohmann::json& entry : list)
+        {
+            if (!entry.contains("id") || !entry.contains("name")) continue;
+            const int32_t id = entry["id"].get<int32_t>();
+            const std::string name = entry["name"].get<std::string>();
+            if (name == "entity_effect" || name == "tinted_leaves") result.colored.insert(id);
+            else if (!withData.contains(name)) result.noData.insert(id);
+        }
+        return result;
+    }();
+    return shapes;
+}
+
+// Skips one particle option (its type id and data). False for a type whose data isn't known here.
+bool SkipParticle(PacketReader& reader)
+{
+    const ParticleShapes& shapes = GetParticleShapes();
+    const int32_t id = reader.ReadVarInt();
+    if (shapes.noData.contains(id)) return true;
+    if (shapes.colored.contains(id))
+    {
+        reader.Skip(4);
+        return true;
+    }
+    return false;
+}
+
 PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
 {
-    constexpr uint8_t SHARED_FLAGS_INDEX = 0, POSE_INDEX = 6, ITEM_INDEX = 8, HEALTH_INDEX = 9, END_OF_DATA = 0xFF;
+    constexpr uint8_t SHARED_FLAGS_INDEX = 0, POSE_INDEX = 6, ITEM_INDEX = 8, HEALTH_INDEX = 9, ABSORPTION_INDEX = 17,
+        END_OF_DATA = 0xFF;
     PlayerDataUpdate update;
 
     for (;;) {
@@ -656,6 +707,7 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
         case 3: { // float
             float value = reader.ReadFloat();
             if (index == HEALTH_INDEX) update.health = value;
+            else if (index == ABSORPTION_INDEX) update.absorption = value;
             break;
         }
         case 20: // pose
@@ -684,6 +736,16 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
             if (!slot.complete) return update;
             break;
         }
+        case 16: if (!SkipParticle(reader)) return update; break; // particle
+        case 17: // particles: a list, as an effect's swirl
+        {
+            int32_t count = reader.ReadVarInt();
+            for (int32_t i = 0; i < count; i++)
+            {
+                if (!SkipParticle(reader)) return update;
+            }
+            break;
+        }
         case 8: reader.ReadBool(); break;
         case 9: reader.Skip(12); break; // rotations: 3x f32
         case 10: reader.Skip(8); break; // block_pos: packed i64
@@ -693,7 +755,7 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
         case 39: reader.Skip(12); break; // vector3: 3x f32
         case 40: reader.Skip(16); break; // quaternion: 4x f32
         default:
-            return update; // particle(s), global pos, painting variant, profile
+            return update; // global pos, painting variant, profile, and the like
         }
     }
     return update;
@@ -2525,9 +2587,16 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         }
                     }
                 }
-                if (!isPlayer && !isItem && !isFrame) continue;
+                // Our own metadata: only the absorption is used (the health comes in Set Health).
+                const bool isLocal = static_cast<int32_t>(entityId) == state->localEntityId.load();
+                if (!isPlayer && !isItem && !isFrame && !isLocal) continue;
 
                 PlayerDataUpdate update = ReadPlayerEntityData(reader);
+                if (isLocal && update.absorption)
+                {
+                    std::lock_guard<std::mutex> lock(state->healthMutex);
+                    state->absorption = std::max(0.0f, *update.absorption);
+                }
 
                 std::lock_guard lock(state->entitiesMutex);
                 if (isFrame)
