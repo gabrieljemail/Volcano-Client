@@ -1,5 +1,7 @@
 #include "Config.hpp"
 #include "Logger.hpp"
+#include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <sstream>
 #include <type_traits>
@@ -65,6 +67,33 @@ bool ExtractMatching(const nlohmann::json& node, const ConfigValue& fallback, Co
     }, fallback);
 }
 
+// Reads raw command-line text as whichever alternative fallback holds; false if it doesn't fit.
+bool ParseOverride(const std::string& raw, const ConfigValue& fallback, ConfigValue& out)
+{
+    if (std::holds_alternative<std::string>(fallback))
+    {
+        out = raw;
+        return true;
+    }
+    if (std::holds_alternative<bool>(fallback))
+    {
+        std::string text = raw;
+        std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (text == "true" || text == "1" || text == "yes" || text == "on") { out = true; return true; }
+        if (text == "false" || text == "0" || text == "no" || text == "off") { out = false; return true; }
+        return false;
+    }
+    if (raw.empty() || !std::all_of(raw.begin(), raw.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) return false;
+    try {
+        unsigned long long number = std::stoull(raw);
+        if (number > UINT32_MAX) return false;
+        out = static_cast<uint32_t>(number);
+        return true;
+    } catch (const std::exception&) {
+        return false;
+    }
+}
+
 } // namespace
 
 const nlohmann::json* Config::Find(const nlohmann::json& root, const std::string& key)
@@ -90,9 +119,9 @@ void Config::Assign(nlohmann::json& root, const std::string& key, nlohmann::json
     (*node)[segments.back()] = std::move(value);
 }
 
-void Config::Load()
+void Config::Load(const std::string& settingsFile)
 {
-    path = ExecutableDirectory() + "/settings.json";
+    path = settingsFile.empty() ? ExecutableDirectory() + "/settings.json" : settingsFile;
 
     std::ifstream file(path);
     fresh = !file.is_open();
@@ -121,8 +150,30 @@ void Config::Save() const
     file << data.dump(4);
 }
 
+bool Config::AddOverride(const std::string& key, const std::string& rawValue)
+{
+    if (key.empty()) return false;
+    std::lock_guard<std::mutex> lock(overrideMutex);
+    overrides[key] = rawValue;
+    hasOverrides.store(true);
+    return true;
+}
+
 ConfigValue Config::Get(const std::string& key, const ConfigValue& fallback)
 {
+    if (hasOverrides.load())
+    {
+        std::lock_guard<std::mutex> lock(overrideMutex);
+        auto found = overrides.find(key);
+        if (found != overrides.end())
+        {
+            ConfigValue value;
+            if (ParseOverride(found->second, fallback, value)) return value;
+            Log::Error("[CONFIG] Command-line value \"" + found->second + "\" doesn't fit setting " + key + "; using the file's.");
+            overrides.erase(found); // Said once.
+        }
+    }
+
     const nlohmann::json* node = Find(data, key);
     ConfigValue value;
     if (node != nullptr && ExtractMatching(*node, fallback, value)) return value;
@@ -135,6 +186,11 @@ ConfigValue Config::Get(const std::string& key, const ConfigValue& fallback)
 
 void Config::Set(const std::string& key, const ConfigValue& value)
 {
+    if (hasOverrides.load())
+    {
+        std::lock_guard<std::mutex> lock(overrideMutex);
+        overrides.erase(key); // A change made in the game beats the command line.
+    }
     Assign(data, key, ToJson(value));
     Save();
     version++;

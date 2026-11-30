@@ -4,7 +4,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 #include <variant>
 #include <vector>
 #include <nlohmann/json.hpp>
@@ -26,7 +28,15 @@ public:
     // settings.json gets that key) the first time something calls Get() for
     // it. Also registers this instance as Active() - exactly one Config
     // exists for the process.
-    void Load();
+    // `settingsFile` replaces the default location (the command line's -s); the same directory then also serves
+    // ResolvePath.
+    void Load(const std::string& settingsFile = {});
+
+    // Makes Get(key, ...) return `rawValue` (read as the type the caller asks for) instead of what the file holds,
+    // for this run only: nothing is written to settings.json for it. A later Set() of the same key drops the
+    // override, so a change made in the game wins. Call before other threads start reading. False (and no
+    // override) if the key is empty.
+    bool AddOverride(const std::string& key, const std::string& rawValue);
 
     // Writes the current settings back to settings.json.
     void Save() const;
@@ -73,6 +83,11 @@ public:
 private:
     static const nlohmann::json* Find(const nlohmann::json& root, const std::string& key);
     static void Assign(nlohmann::json& root, const std::string& key, nlohmann::json value);
+
+    // Command-line overrides by key. Get() reads it from any thread and Set() erases from it, so it has its own lock.
+    std::atomic<bool> hasOverrides{false}; // Set by AddOverride, never cleared: lets Get() skip the lock when there are none.
+    std::mutex overrideMutex;
+    std::unordered_map<std::string, std::string> overrides;
 
     nlohmann::json data = nlohmann::json::object();
     std::string path;

@@ -17,6 +17,13 @@ No launcher is necessary, and you'll be happy to know that your resource packs w
 - **To use a 26.2+ resource pack:** Copy the ZIP file (or folder) to the `resourcepacks` folder next to the game. To use it, launch the client, go to Settings, then \[Resource Packs\], and add it. Packs higher in the list win over lower ones, and the game's own assets always sit at the bottom.
 - **Using mods:** Unfortunately, your Minecraft mods won't work for Volcano. However, Volcano is still moddable. If there is a mod you want to install, download its .dll (or .so) file and put it in `<YOUR_VOLCANO_INSTALL>/mods`. **BE CAREFUL WITH MODS, malicious ones can harm your computer, steal information, give you a virus, or eat your pet rock.**
 - **Singleplayer:** If you came back here because you found the text that shows up while your world takes forever to load and thought it was scary, it's okay! That text is the server log, and that tells you what it's doing. Minecraft doesn't use a dedicated server like Volcano, so it doesn't show you any logs; but Volcano shows you these logs in case something goes wrong and you need to know what the server was doing.
+- **Launch options:** Each option has a short (Unix-style) and a long (Windows-style) spelling, case-insensitive:
+  - `-o` / `-Key "Graphics.TargetFPS=360"`: override a setting for this run only (not saved to `settings.json`; repeatable).
+  - `-s` / `-SettingsFile "settings.json"`: use another settings file.
+  - `-j` / `-AutoJoin "server:host[:port]"`: connect to a server as soon as the main menu is up.
+  - `-r` / `-Renderer Vulkan`: pick the graphics backend (`Vulkan` or `Direct3D 11`).
+
+    `VolcanoClient -o "Graphics.TargetFPS=360" -s "settings.json" -j "server:example.com" -r Vulkan`
 
 ## Modders
 A Volcano mod is a native library (a `.dll` on Windows, a `.so` on Linux) that the client loads from the `mods` folder at startup. Mods are written in C++20. They can listen for events, add HUD widgets, react to network packets and sounds, read and write config, register key bindings and add render passes.
