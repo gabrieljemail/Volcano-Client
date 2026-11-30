@@ -436,7 +436,7 @@ int main(int argc, char** argv)
     uint16_t devServerPort = static_cast<uint16_t>(std::get<uint32_t>(state.config->Get("Network.DevServerPort", uint32_t{25565})));
     auto* addressInput = new Volcano::GUI::TextInput(
         "Server Address",
-        std::get<std::string>(state.config->Get("Network.DevServerHost", std::string("108.197.182.119"))) + ":" + std::to_string(devServerPort));
+        std::get<std::string>(state.config->Get("Network.DevServerHost", std::string("localhost"))) + ":" + std::to_string(devServerPort));
     auto* connectButton = new Volcano::GUI::Button("Connect");
 
     // Shown above the form after a disconnect (see the polling loop below);

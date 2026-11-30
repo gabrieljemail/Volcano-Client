@@ -8,7 +8,7 @@
 #include "../src/network/NetworkClient.hpp"
 int main(int argc, char** argv)
 {
-    std::string host = argc > 1 ? argv[1] : "108.197.182.119";
+    std::string host = argc > 1 ? argv[1] : "localhost";
     uint16_t port = static_cast<uint16_t>(argc > 2 ? std::stoi(argv[2]) : 25565);
     std::string username = argc > 3 ? argv[3] : "NetDiag";
 
