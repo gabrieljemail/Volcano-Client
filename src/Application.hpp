@@ -700,9 +700,12 @@ public:
     // point at it. Must run before anything below reads a setting through
     // state->config - in particular before VulkanInit's Init(), which needs
     // Window.Width/Height.
-    void LoadSettings()
+    // `settingsFile` and `overrides` come from the command line (see LaunchOptions).
+    void LoadSettings(const std::string& settingsFile = {},
+        const std::vector<std::pair<std::string, std::string>>& overrides = {})
     {
-        configStorage.Load();
+        configStorage.Load(settingsFile);
+        for (const auto& [key, value] : overrides) configStorage.AddOverride(key, value);
         config = &configStorage;
 
         // A first run starts from settings a modest GPU and CPU can keep up with; the player raises them in Settings.
