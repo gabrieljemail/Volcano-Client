@@ -23,6 +23,7 @@ Remaining work, roughly in milestone order. **(M2)** marks what milestone 2 need
   * Ship the dependent DLLs (OpenSSL, `pincel.dll`, OpenAL, GLFW if dynamic) and the VC++ runtime: the build uses the dynamic CRT, so bundle the redistributable or switch `CMAKE_MSVC_RUNTIME_LIBRARY` to static.
   * Handle a missing Vulkan driver (`vulkan-1.dll` / no suitable GPU) with a dialog instead of a crash.
   * Sign the installer, the exe and the DLLs, with a timestamp (SmartScreen reputation).
+  * Update check (done, inactive): `src/UpdateChecker.*` reads `UPDATE_INFO_URL` once at startup (background thread; setting `Updates.CheckForUpdates`) and the main menu shows an "Update available" banner that opens `UPDATE_DOWNLOAD_URL`. Both constants are empty until real addresses exist, which disables the check. The version comes from CMake `VOLCANO_VERSION` (CI passes the tag); CI uploads `latest.json` beside the installer on tag builds. Not tested live. Next: one-click installer update with a hash, then a pinned Ed25519 signature on `latest.json`.
   * Test the whole first run on a clean VM: consent dialog, Mojang and minecraft-data download, Java download, create world, play, uninstall (user data is kept).
   * Offline play and slow or blocked networks: downloads should resume and report errors in a dialog.
 

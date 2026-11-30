@@ -9,6 +9,7 @@
 #include <stop_token>
 #include <GLFW/glfw3.h>
 #include "CrashReporter.hpp"
+#include "UpdateChecker.hpp"
 #include "ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -531,6 +532,7 @@ int main(int argc, char** argv)
 
     mainMenuScreen = Volcano::GUI::CreateMainMenuScreen(&state, singleplayerScreen, serverListScreen, settingsScreen);
     mainMenuForWorlds = mainMenuScreen;
+    Volcano::UpdateChecker::Start();
 
     // Pause menu (Esc in a world). Servers and Disconnect both leave the
     // current session the same way

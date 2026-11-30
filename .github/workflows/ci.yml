@@ -91,13 +91,20 @@ jobs:
           cmake --build Pincel --target pincel
 
       # GLFW, ZLIB, Asio and OpenAL are downloaded and built by cmake/Dependencies.cmake (VOLCANO_LIBS_DIR is empty here).
+      # A tag build (v1.2.3) is compiled with that version, so its update check compares against the right number.
       - name: Configure the client
         shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
+          $versionArg = @()
+          if ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -match '^v(\d+\.\d+\.\d+)') { $versionArg = @("-DVOLCANO_VERSION=$($Matches[1])") }
           cmake -S volcano-client -B volcano-client/build -G Ninja `
             -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} `
             -DCMAKE_CXX_COMPILER="C:/Program Files/LLVM/bin/clang++.exe" `
-            -DVOLCANO_LIBS_DIR=
+            -DVOLCANO_LIBS_DIR= `
+            @versionArg
 
       # -k 0 keeps going after an error, so one run lists every one.
       - name: Build the client
@@ -153,13 +160,26 @@ jobs:
           & $makensis "/DVERSION=$version" "/DDIST_DIR=$dist" volcano-client/installer/VolcanoClient.nsi
           if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
 
+      # The file the client's update check reads (UPDATE_INFO_URL in src/UpdateChecker.hpp): upload it next to the installer.
+      - name: Write latest.json
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $version = $env:REF_NAME.TrimStart('v')
+          $json = [ordered]@{ version = $version; notes = "Volcano Client $version" } | ConvertTo-Json
+          Set-Content -Path volcano-client/installer/latest.json -Value $json -Encoding utf8
+
       # Signing would go here, between building the installer and uploading it (SignPath).
       - name: Upload the installer
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: VolcanoClient-installer
-          path: volcano-client/installer/Volcano-Client-Install-Win64.exe
+          path: |
+            volcano-client/installer/Volcano-Client-Install-Win64.exe
+            volcano-client/installer/latest.json
           if-no-files-found: error
           retention-days: 30
 

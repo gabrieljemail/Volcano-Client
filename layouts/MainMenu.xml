@@ -34,6 +34,10 @@
 			<Text fontWeight="semibold" fontSize="24">Settings</Text>
 		</Button>
 	</Column>
+	<!-- Shown by code when a newer version has been published; clicking it opens the download page. -->
+	<Button id="updateBanner" visible="false" background="#2b2b2b" cornerRadius="8" padding="8 12 8 12" anchor:centerX="screen" anchor:bottom="screen" margin="0 0 16 0" gap="8" alignItems="center">
+		<Text id="updateText" fontWeight="semibold" fontSize="20" foreground="#ffb347">Update available</Text>
+	</Button>
 	<!-- Black over everything at startup: the splash screen fades out into it, and it fades away over the panorama. Shown by code, once. -->
 	<Stack id="curtain" visible="false" dock="fill" dock:to="screen" background="#000000" pointerEvents="none"/>
 </Canvas>

@@ -23,6 +23,10 @@ endif()
 
 project(VolcanoClient LANGUAGES CXX)
 
+# The version the update check compares with the published one (src/UpdateChecker.hpp). A release build passes the tag.
+set(VOLCANO_VERSION "0.7.14" CACHE STRING "Client version, major.minor.patch")
+add_compile_definitions(VOLCANO_VERSION="${VOLCANO_VERSION}")
+
 # The exe's own icon and version info (a resource script); Windows only.
 if(WIN32)
     # rc.exe isn't on PATH in a plain shell: look in the portable Windows SDK, then for LLVM's llvm-rc.
