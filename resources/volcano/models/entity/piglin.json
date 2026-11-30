@@ -1,0 +1,264 @@
+{
+    "_comment": "PiglinModel.createMesh, 64x64 (piglin, piglin_brute and zombified_piglin share it). Head is 10 wide with a snout, two tusks and two ears (rotated 30 degrees about Z); the left arm and leg have their own UVs (32,48) and (16,48).",
+    "textureWidth": 64,
+    "textureHeight": 64,
+    "boxes": [
+        {
+            "name": "head",
+            "origin": [
+                -5,
+                -8,
+                -4
+            ],
+            "size": [
+                10,
+                8,
+                8
+            ],
+            "uv": [
+                0,
+                0
+            ],
+            "pivot": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "name": "snout",
+            "part": "head",
+            "origin": [
+                -2,
+                -4,
+                -5
+            ],
+            "size": [
+                4,
+                4,
+                1
+            ],
+            "uv": [
+                31,
+                1
+            ],
+            "pivot": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "name": "left_tusk",
+            "part": "head",
+            "origin": [
+                2,
+                -2,
+                -5
+            ],
+            "size": [
+                1,
+                2,
+                1
+            ],
+            "uv": [
+                2,
+                0
+            ],
+            "pivot": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "name": "right_tusk",
+            "part": "head",
+            "origin": [
+                -3,
+                -2,
+                -5
+            ],
+            "size": [
+                1,
+                2,
+                1
+            ],
+            "uv": [
+                2,
+                4
+            ],
+            "pivot": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "name": "left_ear",
+            "part": "head",
+            "origin": [
+                0,
+                0,
+                -2
+            ],
+            "size": [
+                1,
+                5,
+                4
+            ],
+            "uv": [
+                51,
+                6
+            ],
+            "pivot": [
+                4.5,
+                -6,
+                0
+            ],
+            "rotation": [
+                0,
+                0,
+                -30
+            ]
+        },
+        {
+            "name": "right_ear",
+            "part": "head",
+            "origin": [
+                -1,
+                0,
+                -2
+            ],
+            "size": [
+                1,
+                5,
+                4
+            ],
+            "uv": [
+                39,
+                6
+            ],
+            "pivot": [
+                -4.5,
+                -6,
+                0
+            ],
+            "rotation": [
+                0,
+                0,
+                30
+            ]
+        },
+        {
+            "name": "body",
+            "origin": [
+                -4,
+                0,
+                -2
+            ],
+            "size": [
+                8,
+                12,
+                4
+            ],
+            "uv": [
+                16,
+                16
+            ],
+            "pivot": [
+                0,
+                0,
+                0
+            ]
+        },
+        {
+            "name": "right_arm",
+            "origin": [
+                -3,
+                -2,
+                -2
+            ],
+            "size": [
+                4,
+                12,
+                4
+            ],
+            "uv": [
+                40,
+                16
+            ],
+            "pivot": [
+                -5,
+                2,
+                0
+            ]
+        },
+        {
+            "name": "left_arm",
+            "origin": [
+                -1,
+                -2,
+                -2
+            ],
+            "size": [
+                4,
+                12,
+                4
+            ],
+            "uv": [
+                32,
+                48
+            ],
+            "pivot": [
+                5,
+                2,
+                0
+            ]
+        },
+        {
+            "name": "right_leg",
+            "origin": [
+                -2,
+                0,
+                -2
+            ],
+            "size": [
+                4,
+                12,
+                4
+            ],
+            "uv": [
+                0,
+                16
+            ],
+            "pivot": [
+                -1.9,
+                12,
+                0
+            ]
+        },
+        {
+            "name": "left_leg",
+            "origin": [
+                -2,
+                0,
+                -2
+            ],
+            "size": [
+                4,
+                12,
+                4
+            ],
+            "uv": [
+                16,
+                48
+            ],
+            "pivot": [
+                1.9,
+                12,
+                0
+            ]
+        }
+    ]
+}
