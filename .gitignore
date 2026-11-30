@@ -51,6 +51,8 @@ CMakeCache.txt
 /resources/shaderpacks
 /resources/*.zip
 /java
+# The website has its own repository (GitHub Pages).
+/website/
 settings.json
 # The settings screen's names and descriptions, not the user's settings.
 !/resources/volcano/settings.json

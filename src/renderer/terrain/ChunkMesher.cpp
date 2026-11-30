@@ -352,6 +352,10 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
                 Block b = GetBlockAcrossChunks(chunk, world, x[0] + q[0], x[1] + q[1], x[2] + q[2]);
                 bool aOpaque = a.isOpaque();
                 bool bOpaque = b.isOpaque();
+                // Which side owns the face between them: the solid one, and when both are solid, the one that isn't
+                // cut out (leaves don't hide what is next to them, but are hidden by it).
+                bool aOwns = aOpaque && (!bOpaque || (b.cutout && !a.cutout));
+                bool bOwns = bOpaque && (!aOpaque || (a.cutout && !b.cutout));
 
                 // The sweep also visits the planes on this section's/chunk's
                 // own outer boundary, where one of the two blocks is outside
@@ -360,21 +364,21 @@ static void GreedyMeshAxis(const Chunk& chunk, const World& world, int axis, int
                 bool aOutside = x[axis] < rangeStart[axis];
                 bool bOutside = x[axis] + 1 >= rangeEnd[axis];
 
-                if (aOpaque == bOpaque || (aOpaque && aOutside) || (bOpaque && bOutside)) {
+                if (aOwns == bOwns || (aOwns && aOutside) || (bOwns && bOutside)) {
                     mask[n] = {};
                 } else {
                     // Air-side block of the face: b when a is the solid one, else a.
-                    int pn = aOpaque ? x[axis] + 1 : x[axis];
+                    int pn = aOwns ? x[axis] + 1 : x[axis];
                     mask[n] = {};
-                    mask[n].type = aOpaque ? a.visualId : b.visualId;
-                    mask[n].normal = aOpaque ? 1 : -1;
+                    mask[n].type = aOwns ? a.visualId : b.visualId;
+                    mask[n].normal = aOwns ? 1 : -1;
                     ComputeCornerShading(chunk, world, u, v, axis, x[u], x[v], pn, smoothLighting, mask[n]);
 
                     // The solid block owns the face, so it is the one whose biome colors it.
                     const FaceTexture& faceTexture = tintContext.Face(mask[n].type, FaceIndexFor(axis, mask[n].normal));
                     if (faceTexture.tint != TintSource::None) {
                         int solidPos[3] = { x[0], x[1], x[2] };
-                        if (!aOpaque) { solidPos[0] += q[0]; solidPos[1] += q[1]; solidPos[2] += q[2]; }
+                        if (!aOwns) { solidPos[0] += q[0]; solidPos[1] += q[1]; solidPos[2] += q[2]; }
                         mask[n].tint = tintContext.Color(faceTexture, solidPos[0], solidPos[1], solidPos[2]);
                     }
                 }

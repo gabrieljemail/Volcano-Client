@@ -46,6 +46,7 @@ constexpr const char* ART = "assets/minecraft/textures/gui/";
 
 constexpr Color LABEL_COLOR{ 64, 64, 64 }; // Vanilla's, on the light panel.
 constexpr Color NO_SHADOW{ 0, 0, 0, 0.0f }; // Dark text gets no shadow, which would only muddy it.
+constexpr Color DRAG_SHADE{ 255, 255, 255, 0.5f }; // Over the slots a drag has crossed, vanilla's 0x80ffffff.
 
 // Where each slot of the open window goes, in texture pixels: the top-left of the 16x16 item area,
 // relative to the panel (its art already has the slot frames drawn).
@@ -171,6 +172,16 @@ struct InventoryView {
     std::vector<uint8_t> playerPixels;
     int32_t lastClickSlot = INT_MIN; // For double clicks: the slot of the last left click and when it happened.
     double lastClickTime = -1.0;
+    Element panel;           // The window itself: a click outside its rectangle drops the cursor stack.
+
+    // A drag of the carried stack across slots, to spread it. `type` is the mouse button's number (0 left, 1 right,
+    // 2 middle), which is also the click pattern the server expects.
+    struct SpreadDrag {
+        bool active = false;
+        int type = 0;
+        std::vector<int32_t> slots; // Protocol indices, in the order they were crossed.
+    };
+    SpreadDrag drag;
 };
 
 Element AddArt(Element parent, const Sprite& sprite, int left, int top)
@@ -198,6 +209,8 @@ void BuildInventory(ControlRenderer& ui, Application* state, Screen& screen, Inv
     Element panel = ui.Column().AddStack(Orientation::Vertical);
     panel.SetSize(static_cast<uint16_t>(pixels(PANEL_WIDTH)), static_cast<uint16_t>(pixels(layout.panelHeight)))
         .SetPointerEvents(PointerEvents::None);
+    view.panel = panel;
+    view.drag = InventoryView::SpreadDrag{};
 
     Sprite background = Sprite::Cached(layout.background);
     if (layout.genericRows > 0)
@@ -427,14 +440,97 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
         SendContainerClick(state, windowId, stateId, protocolIndex, button, mode, predicted.changed, cursorItem);
     };
 
-    // Which slot is under the mouse, and which was clicked, with which button.
+    // Which slot is under the mouse. By position, since a pressed element may keep Pincel's hover during a drag.
+    const Pincel::MouseInput& mouse = ui.Mouse();
     int hovered = -1;
-    bool slotClicked = false;
+    for (size_t i = 0; i < defs.size() && !std::isnan(mouse.x); i++)
+    {
+        Element::Rect rect = view.slots[i].Slot().GetRect();
+        if (mouse.x >= rect.x && mouse.x < rect.x + rect.w && mouse.y >= rect.y && mouse.y < rect.y + rect.h)
+        {
+            hovered = static_cast<int>(i);
+        }
+    }
     bool shiftHeld = ImGui::GetIO().KeyShift;
+
+    // Dragging the carried stack across slots spreads it: the left button gives each slot an even share, the right
+    // one item each, and the middle (creative) full stacks. A drag over fewer than two slots is a plain click.
+    InventoryView::SpreadDrag& drag = view.drag;
+    bool spread = false; // This frame's release spread the stack, so the click it also is gets dropped.
+    if (carriedItem.IsEmpty() || shiftHeld)
+    {
+        drag = InventoryView::SpreadDrag{};
+    }
+    else if (!drag.active && hovered >= 0)
+    {
+        for (int type = 0; type < 3; type++)
+        {
+            if (type == 2 && !state->canInstabuild.load(std::memory_order_relaxed)) break;
+            if (!ImGui::IsMouseClicked(type)) continue;
+            drag.active = true;
+            drag.type = type;
+            drag.slots.clear();
+            break;
+        }
+    }
+    if (drag.active)
+    {
+        if (ImGui::IsMouseDown(drag.type))
+        {
+            int32_t index = hovered >= 0 ? defs[static_cast<size_t>(hovered)].index : INT_MIN;
+            if (hovered >= 0 && state->inventory.CanDragInto(index, drag.slots, drag.type)) drag.slots.push_back(index);
+        }
+        else
+        {
+            if (drag.slots.size() >= 2)
+            {
+                // Start, each slot, then the end with what the spread changed.
+                int32_t windowId, stateId;
+                windowAndState(windowId, stateId);
+                uint8_t start = static_cast<uint8_t>(drag.type * 4);
+                SendContainerClick(state, windowId, stateId, -999, start, 5, {}, carriedItem);
+                for (int32_t index : drag.slots)
+                {
+                    SendContainerClick(state, windowId, stateId, index, static_cast<uint8_t>(start + 1), 5, {}, carriedItem);
+                }
+                InventoryManager::PredictedClick predicted = state->inventory.PredictQuickCraft(drag.slots, drag.type);
+                SendContainerClick(state, windowId, stateId, -999, static_cast<uint8_t>(start + 2), 5, predicted.changed,
+                    predicted.carried);
+                spread = true;
+            }
+            drag = InventoryView::SpreadDrag{};
+        }
+    }
+
+    // While dragging over two or more slots, they show what the spread would leave, and are shaded like vanilla's.
+    ItemStack shownCarried = carriedItem;
+    if (drag.active && drag.slots.size() >= 2)
+    {
+        InventoryManager::DragPreview preview = state->inventory.PreviewQuickCraft(drag.slots, drag.type);
+        if (preview.valid)
+        {
+            shownCarried = preview.carried;
+            for (const auto& [index, stack] : preview.stacks)
+            {
+                for (size_t i = 0; i < defs.size(); i++)
+                {
+                    if (defs[i].index == index) view.slots[i].Set(stack);
+                }
+            }
+        }
+    }
+    for (size_t i = 0; i < defs.size(); i++)
+    {
+        bool shaded = drag.active
+            && std::find(drag.slots.begin(), drag.slots.end(), defs[i].index) != drag.slots.end();
+        view.slots[i].Slot().SetBackground(shaded ? DRAG_SHADE : Color{ 0, 0, 0, 0.0f });
+    }
+
+    // Which slot was clicked, with which button.
+    bool slotClicked = spread;
     for (size_t i = 0; i < defs.size(); i++)
     {
         Element slot = view.slots[i].Slot();
-        if (slot.IsHovered()) hovered = static_cast<int>(i);
 
         for (uint8_t button : { Pincel::MouseButton::Left, Pincel::MouseButton::Right })
         {
@@ -453,11 +549,14 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
         }
     }
 
-    // A click on nothing drops what is on the cursor.
+    // A click outside the window drops what is on the cursor. Inside it, between the slots, nothing happens.
+    Element::Rect window = view.panel.GetRect();
+    bool outside = !std::isnan(mouse.x)
+        && (mouse.x < window.x || mouse.x >= window.x + window.w || mouse.y < window.y || mouse.y >= window.y + window.h);
     Element backdrop = ui.Backdrop();
     for (uint8_t button : { Pincel::MouseButton::Left, Pincel::MouseButton::Right })
     {
-        if (slotClicked || carriedItem.IsEmpty() || !backdrop.WasClicked(button)) continue;
+        if (slotClicked || !outside || carriedItem.IsEmpty() || !backdrop.WasClicked(button)) continue;
         slotClicked = true;
         uint8_t protocolButton = button == Pincel::MouseButton::Right ? 1 : 0;
 
@@ -497,9 +596,8 @@ void UpdateInventory(ControlRenderer& ui, Application* state, Screen& screen, In
     }
 
     // The carried stack follows the cursor.
-    const Pincel::MouseInput& mouse = ui.Mouse();
-    view.carried.Set(carriedItem);
-    view.cursor.SetVisible(!carriedItem.IsEmpty() && !std::isnan(mouse.x));
+    view.carried.Set(shownCarried);
+    view.cursor.SetVisible(!shownCarried.IsEmpty() && !std::isnan(mouse.x));
     if (!std::isnan(mouse.x))
     {
         Pincel::Insets at;

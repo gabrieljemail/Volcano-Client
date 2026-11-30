@@ -316,9 +316,28 @@ struct FluidCell {
     bool solid = false;
 };
 
+// The water in a block that holds it (waterlogged, seagrass, kelp): a still source, like vanilla's 8/9 surface.
+static constexpr float HELD_WATER_HEIGHT = 8.0f / 9.0f;
+
+static const BlockRegistry::NonCubeVisual& HeldWaterVisual() {
+    static const BlockRegistry::NonCubeVisual visual = [] {
+        BlockRegistry::NonCubeVisual water;
+        water.shape = BlockRegistry::NonCubeShape::Liquid;
+        water.fluidKind = 1;
+        water.fluidHeight = HELD_WATER_HEIGHT;
+        return water;
+    }();
+    return visual;
+}
+
 static FluidCell FluidAt(const Chunk& chunk, const World& world, int x, int y, int z) {
     Block block = GetBlockAcrossChunks(chunk, world, x, y, z);
     FluidCell cell;
+    if (block.holdsWater) {
+        cell.kind = 1;
+        cell.height = HELD_WATER_HEIGHT;
+        return cell;
+    }
     if (block.nonCubeVisualId != 0) {
         const BlockRegistry::NonCubeVisual& visual = BlockRegistry::GetNonCubeVisual(block.nonCubeVisualId);
         if (visual.shape == BlockRegistry::NonCubeShape::Liquid) {
@@ -683,15 +702,21 @@ NonCubicMesher::ChunkMeshes NonCubicMesher::MeshChunkSection(const Chunk& chunk,
         for (int z = 0; z < CHUNK_SIZE_Z; z++) {
             for (int x = 0; x < CHUNK_SIZE_X; x++) {
                 Block block = chunk.getBlock(x, y, z);
-                if (block.nonCubeVisualId == 0) continue;
-
-                const BlockRegistry::NonCubeVisual& visual = BlockRegistry::GetNonCubeVisual(block.nonCubeVisualId);
                 // blockOrigin.y is section-relative (0-15), matching the
                 // model matrix's own translation to this section's Y origin
                 // below - bx/by/bz passed to the Mesh* helpers below stay
                 // absolute chunk-local (their own neighbor lookups need the
                 // real coordinate), only the vertex-position base changes.
                 glm::vec3 blockOrigin(static_cast<float>(x), static_cast<float>(y - yMin), static_cast<float>(z));
+
+                // The water in a waterlogged block, seagrass or kelp passes through its model.
+                if (block.holdsWater) {
+                    MeshFluid(HeldWaterVisual(), chunk, world, x, y, z, blockOrigin, textureManager, translucentVertices,
+                        translucentIndices, flatWater);
+                }
+                if (block.nonCubeVisualId == 0) continue;
+
+                const BlockRegistry::NonCubeVisual& visual = BlockRegistry::GetNonCubeVisual(block.nonCubeVisualId);
 
                 if (visual.shape == BlockRegistry::NonCubeShape::Cross) {
                     MeshCross(visual, chunk, x, y, z, blockOrigin, textureManager, plantVertices, plantIndices);

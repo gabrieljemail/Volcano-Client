@@ -92,6 +92,7 @@ Section "Volcano Client" SecMain
   File "${ROOT}resources\splash-screen.png"
   File "${ROOT}resources\logo.png"          ; window + menu-screen logo
   File "${ROOT}resources\logo_large.png"    ; main menu layout logo
+  File "${ROOT}resources\cursor.png"        ; the menu mouse cursor
   File "${ROOT}resources\commands.json"     ; chat command descriptions
 
   ; Pincel XML screen layouts (layouts\*.xml), loaded at runtime by relative path. The generated *Layout.hpp
@@ -127,6 +128,8 @@ Section "Volcano Client" SecMain
   SetOutPath "$INSTDIR\resources\fonts"
   File "${ROOT}resources\fonts\Minecraft.ttf"
   File "${ROOT}resources\fonts\DroidSans.ttf"
+  ; The menu font (the screens drawn by Pincel).
+  File "${ROOT}resources\fonts\Inter.ttc"
 
   ; Runtime data directories the client expects next to the exe.
   CreateDirectory "$INSTDIR\mods"

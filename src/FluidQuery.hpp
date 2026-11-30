@@ -70,6 +70,13 @@ private:
     {
         Cell cell;
         Block block = world->GetBlock(x, y, z);
+        // Waterlogged blocks, seagrass and kelp are water too, as they are drawn.
+        if (block.holdsWater)
+        {
+            cell.kind = WATER;
+            cell.height = 8.0f / 9.0f;
+            return cell;
+        }
         if (block.nonCubeVisualId == 0) return cell;
         const BlockRegistry::NonCubeVisual& visual = BlockRegistry::GetNonCubeVisual(block.nonCubeVisualId);
         if (visual.shape != BlockRegistry::NonCubeShape::Liquid) return cell;

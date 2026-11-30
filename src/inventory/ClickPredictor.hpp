@@ -310,6 +310,92 @@ inline bool PickupAll(Window& window, int32_t slotIndex, uint8_t button)
 
 } // namespace detail
 
+// Mode 5, dragging the carried stack across slots. `type` is the button
+// pattern: 0 left (an even share each), 1 right (one each), 2 middle (full
+// stacks, creative only). The packets are a start at OUTSIDE, an add for
+// each slot, and an end at OUTSIDE, with buttons type * 4 + 0, 1 and 2.
+
+// Vanilla's canItemQuickReplace: an empty slot, or one holding the same item
+// with room (counting the carried stack too unless `sizeMatters`).
+inline bool CanQuickReplace(const Window& window, const ItemStack& slot, const ItemStack& item, bool sizeMatters)
+{
+    if (slot.IsEmpty()) return true;
+    if (!detail::Same(slot, item)) return false;
+    return slot.count + (sizeMatters ? 0 : item.count) <= detail::Max(window, item);
+}
+
+// Whether the drag may take `slot` after the slots in `taken`.
+inline bool CanDragInto(const Window& window, const std::vector<int32_t>& taken, int32_t slot, int type)
+{
+    if (!detail::Valid(window, slot) || window.carried.IsEmpty()) return false;
+    if (window.rules[static_cast<size_t>(slot)] != Rule::Free) return false;
+    if (std::find(taken.begin(), taken.end(), slot) != taken.end()) return false;
+    if (type != 2 && window.carried.count <= taken.size()) return false;
+    return CanQuickReplace(window, window.slots[static_cast<size_t>(slot)], window.carried, true);
+}
+
+// What the drag would leave: `stacks` is what each of `slots` would hold, `carried` what stays on the cursor.
+struct Spread {
+    std::vector<ItemStack> stacks;
+    ItemStack carried;
+};
+
+// Vanilla's end-of-drag distribution, without changing the window.
+inline Spread SpreadCarried(const Window& window, const std::vector<int32_t>& slots, int type)
+{
+    Spread spread;
+    spread.carried = window.carried;
+    if (window.carried.IsEmpty() || slots.empty()) return spread;
+
+    int32_t limit = detail::Max(window, window.carried);
+    int32_t share = type == 0 ? window.carried.count / static_cast<int32_t>(slots.size()) : type == 1 ? 1 : limit;
+    int32_t left = window.carried.count;
+    for (int32_t index : slots)
+    {
+        ItemStack stack = detail::Valid(window, index) ? window.slots[static_cast<size_t>(index)] : ItemStack{};
+        bool takes = detail::Valid(window, index) && window.rules[static_cast<size_t>(index)] == Rule::Free
+            && CanQuickReplace(window, stack, window.carried, true)
+            && (type == 2 || window.carried.count >= slots.size());
+        if (takes)
+        {
+            int32_t before = stack.IsEmpty() ? 0 : stack.count;
+            int32_t after = std::min(share + before, limit);
+            left -= after - before;
+            stack = window.carried;
+            stack.count = static_cast<uint8_t>(after);
+        }
+        spread.stacks.push_back(stack);
+    }
+    spread.carried.count = static_cast<uint8_t>(std::clamp(left, 0, 255));
+    detail::Normalize(spread.carried);
+    return spread;
+}
+
+// Ends a drag on `window` in place. `predicted` is false (nothing changed) when there are no slots to spread over.
+inline Result QuickCraft(Window& window, const std::vector<int32_t>& slots, int type)
+{
+    Result result;
+    if (slots.empty() || window.carried.IsEmpty()) return result;
+
+    Spread spread = SpreadCarried(window, slots, type);
+    std::vector<ItemStack> before = window.slots;
+    for (size_t i = 0; i < slots.size(); i++)
+    {
+        if (detail::Valid(window, slots[i])) window.slots[static_cast<size_t>(slots[i])] = spread.stacks[i];
+    }
+    window.carried = spread.carried;
+
+    result.predicted = true;
+    for (size_t i = 0; i < window.slots.size(); i++)
+    {
+        const ItemStack& a = before[i];
+        const ItemStack& b = window.slots[i];
+        bool differs = a.IsEmpty() != b.IsEmpty() || (!a.IsEmpty() && (!detail::Same(a, b) || a.count != b.count));
+        if (differs) result.changed.push_back(static_cast<int32_t>(i));
+    }
+    return result;
+}
+
 // Runs one click on `window` in place. `predicted` is false (and the window is left as it was) when the click is not
 // one this client can resolve alone.
 inline Result Click(Window& window, int32_t slotIndex, uint8_t button, int32_t mode)

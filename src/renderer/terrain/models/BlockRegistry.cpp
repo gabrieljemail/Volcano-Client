@@ -97,6 +97,8 @@ std::vector<int32_t> g_stateIdToBreakTicks;
 std::vector<uint16_t> g_stateIdToBreakInfo;
 std::vector<BreakInfo> g_breakInfos; // Index 0 is the empty default.
 std::vector<uint8_t> g_stateIdIsCraftingTable;
+std::vector<uint8_t> g_stateIdHoldsWater; // See Block::holdsWater.
+std::vector<uint8_t> g_stateIdCutout;     // See Block::cutout.
 std::vector<uint8_t> g_stateIdEmitLight;
 std::vector<uint8_t> g_stateIdFilterLight;
 std::vector<uint8_t> g_stateIdBlockEntityKind; // 0 none, 1-3 chests, 4-15 signs by wood, 16 sugar cane (see Block.hpp).
@@ -774,6 +776,8 @@ void InitImpl() {
     g_breakInfos.clear();
     g_breakInfos.push_back(BreakInfo{});
     g_stateIdIsCraftingTable.clear();
+    g_stateIdHoldsWater.clear();
+    g_stateIdCutout.clear();
     g_nameToDefaultState.clear();
     g_nameToBlockDef.clear();
     g_maxLoadedStateId = -1;
@@ -868,7 +872,35 @@ void InitImpl() {
     g_stateIdToVisual.assign(static_cast<size_t>(maxStateId) + 1, 0);
     g_stateIdToNonCubeVisual.assign(static_cast<size_t>(maxStateId) + 1, 0);
     g_stateIdIsCraftingTable.assign(static_cast<size_t>(maxStateId) + 1, 0);
+    g_stateIdHoldsWater.assign(static_cast<size_t>(maxStateId) + 1, 0);
+    g_stateIdCutout.assign(static_cast<size_t>(maxStateId) + 1, 0);
     g_maxLoadedStateId = maxStateId;
+
+    // Leaves are drawn with the transparent texels cut out.
+    for (const BlockDef& def : blockDefs)
+    {
+        if (def.name.size() < 7 || def.name.compare(def.name.size() - 7, 7, "_leaves") != 0) continue;
+        for (int32_t stateId = def.minStateId; stateId <= def.maxStateId; stateId++)
+        {
+            g_stateIdCutout[static_cast<size_t>(stateId)] = 1;
+        }
+    }
+
+    // Blocks that hold water without being a fluid: waterlogged states, and the plants that only grow in it.
+    for (const BlockDef& def : blockDefs)
+    {
+        bool alwaysWet = def.name == "seagrass" || def.name == "tall_seagrass"
+            || def.name == "kelp" || def.name == "kelp_plant";
+        bool waterlogging = std::any_of(def.states.begin(), def.states.end(),
+            [](const StateProp& prop) { return prop.name == "waterlogged"; });
+        if (!alwaysWet && !waterlogging) continue;
+        for (int32_t stateId = def.minStateId; stateId <= def.maxStateId; stateId++)
+        {
+            bool wet = alwaysWet
+                || DecodeProps(def.states, stateId - def.minStateId)["waterlogged"] == "true";
+            if (wet) g_stateIdHoldsWater[static_cast<size_t>(stateId)] = 1;
+        }
+    }
 
     for (const BlockDef& def : blockDefs)
     {
@@ -1197,6 +1229,10 @@ Block ResolveStateIdUnlocked(int32_t stateId) {
         block.breakInfoId = g_stateIdToBreakInfo[static_cast<size_t>(stateId)];
     if (stateId >= 0 && static_cast<size_t>(stateId) < g_stateIdIsCraftingTable.size())
         block.isCraftingTable = g_stateIdIsCraftingTable[static_cast<size_t>(stateId)] != 0;
+    if (stateId >= 0 && static_cast<size_t>(stateId) < g_stateIdHoldsWater.size())
+        block.holdsWater = g_stateIdHoldsWater[static_cast<size_t>(stateId)] != 0;
+    if (stateId >= 0 && static_cast<size_t>(stateId) < g_stateIdCutout.size())
+        block.cutout = g_stateIdCutout[static_cast<size_t>(stateId)] != 0;
     if (stateId >= 0 && static_cast<size_t>(stateId) < g_stateIdEmitLight.size()) {
         block.lightEmission = g_stateIdEmitLight[static_cast<size_t>(stateId)];
         block.lightFilter = g_stateIdFilterLight[static_cast<size_t>(stateId)];

@@ -55,6 +55,7 @@ void TickThread::ThreadEntry(std::stop_token stopToken)
     // than diffing against the previous world's last report.
     glm::vec3 lastSentPosition{0.0f};
     float lastSentYaw = 0.0f;
+    double continuousYaw = 0.0; // The yaw as sent: unwrapped, like vanilla's.
     float lastSentPitch = 0.0f;
     int positionReminder = 0;
     bool lastOnGround = false;
@@ -108,16 +109,54 @@ void TickThread::ThreadEntry(std::stop_token stopToken)
                     // rather than against (0,0,0) and reports a bogus
                     // thousand-block "move" on its very first packet.
                     lastSentPosition = state->player->GetPosition();
-                    lastSentYaw = std::remainder(-state->player->camera.GetYaw(), 360.0f);
+                    continuousYaw = std::remainder(-state->player->camera.GetYaw(), 360.0f);
+                    lastSentYaw = static_cast<float>(continuousYaw);
                     lastSentPitch = -state->player->camera.GetPitch();
                     positionReminder = 0;
+                }
+
+                // The held keys and the sprint state of this tick go first, as in
+                // vanilla, where both are sent while the player's input is
+                // handled, ahead of the position the tick produced. After it,
+                // an anti-cheat applies them one tick late (the first step of
+                // every walk is then "impossible"), and sees the sprint action
+                // arrive after the movement packet.
+                // Queued (not written directly) so they stay ordered after any
+                // Attack packet the render thread already queued this tick -
+                // a sprint hit has to reach the server before the
+                // stop_sprinting it causes, or the server sees a plain hit.
+                TickLoop::MovementSnapshot movement = state->tickLoop->GetMovementSnapshot();
+                int32_t localEntityId = state->localEntityId.load();
+                uint8_t inputFlags = state->tickLoop->GetMovementInputFlags();
+                if (inputFlags != reportedInputFlags)
+                {
+                    PacketWriter writer;
+                    writer.WriteBytes(&inputFlags, 1);
+                    connection->QueuePacket(PlayC2S::PlayerInput, writer.Data());
+                    reportedInputFlags = inputFlags;
+                }
+                if (movement.sprinting != reportedSprinting && localEntityId >= 0)
+                {
+                    constexpr int32_t START_SPRINTING = 1, STOP_SPRINTING = 2;
+                    PacketWriter writer;
+                    writer.WriteVarInt(localEntityId);
+                    writer.WriteVarInt(movement.sprinting ? START_SPRINTING : STOP_SPRINTING);
+                    writer.WriteVarInt(0); // jumpBoost
+                    connection->QueuePacket(PlayC2S::PlayerCommand, writer.Data());
+                    reportedSprinting = movement.sprinting;
                 }
 
                 // The camera's yaw/pitch turn the opposite way from
                 // Minecraft's own convention (see NetworkClient.cpp's
                 // AngleByteToRadians
                 glm::vec3 position = state->player->GetPosition();
-                float yaw = std::remainder(-state->player->camera.GetYaw(), 360.0f);
+                // Vanilla's yaw never wraps: turning past 180 degrees sends 181,
+                // not -179. A wrapped yaw looks like a 358 degree flick to an
+                // anti-cheat (Grim's AimModulo360), so follow the camera by
+                // its shortest turns instead.
+                float wrappedYaw = std::remainder(-state->player->camera.GetYaw(), 360.0f);
+                continuousYaw += std::remainder(wrappedYaw - std::remainder(continuousYaw, 360.0), 360.0);
+                float yaw = static_cast<float>(continuousYaw);
                 float pitch = -state->player->camera.GetPitch();
                 bool onGround = state->tickLoop->IsGrounded();
                 bool horizontalCollision = state->tickLoop->HasHorizontalCollision();
@@ -187,38 +226,17 @@ void TickThread::ThreadEntry(std::stop_token stopToken)
                 lastOnGround = onGround;
                 lastHorizontalCollision = horizontalCollision;
 
-                // Sprint/input state, queued (not written directly, like the
-                // movement packet above) so it stays ordered after any
-                // Attack packet the render thread already queued this tick -
-                // a sprint hit has to reach the server before the
-                // stop_sprinting it causes, or the server sees a plain hit.
-                TickLoop::MovementSnapshot movement = state->tickLoop->GetMovementSnapshot();
-                int32_t localEntityId = state->localEntityId.load();
-                if (movement.sprinting != reportedSprinting && localEntityId >= 0)
-                {
-                    constexpr int32_t START_SPRINTING = 1, STOP_SPRINTING = 2;
-                    PacketWriter writer;
-                    writer.WriteVarInt(localEntityId);
-                    writer.WriteVarInt(movement.sprinting ? START_SPRINTING : STOP_SPRINTING);
-                    writer.WriteVarInt(0); // jumpBoost
-                    connection->QueuePacket(PlayC2S::PlayerCommand, writer.Data());
-                    reportedSprinting = movement.sprinting;
-                }
-
-                uint8_t inputFlags = state->tickLoop->GetMovementInputFlags();
-                if (inputFlags != reportedInputFlags)
-                {
-                    PacketWriter writer;
-                    writer.WriteBytes(&inputFlags, 1);
-                    connection->QueuePacket(PlayC2S::PlayerInput, writer.Data());
-                    reportedInputFlags = inputFlags;
-                }
             }
 
             // Always last, and always sent
             PacketWriter tickEnd;
             connection->QueuePacket(PlayC2S::ClientTickEnd, tickEnd.Data());
         }
+
+        // After a stall (loading, a long frame) the missed ticks are dropped past two, not sent back to back: a burst of
+        // movement packets in a few milliseconds is what Grim's TimerLimit flags.
+        auto now = std::chrono::steady_clock::now();
+        if (now - nextTick > kTickInterval * 2) nextTick = now;
 
         std::this_thread::sleep_until(nextTick);
     }

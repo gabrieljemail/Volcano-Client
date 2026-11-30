@@ -46,7 +46,9 @@ void Check()
 {
     std::vector<uint8_t> body;
     std::string error;
-    if (!Platform::OS::HttpGet(UPDATE_INFO_URL, body, error))
+    std::string url = UPDATE_INFO_URL;
+    bool loopback = url.rfind("http://127.0.0.1", 0) == 0 || url.rfind("http://localhost", 0) == 0;
+    if (!Platform::OS::HttpGet(url, body, error, nullptr, loopback))
     {
         Log::Info("[UPDATE] Couldn't check for updates: " + error);
         return;

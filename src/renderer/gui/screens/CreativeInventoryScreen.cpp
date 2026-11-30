@@ -214,6 +214,9 @@ struct CreativeView {
     std::vector<int32_t> survivalIndices;
 
     DropKeyTracker dropKey;
+
+    // The whole window (picker and survival panel): a click outside it drops the cursor stack.
+    Element window;
 };
 
 // Window-0 slot coordinates, in vanilla texture pixels - the same layout
@@ -325,6 +328,7 @@ void BuildCreative(ControlRenderer& ui, Application* state, Screen& screen, Crea
     // horizontal stack centers its children vertically, so the shorter
     // survival panel sits in the middle of the tall picker column.
     Element root = ui.Column().AddStack(Orientation::Horizontal);
+    view.window = root;
     root.SetGap(static_cast<uint16_t>(panelGapPx))
         .SetAlign(Pincel::Align::Start, Pincel::Align::Center);
 
@@ -769,17 +773,9 @@ void UpdateCreative(ControlRenderer& ui, Application* state, Screen& screen, Cre
         view.gridDirty = true;
     }
     const std::vector<TabDef>& tabs = Tabs();
-    // Clicks on any widget must not reach the backdrop's drop-the-cursor path:
-    // WasClicked bubbles up from children, so the backdrop alone can't tell a
-    // widget click from an empty-space click.
-    bool widgetClick = view.destroyButton.ClickedButtons() != 0
-        || view.searchBody.ClickedButtons() != 0
-        || view.rail.ClickedButtons() != 0
-        || view.gridViewport.ClickedButtons() != 0;
     for (size_t i = 0; i < view.tabButtons.size(); i++)
     {
         StyleTab(view.tabButtons[i], static_cast<int>(i) == view.currentTab);
-        if (view.tabButtons[i].ClickedButtons() != 0) widgetClick = true;
         if (view.tabButtons[i].WasClicked(Pincel::MouseButton::Left))
         {
             view.currentTab = static_cast<int>(i);
@@ -866,13 +862,16 @@ void UpdateCreative(ControlRenderer& ui, Application* state, Screen& screen, Cre
         }
     }
 
-    // Clicking nothing drops the carried stack - but not when the click
-    // landed on a widget (tabs, search, rail, grid, destroy), which bubbles
-    // up to the backdrop too.
+    // A click outside the window drops the carried stack. Anything inside it,
+    // slots, widgets or the gaps between, never does.
+    const Pincel::MouseInput& mouse = ui.Mouse();
+    Element::Rect window = view.window.GetRect();
+    bool outside = !std::isnan(mouse.x)
+        && (mouse.x < window.x || mouse.x >= window.x + window.w || mouse.y < window.y || mouse.y >= window.y + window.h);
     Element backdrop = ui.Backdrop();
     for (uint8_t button : { Pincel::MouseButton::Left, Pincel::MouseButton::Right })
     {
-        if (survivalClicked || pickerClicked || widgetClick || carriedItem.IsEmpty() || !backdrop.WasClicked(button)) continue;
+        if (survivalClicked || pickerClicked || !outside || carriedItem.IsEmpty() || !backdrop.WasClicked(button)) continue;
         pickerClicked = true;
         BackdropClick(state, button);
         carriedItem = ItemStack{}; // Re-read below anyway; keep the local copy honest.
@@ -931,7 +930,6 @@ void UpdateCreative(ControlRenderer& ui, Application* state, Screen& screen, Cre
         view.survivalSlots[i].Set(ItemAt(snapshot, view.survivalIndices[i]));
 
     // The carried stack follows the cursor.
-    const Pincel::MouseInput& mouse = ui.Mouse();
     view.carried.Set(carriedItem);
     view.cursor.SetVisible(!carriedItem.IsEmpty() && !std::isnan(mouse.x));
     if (!std::isnan(mouse.x))

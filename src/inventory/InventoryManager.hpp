@@ -16,6 +16,11 @@
 
 namespace Volcano {
 
+namespace ClickPredictor {
+struct Window;
+struct Result;
+}
+
 struct InventoryManager {
     static constexpr size_t MAIN_INVENTORY_SIZE = 27;
     static constexpr size_t HOTBAR_SIZE = 9;
@@ -185,6 +190,26 @@ struct InventoryManager {
     // ClickPredictor.hpp), for the protocol click `mode` (0 pickup, 1 quick move, 2 swap, 4 throw, 6 pickup all).
     // Takes the lock itself. When `predicted` is false nothing changed and the server will do all the work.
     PredictedClick PredictClick(int32_t protocolIndex, uint8_t button, int32_t mode);
+
+    // Dragging the carried stack across slots (click mode 5). `type` is 0 for
+    // the left button, 1 for the right and 2 for the middle (creative).
+    // PredictQuickCraft spreads it over `slots` once the drag ends. CanDragInto
+    // says whether
+    // the drag may take one more slot, and PreviewQuickCraft what the slots
+    // and cursor would hold, without changing anything (`valid` is false for
+    // a window this client has no rules for).
+    PredictedClick PredictQuickCraft(const std::vector<int32_t>& slots, int type);
+    // The open window as the predictor sees it, and its writing back. The
+    // caller holds `mutex`; building is false when the layout is unknown.
+    bool BuildPredictionWindow(ClickPredictor::Window& window);
+    PredictedClick ApplyPrediction(const ClickPredictor::Window& window, const ClickPredictor::Result& result);
+    struct DragPreview {
+        bool valid = false;
+        std::vector<std::pair<int32_t, ItemStack>> stacks;
+        ItemStack carried;
+    };
+    DragPreview PreviewQuickCraft(const std::vector<int32_t>& slots, int type);
+    bool CanDragInto(int32_t slot, const std::vector<int32_t>& taken, int type);
 
     void HandleSlotClick(int32_t protocolIndex, uint8_t button /* 0 = Left, 1 = Right */)
     {

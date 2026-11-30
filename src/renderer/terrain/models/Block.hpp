@@ -49,6 +49,17 @@ struct Block {
 
     bool isCraftingTable = false;
 
+    // A block that isn't a fluid but has water in its cell: waterlogged=true
+    // states, and seagrass and kelp (always in water). The mesher draws the
+    // water through the block's own model, and neighbors treat the cell as
+    // water.
+    bool holdsWater = false;
+
+    // An opaque cube with holes cut out of it (leaves). It still hides its own
+    // faces against solid neighbors, but doesn't hide theirs: a neighbor's face
+    // toward it is drawn, or the holes would show the inside of the ground.
+    bool cutout = false;
+
     // From blocks.json's emitLight/filterLight. filterLight is 255 when the
     // Block wasn't built from a state id (opacity then comes from visualId).
     uint8_t lightEmission = 0;

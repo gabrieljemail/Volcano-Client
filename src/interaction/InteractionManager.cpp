@@ -812,8 +812,9 @@ void InteractionManager::UseHeldItem()
 void InteractionManager::StopUsingItem()
 {
     if (!usingState.has_value()) return;
-    // Vanilla's release action ignores position; same fixed dummies as before.
-    SendPlayerAction(state, DigStatus::ReleaseUseItem, glm::ivec3(0), glm::ivec3(0, 1, 0));
+    // Vanilla sends position (0, 0, 0) and the face DOWN with a release; an anti-cheat (Grim's BadPacketsL) flags any
+    // other face, and then thinks the item is still in use.
+    SendPlayerAction(state, DigStatus::ReleaseUseItem, glm::ivec3(0), glm::ivec3(0, -1, 0));
     usingState.reset();
     PublishUsing();
 }

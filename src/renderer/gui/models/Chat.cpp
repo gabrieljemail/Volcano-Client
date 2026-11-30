@@ -1,5 +1,6 @@
 #include "Chat.hpp"
 #include <utility>
+#include "../../../Logger.hpp"
 
 namespace Volcano::GUI {
 
@@ -18,6 +19,17 @@ void Chat::Push(ChatLine line)
 void Chat::AddMessage(const ChatEvent& event)
 {
     ChatLine line;
+
+    // Chat is only drawn, so it goes in the log too: server messages (an anti-cheat's debug output) are evidence.
+    std::string text;
+    for (const ChatSegment& segment : event.display) text += segment.text;
+    if (event.display.empty())
+    {
+        for (const ChatSegment& segment : event.sender) text += segment.text;
+        text += event.sender.empty() ? "" : ": ";
+        for (const ChatSegment& segment : event.message) text += segment.text;
+    }
+    Log::Info("[CHAT] " + text);
 
     if (!event.display.empty())
     {

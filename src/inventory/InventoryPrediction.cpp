@@ -39,14 +39,10 @@ int32_t MaxStack(int32_t itemId)
 
 } // namespace
 
-InventoryManager::PredictedClick InventoryManager::PredictClick(int32_t protocolIndex, uint8_t button, int32_t mode)
+bool InventoryManager::BuildPredictionWindow(ClickPredictor::Window& window)
 {
     using ClickPredictor::Rule;
 
-    std::lock_guard<std::mutex> lock(mutex);
-    PredictedClick out;
-
-    ClickPredictor::Window window;
     window.maxStack = MaxStack;
     window.mayEquip = MayEquip;
     window.carried = carriedItem;
@@ -70,7 +66,7 @@ InventoryManager::PredictedClick InventoryManager::PredictClick(int32_t protocol
     for (size_t i = 0; i < slotCount; i++)
     {
         ItemStack* slot = GetWindowSlot(static_cast<int32_t>(i));
-        if (slot == nullptr) return out; // A layout this client doesn't know: leave it to the server.
+        if (slot == nullptr) return false; // A layout this client doesn't know: leave it to the server.
         window.slots[i] = *slot;
     }
 
@@ -87,10 +83,14 @@ InventoryManager::PredictedClick InventoryManager::PredictClick(int32_t protocol
     {
         for (size_t i = 0; i < containerSlots.size(); i++) window.rules[i] = Rule::Locked;
     }
+    return true;
+}
 
-    ClickPredictor::Result result = ClickPredictor::Click(window, protocolIndex, button, mode);
-    if (!result.predicted) return out;
-
+// Writes what a prediction changed back into the window, and describes it for the packet.
+InventoryManager::PredictedClick InventoryManager::ApplyPrediction(const ClickPredictor::Window& window,
+    const ClickPredictor::Result& result)
+{
+    PredictedClick out;
     for (int32_t index : result.changed)
     {
         *GetWindowSlot(index) = window.slots[static_cast<size_t>(index)];
@@ -100,6 +100,49 @@ InventoryManager::PredictedClick InventoryManager::PredictClick(int32_t protocol
     out.carried = window.carried;
     out.predicted = true;
     return out;
+}
+
+InventoryManager::PredictedClick InventoryManager::PredictClick(int32_t protocolIndex, uint8_t button, int32_t mode)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    ClickPredictor::Window window;
+    if (!BuildPredictionWindow(window)) return PredictedClick{};
+
+    ClickPredictor::Result result = ClickPredictor::Click(window, protocolIndex, button, mode);
+    if (!result.predicted) return PredictedClick{};
+    return ApplyPrediction(window, result);
+}
+
+InventoryManager::PredictedClick InventoryManager::PredictQuickCraft(const std::vector<int32_t>& slots, int type)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    ClickPredictor::Window window;
+    if (!BuildPredictionWindow(window)) return PredictedClick{};
+
+    ClickPredictor::Result result = ClickPredictor::QuickCraft(window, slots, type);
+    if (!result.predicted) return PredictedClick{};
+    return ApplyPrediction(window, result);
+}
+
+InventoryManager::DragPreview InventoryManager::PreviewQuickCraft(const std::vector<int32_t>& slots, int type)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    DragPreview preview;
+    ClickPredictor::Window window;
+    if (!BuildPredictionWindow(window)) return preview;
+
+    ClickPredictor::Spread spread = ClickPredictor::SpreadCarried(window, slots, type);
+    for (size_t i = 0; i < slots.size(); i++) preview.stacks.emplace_back(slots[i], spread.stacks[i]);
+    preview.carried = spread.carried;
+    preview.valid = true;
+    return preview;
+}
+
+bool InventoryManager::CanDragInto(int32_t slot, const std::vector<int32_t>& taken, int type)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    ClickPredictor::Window window;
+    return BuildPredictionWindow(window) && ClickPredictor::CanDragInto(window, taken, slot, type);
 }
 
 } // namespace Volcano
