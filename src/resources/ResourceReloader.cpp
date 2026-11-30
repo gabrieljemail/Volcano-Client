@@ -9,6 +9,7 @@ import Volcano;
 #endif
 #include "../Logger.hpp"
 #include "../ModLoader.hpp"
+#include "../audio/ServerSounds.hpp"
 #include "../audio/SoundRegistry.hpp"
 #include "../inventory/ItemRegistry.hpp"
 #include "../network/TextComponent.hpp"
@@ -158,6 +159,7 @@ void Reload(Application* state)
     Step("Lang", [&] { ReloadLang(); });
     Step("Sounds", [&] {
         if (state->soundRegistry != nullptr) state->soundRegistry->IndexSounds();
+        ServerSounds::Reload();
     });
     progress(0.95f);
 

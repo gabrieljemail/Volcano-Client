@@ -35,6 +35,7 @@
 #include "../renderer/gui/models/HudState.hpp"
 #include "../renderer/entity/models/Entity.hpp"
 #include "../renderer/entity/models/EntityRegistry.hpp"
+#include "../audio/ServerSounds.hpp"
 #include "../renderer/particle/ParticleSystem.hpp"
 #include <glm/gtc/constants.hpp>
 #include <openssl/evp.h>
@@ -1434,6 +1435,46 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 std::lock_guard<std::mutex> lock(state->experienceMutex);
                 state->experienceProgress = progress;
                 state->experienceLevel = level;
+            }
+            continue;
+        }
+
+        // A sound the server wants played: by registry id (+1; 0 means a name follows) or by name, at a position or on an
+        // entity. The sound's category and seed aren't used.
+        if (packetId == PlayS2C::SoundEffect || packetId == PlayS2C::EntitySoundEffect) {
+            try {
+                const int32_t holder = reader.ReadVarInt();
+                std::string event;
+                if (holder == 0) {
+                    event = reader.ReadString();
+                    if (reader.ReadBool()) reader.ReadFloat(); // Fixed range.
+                } else {
+                    event = ServerSounds::NameOf(holder - 1);
+                }
+                reader.ReadVarInt(); // Category.
+
+                glm::dvec3 position(0.0);
+                bool located = true;
+                if (packetId == PlayS2C::SoundEffect) {
+                    const int32_t fixedX = reader.ReadInt();
+                    const int32_t fixedY = reader.ReadInt();
+                    const int32_t fixedZ = reader.ReadInt();
+                    position = glm::dvec3(fixedX, fixedY, fixedZ) / 8.0; // Fixed point, 3 fractional bits.
+                } else {
+                    const int32_t entityId = reader.ReadVarInt();
+                    if (entityId == state->localEntityId.load()) {
+                        position = glm::dvec3(state->player->GetPosition());
+                    } else {
+                        std::lock_guard<std::mutex> lock(state->entitiesMutex);
+                        if (const Entity* entity = state->FindEntity(static_cast<uint32_t>(entityId))) position = glm::dvec3(entity->position);
+                        else located = false;
+                    }
+                }
+                const float volume = reader.ReadFloat();
+                const float pitch = reader.ReadFloat();
+                if (located && !event.empty()) ServerSounds::PlayAt(state, event, position, volume, pitch);
+            } catch (const std::exception& e) {
+                Log::Warn(std::string("[NET] Couldn't read a Sound Effect: ") + e.what());
             }
             continue;
         }

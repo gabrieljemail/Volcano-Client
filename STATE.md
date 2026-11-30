@@ -14,7 +14,7 @@ Remaining work, roughly in milestone order. **(M2)** marks what milestone 2 need
 * [~] Status effect HUD: icons and absorption hearts are in; the effect-driven FOV and screen changes (speed FOV, nausea, blindness, night vision, darkness) are not
 * [ ] Elytra (rendering and flight)
 * [ ] Chunk fade-in
-* [ ] Biome tints and the Nether/End dimension visuals. (Weather is in; the lightning bolt itself isn't drawn, only its flash and thunder, and the server's Sound Effect packets aren't handled yet.)
+* [ ] Biome tints and the Nether/End dimension visuals. (Weather is in; the lightning bolt itself isn't drawn, only its flash and thunder.)
 * [ ] Dyed leather and armor trims. Enchant glint is done on held items and worn armor ; GUI icons get a static baked glint; still missing on dropped items (the entity data only carries the item id).
 * [ ] Automatic singleplayer server generator
 * [ ] `server.properties` editor in the world's Edit screen: a short curated list (gamemode, difficulty, seed, view/simulation distance, `online-mode` read-only along with `server-port`), "Open file" for the rest. Edit only the touched keys so comments and plugin keys survive; seed the file at creation; changes apply on the next server start.
@@ -266,6 +266,8 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 [x] Max FPS at its maximum (360) is unlimited: the render thread neither sleeps nor spins between frames (`Application::FPS_UNLIMITED`); the slider reads "Unlimited" there. No measurable FPS change on the dev machine (194 vs 196), which is GPU-bound. An unfocused or unhovered window still drops to 5 FPS.
 
 [x] Absorption hearts: extra gold hearts above the health row, from the local player's entity metadata (index 17 in 26.1, found from the join packet; the usual index 15 was wrong). The metadata walker now skips particle options (an effect's swirl comes before the absorption entry in the same packet), so entries after it are read. Verified against Paper with `/effect give ... absorption`.
+
+[x] Server sounds: Sound Effect and Entity Sound Effect play the named event through `assets/minecraft/sounds.json` (weighted variants with their own volume and pitch, events that name events), quieter with distance (16 blocks, more above volume 1, not panned) and scaled by Audio.Volume (`audio/ServerSounds`). A server may name a sound inline (Paper does) or by registry id; ids need minecraft-data's `sounds.json`, now fetched as an optional data file (install failure does not stop setup). **Existing installs don't have that file until the game data is downloaded again**, and I couldn't check that minecraft-data publishes it for 26.1: for testing I made it from the vanilla server jar's data report. Verified against Paper's `/playsound` (events resolve to files and play without errors; not heard). Stop Sound is not handled.
 
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.

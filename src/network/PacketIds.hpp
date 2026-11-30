@@ -281,6 +281,11 @@ namespace PlayS2C { // Play state, clientbound (server -> client)
     // for GUIController::RenderPlayerStatusBars' HUD display.
     constexpr int32_t SetHealth = 0x68;                // SET_HEALTH
 
+    // A sound for the client to play, at a position or on an entity: named by registry id (the id + 1, 0 meaning a
+    // name follows) with a volume and pitch.
+    constexpr int32_t EntitySoundEffect = 0x74;
+    constexpr int32_t SoundEffect = 0x75;
+
     // BUNDLE_DELIMITER: brackets the packets a server tick sent as one unit.
     constexpr int32_t BundleDelimiter = 0x00;
 

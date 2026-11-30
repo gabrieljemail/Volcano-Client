@@ -32,6 +32,9 @@ constexpr size_t SOUND_WORKERS = 6;
 constexpr const char* DATA_URL = "https://raw.githubusercontent.com/PrismarineJS/minecraft-data/master/data/pc/";
 constexpr const char* DATA_FILES[] = { "protocol.json", "blocks.json", "blockCollisionShapes.json", "items.json",
     "foods.json", "entities.json", "particles.json" };
+// Data the client can do without (a feature just stays off): a download that fails doesn't stop the install. sounds.json
+// is the sound event ids, for the sounds a server asks the client to play.
+constexpr const char* OPTIONAL_DATA_FILES[] = { "sounds.json" };
 
 // Share of the bar each step gets.
 constexpr float JAR_END = 0.35f;
@@ -250,6 +253,20 @@ bool Download(const ProgressFn& progress, std::string& error)
         {
             error = "Couldn't write " + std::string(file) + ".";
             return false;
+        }
+    }
+
+    for (const char* file : OPTIONAL_DATA_FILES)
+    {
+        std::vector<uint8_t> bytes;
+        std::string optionalError;
+        if (OS::HttpGet(std::string(DATA_URL) + DATA_VERSION + "/" + file, bytes, optionalError))
+        {
+            WriteFile(fs::path(DATA_DIRECTORY) / "data/pc" / DATA_VERSION / file, bytes);
+        }
+        else
+        {
+            Log::Warn("Couldn't download " + std::string(file) + " from minecraft-data (" + optionalError + "); a feature that needs it stays off.");
         }
     }
 
