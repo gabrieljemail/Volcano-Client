@@ -248,6 +248,8 @@ What was listed here on 2026-10-16 has mostly landed (see Current State). What i
 ## First run
 [x] A missing settings.json (first run) is seeded with low-end-friendly graphics: render distance 6, fast clouds, decreased particles, biome blend 1, shadows off (`Application::LoadSettings`, `Config::IsFresh`). An existing settings.json keeps its values. The default offline username is now Player (was VoidDev). Built, not run on a clean folder yet.
 
+[x] Status effects HUD: icons top right (beneficial row above the rest) with a draining time bar under each, or with `Graphics.ExpandesStatusEffects` (Settings -> Video -> Display) a list down the bottom left with name, level and time left (`HudWidgets.cpp`). Effect ids and names are a built-in table in vanilla registry order (minecraft-data has no effects.json); an id past the table draws no icon. Verified live on Paper with speed, poison, glowing, regeneration and night vision. Not done: the low-time flicker is still a hide/show, absorption and other effect-driven HUD changes.
+
 ## Controls
 [x] Rebindable keys: Controls.Keys.* in settings.json and Settings -> Controls -> Key Binds (`KeyBindings.hpp`). Defaults are vanilla; Esc, F2, F3 and F11 stay fixed.
 [x] Drop key: tap drops one item, hold (0.35 s) or Ctrl drops the stack (`DropKey.hpp`). Not tested against a server yet.

@@ -146,6 +146,7 @@ public:
         int32_t id = 0;
         int32_t amplifier = 0;
         int32_t durationTicks = 0; // -1 for no end.
+        int32_t totalTicks = 0;    // The longest duration seen since it was applied, for a progress bar.
         uint8_t flags = 0;         // 1 ambient, 2 show particles, 4 show icon, 8 blend.
         Clock::time_point receivedAt;
 
@@ -170,6 +171,15 @@ public:
         effect.durationTicks = durationTicks;
         effect.flags = flags;
         effect.receivedAt = Clock::now();
+        // A server that tops an effect up (a beacon every few seconds) keeps the bar full-scale instead of
+        // restarting it each time.
+        effect.totalTicks = durationTicks;
+        auto existing = effects.find(id);
+        if (existing != effects.end() && durationTicks >= 0)
+        {
+            int remaining = existing->second.RemainingTicks(effect.receivedAt);
+            if (remaining > 0) effect.totalTicks = std::max(durationTicks, existing->second.totalTicks);
+        }
         effects[id] = effect;
         revision++;
     }

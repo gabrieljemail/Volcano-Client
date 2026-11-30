@@ -168,6 +168,8 @@ Screen* CreateVideoScreen(Application* state, Screen* settingsScreen)
         "Size of the held item and hand in first person."));
     screen->components.push_back(WithTooltip(MakeToggle(config, "Left Handed", "Graphics.LeftHanded", false),
         "Swaps your main hand and off hand. The held item and hand move to the left side."));
+    screen->components.push_back(WithTooltip(MakeToggle(config, "Expanded Status Effects", "Graphics.ExpandesStatusEffects", false),
+        "Lists your potion effects down the left side with their names and time left, instead of icons with a time bar in the top right corner."));
     screen->components.push_back(WithTooltip(MakeSlider(config, "Brightness", "Graphics.Brightness", 0, 100, 50, "%"),
         "Brightens dark areas like caves and night without washing out daylight."));
         screen->components.push_back(MakeNavButton("Done", [hub] { GUIController::OpenScreen(hub); }));
