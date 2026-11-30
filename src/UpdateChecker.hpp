@@ -13,8 +13,8 @@ namespace Volcano {
 //   UPDATE_DOWNLOAD_URL  the page (or file) the banner opens in the browser. The JSON can't change it, so a bad or
 //                        tampered info file can only claim a version, never redirect the player.
 // Only a loopback address may be plain http (local testing with `npx http-server website`); everything else needs https.
-inline constexpr const char* UPDATE_INFO_URL = "http://127.0.0.1:8080/dl/version.json";
-inline constexpr const char* UPDATE_DOWNLOAD_URL = "http://127.0.0.1:8080/";
+inline constexpr const char* UPDATE_INFO_URL = "https://gabriel.jemail.us/dl/version.json";
+inline constexpr const char* UPDATE_DOWNLOAD_URL = "https://gabriel.jemail.us/dl/";
 
 // This build's version, "major.minor.patch". CMake sets it from -DVOLCANO_VERSION (CI passes the release tag).
 #ifdef VOLCANO_VERSION
