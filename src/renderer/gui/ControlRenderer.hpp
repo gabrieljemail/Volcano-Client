@@ -55,6 +55,12 @@ public:
     {
         return canvas != nullptr ? canvas->Find(id) : std::nullopt;
     }
+    // Builds the components as controls under `parent` (labeled ones in a grid of `columns`), the way a screen
+    // without a layout is built. They follow their components every frame. For a screen's build callback; they
+    // are forgotten when the screen is built again.
+    void AddControls(Pincel::Element parent, const std::vector<GUIComponent*>& components, int columns = 1);
+    // The component under the mouse (or whose dropdown is open), or null.
+    const GUIComponent* HoveredComponent() const;
     // A button `width` units wide. Hover and press are drawn for you; check WasClicked() on it.
     Pincel::Element AddButton(Pincel::Element parent, const std::string& label, float width, const std::string& icon = "");
     // A single-line text field `width` units wide; returns the Input, which you read and set.
@@ -107,7 +113,7 @@ private:
     void Build(Screen& screen);
     bool LoadLayout(const Screen& screen);
     void BuildComponents(Screen& screen, Pincel::Element root);
-    void BuildRun(Pincel::Element column, Screen& screen, size_t first, size_t last);
+    void BuildRun(Pincel::Element column, const std::vector<GUIComponent*>& components, int columns, size_t first, size_t last);
     void BuildSingle(Pincel::Element column, GUIComponent* component);
     void BuildLabeled(Pincel::Element labels, Pincel::Element controlsColumn, GUIComponent* component, int columnIndex);
 
