@@ -1,0 +1,206 @@
+{
+    "_comment": "SquidModel.createBodyLayer, 64x32 (squid.png, glow_squid.png). Static: no swim animation yet. feetY puts the body's centre about 0.3 blocks above the entity's feet, as vanilla's setupRotations does.",
+    "textureWidth": 64,
+    "textureHeight": 32,
+    "feetY": 13,
+    "boxes": [
+        {
+            "name": "body",
+            "origin": [
+                -6,
+                -8,
+                -6
+            ],
+            "size": [
+                12,
+                16,
+                12
+            ],
+            "uv": [
+                0,
+                0
+            ],
+            "pivot": [
+                0,
+                8,
+                0
+            ]
+        },
+        {
+            "name": "tentacle0",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                5.0,
+                15,
+                0.0
+            ]
+        },
+        {
+            "name": "tentacle1",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                3.5355,
+                15,
+                3.5355
+            ]
+        },
+        {
+            "name": "tentacle2",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                0.0,
+                15,
+                5.0
+            ]
+        },
+        {
+            "name": "tentacle3",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                -3.5355,
+                15,
+                3.5355
+            ]
+        },
+        {
+            "name": "tentacle4",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                -5.0,
+                15,
+                0.0
+            ]
+        },
+        {
+            "name": "tentacle5",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                -3.5355,
+                15,
+                -3.5355
+            ]
+        },
+        {
+            "name": "tentacle6",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                -0.0,
+                15,
+                -5.0
+            ]
+        },
+        {
+            "name": "tentacle7",
+            "origin": [
+                -1,
+                0,
+                -1
+            ],
+            "size": [
+                2,
+                18,
+                2
+            ],
+            "uv": [
+                48,
+                0
+            ],
+            "pivot": [
+                3.5355,
+                15,
+                -3.5355
+            ]
+        }
+    ]
+}
