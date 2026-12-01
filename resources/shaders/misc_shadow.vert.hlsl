@@ -29,8 +29,8 @@ cbuffer PushConstants
 static float4 gl_Position;
 static uint fragLayer;
 static uint inPacked;
-static uint fragBiomeTint;
 static uint inTint;
+static uint fragBiomeTint;
 static float3 fragTint;
 static float3 inPosition;
 static float3 fragViewOffset;

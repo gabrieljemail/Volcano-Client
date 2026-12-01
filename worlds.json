@@ -2,9 +2,9 @@
   {
     "dir": "saves",
     "distro": 6,
-    "jvmArgs": "-Xmx768M -Xms768M -XX:+AlwaysPreTouch -XX:+UseSerialGC",
-    "jvmPath": "java/bin/java.exe",
-    "name": "New world",
+    "jvmArgs": "-Xms256M -Xmx1024M -Xss512K -XX:+UseSerialGC -XX:-UseJVMCICompiler -XX:TieredStopAtLevel=2 -XX:CICompilerCount=1",
+    "jvmPath": "C:/Apps/GraalVM JDK/bin/javaw.exe",
+    "name": "Survival",
     "version": "26.1"
   }
 ]
