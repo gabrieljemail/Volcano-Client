@@ -46,14 +46,16 @@ private:
     VkPipeline pipeline = VK_NULL_HANDLE;
     ArmMesh rightArmMesh;
     ArmMesh leftArmMesh;
+    ArmMesh shieldMesh;
 
     void BuildArm(ArmMesh& mesh, const glm::vec3& boxMin, const glm::vec2& uv);
+    void BuildShield(ArmMesh& mesh);
     void CreatePipeline(const Engine::ShaderLibrary& shaders);
     void DestroyPipeline();
     GpuBuffer Upload(const void* data, VkDeviceSize size, VkBufferUsageFlags usage);
     void DestroyBuffer(GpuBuffer& buffer);
 
-    void DrawArm(VkCommandBuffer cmd, const ArmMesh& mesh, const glm::mat4& mvp, float brightness);
+    void DrawArm(VkCommandBuffer cmd, const ArmMesh& mesh, const glm::mat4& mvp, float brightness, VkDescriptorSet skin);
 };
 
 } // namespace Volcano

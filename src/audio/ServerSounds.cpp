@@ -52,7 +52,8 @@ std::shared_ptr<const Tables> Load()
 {
     auto loaded = std::make_shared<Tables>();
 
-    // The registry order: id -> name.
+    // The registry order: protocol id -> name. The file numbers from 1, and the protocol's Holder encodes
+    // registry id + 1, so the file's id is the protocol id + 1. Checked against the server's own registry report.
     if (std::ifstream file(SOUND_IDS_PATH); file)
     {
         nlohmann::json list = nlohmann::json::parse(file, nullptr, false);
@@ -61,7 +62,9 @@ std::shared_ptr<const Tables> Load()
             for (const nlohmann::json& entry : list)
             {
                 if (!entry.contains("id") || !entry.contains("name")) continue;
-                const size_t id = entry["id"].get<size_t>();
+                const size_t fileId = entry["id"].get<size_t>();
+                if (fileId == 0) continue;
+                const size_t id = fileId - 1;
                 if (id >= loaded->idToName.size()) loaded->idToName.resize(id + 1);
                 loaded->idToName[id] = entry["name"].get<std::string>();
             }

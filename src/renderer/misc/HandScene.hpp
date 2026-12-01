@@ -41,11 +41,18 @@ public:
         float darkness = 0.0f; // 1 - handLight
         bool glint = false;
     };
+    // A held shield: drawn with the entity shield skin, not as an item.
+    struct Shield {
+        glm::mat4 placement{1.0f};
+        glm::mat4 pivotRotation{1.0f};
+        bool right = true;
+    };
     struct Frame {
         glm::mat4 proj{1.0f}; // The items' viewProj (the hand has a projection of its own).
         float handLight = 1.0f; // Brightness at the player; the arm's shade.
         std::vector<Arm> arms;
         std::vector<Item> items;
+        std::vector<Shield> shields;
         std::vector<MapQuad> maps; // Held filled maps, in the hand's view space (drawn with `proj`).
     };
 
@@ -58,6 +65,11 @@ public:
     // arm: boxMin (-8, 0, -2), uv (40, 16); left: (4, 0, -2), (32, 48).
     static void BuildArmGeometry(const glm::vec3& boxMin, const glm::vec2& uv,
         std::vector<EntityJsonModel::Vertex>& vertices, std::vector<uint32_t>& indices);
+
+    // The shield's plate and handle on the 64x64 shield sheet (shield/base.png), in the 0..1 space items use, so a
+    // shield's mesh is drawn with ShieldModelMatrix(), the same way a held item is.
+    static void BuildShieldGeometry(std::vector<EntityJsonModel::Vertex>& vertices, std::vector<uint32_t>& indices);
+    static glm::mat4 ShieldModelMatrix(const Shield& shield);
     static constexpr glm::vec3 RIGHT_ARM_MIN{-8.0f, 0.0f, -2.0f};
     static constexpr glm::vec2 RIGHT_ARM_UV{40.0f, 16.0f};
     static constexpr glm::vec3 LEFT_ARM_MIN{4.0f, 0.0f, -2.0f};

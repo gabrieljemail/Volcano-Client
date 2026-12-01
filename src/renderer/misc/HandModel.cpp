@@ -48,6 +48,7 @@ void HandModel::Create(const Engine::ShaderLibrary& shaders)
     // arm has its own spot on the 64x64 skin sheet.
     BuildArm(rightArmMesh, HandScene::RIGHT_ARM_MIN, HandScene::RIGHT_ARM_UV);
     BuildArm(leftArmMesh, HandScene::LEFT_ARM_MIN, HandScene::LEFT_ARM_UV);
+    BuildShield(shieldMesh);
     CreatePipeline(shaders);
     ready = true;
 }
@@ -59,7 +60,7 @@ void HandModel::Destroy()
     DestroyPipeline();
     if (pipelineLayout != VK_NULL_HANDLE) vkDestroyPipelineLayout(GetDevice(), pipelineLayout, nullptr);
     pipelineLayout = VK_NULL_HANDLE;
-    for (ArmMesh* mesh : { &rightArmMesh, &leftArmMesh })
+    for (ArmMesh* mesh : { &rightArmMesh, &leftArmMesh, &shieldMesh })
     {
         DestroyBuffer(mesh->vertices);
         DestroyBuffer(mesh->indices);
@@ -107,6 +108,17 @@ void HandModel::BuildArm(ArmMesh& mesh, const glm::vec3& boxMin, const glm::vec2
     std::vector<EntityJsonModel::Vertex> vertices;
     std::vector<uint32_t> indices;
     HandScene::BuildArmGeometry(boxMin, uv, vertices, indices);
+
+    mesh.vertices = Upload(vertices.data(), vertices.size() * sizeof(EntityJsonModel::Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
+    mesh.indices = Upload(indices.data(), indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
+    mesh.indexCount = static_cast<uint32_t>(indices.size());
+}
+
+void HandModel::BuildShield(ArmMesh& mesh)
+{
+    std::vector<EntityJsonModel::Vertex> vertices;
+    std::vector<uint32_t> indices;
+    HandScene::BuildShieldGeometry(vertices, indices);
 
     mesh.vertices = Upload(vertices.data(), vertices.size() * sizeof(EntityJsonModel::Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
     mesh.indices = Upload(indices.data(), indices.size() * sizeof(uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
@@ -238,10 +250,10 @@ void HandModel::CreatePipeline(const Engine::ShaderLibrary& shaders)
     }
 }
 
-void HandModel::DrawArm(VkCommandBuffer cmd, const ArmMesh& mesh, const glm::mat4& mvp, float brightness)
+void HandModel::DrawArm(VkCommandBuffer cmd, const ArmMesh& mesh, const glm::mat4& mvp, float brightness, VkDescriptorSet skin)
 {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-    VkDescriptorSet skinSet = EntityRenderer::GetLocalSkinSet();
+    VkDescriptorSet skinSet = skin;
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &skinSet, 0, nullptr);
     VkDeviceSize vertexOffset = 0;
     vkCmdBindVertexBuffers(cmd, 0, 1, &mesh.vertices.buffer, &vertexOffset);
@@ -267,7 +279,13 @@ void HandModel::Record(Engine::FrameContext& frame)
 
     for (const HandScene::Arm& arm : hands.arms)
     {
-        DrawArm(cmd, arm.right ? rightArmMesh : leftArmMesh, arm.mvp, hands.handLight);
+        DrawArm(cmd, arm.right ? rightArmMesh : leftArmMesh, arm.mvp, hands.handLight, EntityRenderer::GetLocalSkinSet());
+    }
+    VkDescriptorSet shieldSkin = EntityRenderer::GetShieldSkinSet();
+    for (const HandScene::Shield& shield : hands.shields)
+    {
+        if (shieldSkin == VK_NULL_HANDLE) break;
+        DrawArm(cmd, shieldMesh, hands.proj * HandScene::ShieldModelMatrix(shield), hands.handLight, shieldSkin);
     }
     for (const HandScene::Item& item : hands.items)
     {

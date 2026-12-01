@@ -51,6 +51,9 @@ public:
     // arrives. Null if the pack has none.
     const Skin* DefaultSkin();
 
+    // The held shield's sheet (entity/shield/base.png). Null if the pack has none.
+    const Skin* ShieldSkin();
+
     // The sampler every skin uses (point filtered, clamped).
     ID3D11SamplerState* GetSampler() const { return sampler.Get(); }
     void CreateSampler();

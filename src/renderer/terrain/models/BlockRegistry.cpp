@@ -389,6 +389,8 @@ int FaceIndexFromNormal(const glm::vec3& n) {
 // the common case (most non-cube blocks - slabs, snow layers, ... - don't
 // rotate at all).
 void ApplyElementRotation(NonCubeElement& element, int xDeg, int yDeg) {
+    element.rotX = xDeg;
+    element.rotY = yDeg;
     glm::vec3 c0 = RotatePoint(element.from, xDeg, yDeg);
     glm::vec3 c1 = RotatePoint(element.to, xDeg, yDeg);
     element.from = glm::min(c0, c1);

@@ -1,0 +1,48 @@
+[Button]
+Padding         = 6 10
+Margin          = 0
+FontWeight      = SemiBold
+FontSize        = 20
+BorderSize      = 1
+BorderColor     = #464646
+BackgroundColor = #1E1E1E
+TextColor       = #B9B9B9
+CornerRadius    = 0
+Shadow          = 0 3 0 #000000
+
+[Button:Hover]
+BackgroundColor = #262626
+
+[Button.Primary]
+BackgroundColor = #F97636
+BorderColor     = #F97636
+TextColor       = #000000
+Shadow          = 0 3 0 #8A3610
+
+[Button.Primary:Hover]
+BackgroundColor = #D75414
+BorderColor     = #D75414
+Shadow          = 0 3 0 #6B2A0C
+
+[@MainMenu Button]
+Padding         = 8 12
+FontSize        = 24
+
+[.Panel]
+BackgroundColor = #00000036
+Padding         = 16
+CornerRadius    = 0
+
+[.Title]
+FontWeight      = SemiBold
+FontSize        = 32
+TextShadow      = 2 2 0 #000000AA
+TextAlign       = Center
+
+[.Icon]
+Width           = 12
+Height          = 12
+
+[@MainMenu .Icon]
+Width           = 20
+Height          = 20

@@ -694,6 +694,7 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     // velocity is in blocks/tick (matching vanilla) and FIXED_DT is exactly
     // one Minecraft tick, so each component IS this tick's displacement -
     // no further dt scaling needed.
+    if (grounded && sneaking && !inFluid) BackOffFromEdge(currentPosition, velocity);
     glm::vec3 pos = currentPosition;
     const float startY = pos.y;
     const glm::vec3 enterVelocity = velocity;
@@ -933,6 +934,28 @@ double TickLoop::SweepAxis(glm::vec3 position, int axis, double delta) const
     }
 
     return delta;
+}
+
+// Vanilla's Player.maybeBackOffFromEdge: sneaking on the ground, each horizontal component of the
+// velocity is cut back in 0.05 steps until the box, one block lower, still has something under it.
+void TickLoop::BackOffFromEdge(glm::vec3 position, glm::vec3& velocity) const
+{
+    constexpr float EDGE_STEP = 0.05f;
+    auto fallsAt = [&](float dx, float dz) {
+        return !IntersectsCollision(glm::vec3(position.x + dx, position.y - 1.0f, position.z + dz), collisionHeight);
+    };
+    auto backOff = [](float& component) {
+        if (std::fabs(component) < EDGE_STEP) component = 0.0f;
+        else component += component > 0.0f ? -EDGE_STEP : EDGE_STEP;
+    };
+
+    while (velocity.x != 0.0f && fallsAt(velocity.x, 0.0f)) backOff(velocity.x);
+    while (velocity.z != 0.0f && fallsAt(0.0f, velocity.z)) backOff(velocity.z);
+    while (velocity.x != 0.0f && velocity.z != 0.0f && fallsAt(velocity.x, velocity.z))
+    {
+        backOff(velocity.x);
+        backOff(velocity.z);
+    }
 }
 
 bool TickLoop::IntersectsCollision(glm::vec3 position, float height) const

@@ -91,8 +91,8 @@ constexpr size_t CHAT_SUGGESTIONS_SHOWN = 8;
 constexpr double SEND_INTERVAL = 0.05;      // Seconds between queued lines, a server tick.
 constexpr const char* CHAT_WRAP_MARKER = "\xE2\x86\x92"; // An arrow, at the start of a command's wrapped rows.
 const Color CHAT_LOG_FILL{ 54, 54, 54, 0.9f };
-constexpr float FRAME_BORDER_SIZE = 2.0f;
-constexpr float FRAME_RADIUS = 8.0f;
+constexpr float FRAME_BORDER_SIZE = 1.0f;
+constexpr float FRAME_RADIUS = 0.0f;
 constexpr float FIELD_PADDING = 8.0f;
 
 constexpr const char* HUD_ART = "assets/minecraft/textures/gui/sprites/hud/";
@@ -399,7 +399,6 @@ void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
         .SetFontSize(chatText)
         .SetTextShadow(noShadow, 0, 0)
         .SetBackground(Color{ CHAT_LOG_FILL.r, CHAT_LOG_FILL.g, CHAT_LOG_FILL.b, chatStyle.fillAlpha })
-        .SetBorder(border, PANEL_DARK)
         .SetCornerRadius(radius)
         .SetPadding(padding)
         .SetOverflow(Pincel::Overflow::Scroll)
@@ -866,12 +865,23 @@ std::vector<Pincel::TextSpan> SpansOfSegments(const std::vector<ChatSegment>& se
 
 } // namespace
 
+// The chat log stays fully shown for CHAT_IDLE_SECONDS after its last activity, then fades out over CHAT_FADE_SECONDS.
+static float ChatOpacity(double idleSeconds)
+{
+    constexpr double CHAT_IDLE_SECONDS = 10.0;
+    constexpr double CHAT_FADE_SECONDS = 0.3;
+    if (idleSeconds <= CHAT_IDLE_SECONDS) return 1.0f;
+    return static_cast<float>(std::clamp(1.0 - (idleSeconds - CHAT_IDLE_SECONDS) / CHAT_FADE_SECONDS, 0.0, 1.0));
+}
+
 // Priority Flying > Swimming > Sneaking > Sprinting > Walking, showing the highest that applies.
 void HudRenderer::RefreshChat(const ChatBox& chat)
 {
+    const double now = ImGui::GetTime();
     uint64_t revision = Chat::GetRevision();
     if (revision != chatRevision)
     {
+        chatActivityTime = now; // A new message.
         chatRevision = revision;
         chatLog.RemoveChildren();
         chatRows.clear();
@@ -914,6 +924,9 @@ void HudRenderer::RefreshChat(const ChatBox& chat)
     }
     RefreshChatPopup(chat.open);
     RefreshChatHover(chat);
+
+    if (chat.open || chatInput.IsFocused()) chatActivityTime = now;
+    chatBox.SetOpacity(ChatOpacity(now - chatActivityTime));
 }
 
 // While the box is open: the tooltip of the text under the mouse, and a click on it. A click puts the typing focus back
@@ -928,6 +941,7 @@ void HudRenderer::RefreshChatHover(const ChatBox& chat)
         Element::Rect log = chatLog.GetRect();
         overLog = mouse.x >= static_cast<float>(log.x) && mouse.x < static_cast<float>(log.x + log.w)
             && mouse.y >= static_cast<float>(log.y) && mouse.y < static_cast<float>(log.y + log.h);
+        if (overLog) chatActivityTime = ImGui::GetTime();
         for (size_t i = 0; overLog && i < chatRows.size(); i++)
         {
             Element::Rect row = chatRows[i].GetRect();

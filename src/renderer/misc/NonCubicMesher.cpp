@@ -218,18 +218,70 @@ static MiscTint TintFor(const std::string& textureName, int bx, int by, int bz) 
 
 // uvRect is (u1,v1,u2,v2) in 0..16 model-space texture units (matching the
 // model JSON's own "uv"
-static void EmitQuad(std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices,
-        const std::array<glm::vec3, 4>& corners, const glm::vec4& uvRect,
-        uint16_t textureLayer, const MiscTint& tint, LightSample light, bool verticalFace) {
+static std::array<glm::vec2, 4> CornerUVs(const glm::vec4& uvRect, bool verticalFace) {
     glm::vec2 uvMin = glm::vec2(uvRect.x, uvRect.y) / 16.0f;
     glm::vec2 uvMax = glm::vec2(uvRect.z, uvRect.w) / 16.0f;
     float vBottom = verticalFace ? uvMax.y : uvMin.y;
     float vTop = verticalFace ? uvMin.y : uvMax.y;
-    const std::array<glm::vec2, 4> uvs = {
+    return {
         glm::vec2(uvMin.x, vBottom), glm::vec2(uvMax.x, vBottom),
         glm::vec2(uvMax.x, vTop), glm::vec2(uvMin.x, vTop)
     };
+}
 
+// The texture coordinates of one face's corners. A blockstate x/y turns the element's geometry and its textures
+// along with it (vanilla's uvlock off), so each corner takes the texture of the unturned corner it now sits on.
+static std::array<glm::vec2, 4> ElementCornerUVs(const BlockRegistry::NonCubeElement& element, int face,
+        const glm::vec3& blockOrigin, const std::array<glm::vec3, 4>& corners) {
+    if (element.rotX == 0 && element.rotY == 0) return CornerUVs(element.faceUVs[static_cast<size_t>(face)], face >= 2);
+
+    // BlockRegistry turns X, then Y, about the block's center; this undoes it, Y first.
+    const glm::vec3 center = blockOrigin + glm::vec3(0.5f);
+    const glm::mat4 undo = glm::rotate(glm::mat4(1.0f), glm::radians(static_cast<float>(element.rotX)), glm::vec3(1, 0, 0))
+        * glm::rotate(glm::mat4(1.0f), glm::radians(static_cast<float>(element.rotY)), glm::vec3(0, 1, 0));
+    auto unturn = [&](const glm::vec3& p) { return glm::vec3(undo * glm::vec4(p - center, 1.0f)) + center; };
+
+    // The unturned box: the turned one's corners, undone, bound it.
+    const glm::vec3 turnedMin = blockOrigin + element.from / 16.0f;
+    const glm::vec3 turnedMax = blockOrigin + element.to / 16.0f;
+    glm::vec3 boxMin(1e30f), boxMax(-1e30f);
+    for (int c = 0; c < 8; c++) {
+        glm::vec3 corner((c & 1) ? turnedMax.x : turnedMin.x, (c & 2) ? turnedMax.y : turnedMin.y,
+            (c & 4) ? turnedMax.z : turnedMin.z);
+        glm::vec3 unturned = unturn(corner);
+        boxMin = glm::min(boxMin, unturned);
+        boxMax = glm::max(boxMax, unturned);
+    }
+
+    // The unturned face this one came from, by its normal.
+    static constexpr glm::vec3 NORMALS[6] = { {0, 1, 0}, {0, -1, 0}, {0, 0, -1}, {0, 0, 1}, {1, 0, 0}, {-1, 0, 0} };
+    glm::vec3 turnedNormal = glm::vec3(undo * glm::vec4(NORMALS[face], 0.0f));
+    int source = face;
+    for (int f = 0; f < 6; f++) {
+        if (glm::dot(turnedNormal, NORMALS[f]) > 0.5f) source = f;
+    }
+
+    const std::array<glm::vec3, 4> sourceCorners = FaceCorners(boxMin, boxMax, source);
+    const std::array<glm::vec2, 4> sourceUVs = CornerUVs(element.faceUVs[static_cast<size_t>(face)], source >= 2);
+    std::array<glm::vec2, 4> uvs{};
+    for (size_t i = 0; i < 4; i++) {
+        glm::vec3 unturned = unturn(corners[i]);
+        float best = 1e30f;
+        for (size_t j = 0; j < 4; j++) {
+            glm::vec3 d = unturned - sourceCorners[j];
+            float distance = glm::dot(d, d);
+            if (distance < best) {
+                best = distance;
+                uvs[i] = sourceUVs[j];
+            }
+        }
+    }
+    return uvs;
+}
+
+static void EmitQuad(std::vector<MiscVertex>& vertices, std::vector<uint32_t>& indices,
+        const std::array<glm::vec3, 4>& corners, const std::array<glm::vec2, 4>& uvs,
+        uint16_t textureLayer, const MiscTint& tint, LightSample light) {
     uint32_t base = static_cast<uint32_t>(vertices.size());
     uint32_t packed = MiscVertex::Pack(textureLayer, light.sky, light.block, tint.kind);
 
@@ -274,8 +326,9 @@ static void MeshElementFaces(const BlockRegistry::NonCubeElement& element, const
 
         uint16_t layer = textureManager.GetBlockLayerIndex(textureName);
         LightSample light = GetLightAcrossChunks(chunk, world, bx + FACE_DX[f], by + FACE_DY[f], bz + FACE_DZ[f]);
-        EmitQuad(vertices, indices, FaceCorners(boxMin, boxMax, f), element.faceUVs[static_cast<size_t>(f)],
-            layer, TintFor(textureName, bx, by, bz), light, f >= 2);
+        std::array<glm::vec3, 4> corners = FaceCorners(boxMin, boxMax, f);
+        EmitQuad(vertices, indices, corners, ElementCornerUVs(element, f, blockOrigin, corners),
+            layer, TintFor(textureName, bx, by, bz), light);
     }
 }
 
@@ -300,8 +353,9 @@ static void MeshTransparentCube(const BlockRegistry::NonCubeElement& element, ui
 
         uint16_t layer = textureManager.GetBlockLayerIndex(textureName);
         LightSample light = GetLightAcrossChunks(chunk, world, bx + FACE_DX[f], by + FACE_DY[f], bz + FACE_DZ[f]);
-        EmitQuad(vertices, indices, FaceCorners(boxMin, boxMax, f), element.faceUVs[static_cast<size_t>(f)],
-            layer, TintFor(textureName, bx, by, bz), light, f >= 2);
+        std::array<glm::vec3, 4> corners = FaceCorners(boxMin, boxMax, f);
+        EmitQuad(vertices, indices, corners, ElementCornerUVs(element, f, blockOrigin, corners),
+            layer, TintFor(textureName, bx, by, bz), light);
     }
 }
 
@@ -631,8 +685,7 @@ static void MeshCross(const BlockRegistry::NonCubeVisual& visual, const Chunk& c
             glm::vec3(p1.x, blockOrigin.y + 1.0f, p1.z),
             glm::vec3(p0.x, blockOrigin.y + 1.0f, p0.z),
         };
-        EmitQuad(vertices, indices, corners, glm::vec4(0.0f, 0.0f, 16.0f, 16.0f), layer, tint, light,
-            /* verticalFace */ true);
+        EmitQuad(vertices, indices, corners, CornerUVs(glm::vec4(0.0f, 0.0f, 16.0f, 16.0f), true), layer, tint, light);
     }
 }
 

@@ -59,6 +59,9 @@ public:
     // for the first-person arm. Valid between Init() and Shutdown().
     static VkDescriptorSet GetDefaultSkinSet();
 
+    // The held shield's sheet (textures/entity/shield/base.png) as a sampler2D set, or null if the packs have none.
+    static VkDescriptorSet GetShieldSkinSet();
+
     // The local player's own skin once it has downloaded, else the default. For the first-person hand.
     static VkDescriptorSet GetLocalSkinSet();
     static VkDescriptorSetLayout GetSkinSetLayout();

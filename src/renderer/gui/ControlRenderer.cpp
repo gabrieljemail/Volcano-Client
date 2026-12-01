@@ -50,8 +50,9 @@ constexpr float COLUMN_GAP = 16.0f;
 constexpr float LABEL_GAP = 12.0f;
 constexpr float TITLE_GAP = 12.0f;
 constexpr float SCREEN_MARGIN = 24.0f;
-constexpr float BUTTON_RADIUS = 12.0f;
-constexpr float FRAME_RADIUS = 12.0f;
+constexpr float BUTTON_RADIUS = 0.0f;
+constexpr const char* BUTTON_SHADOW = "0 3 0 #000000"; // A hard shade under the button, no blur.
+constexpr float FRAME_RADIUS = 0.0f;
 constexpr float BUTTON_BORDER_SIZE = 1.0f;
 constexpr float ICON_HEIGHT = 16.0f; // Of a button's icon, beside its label.
 constexpr float ICON_GAP = 6.0f;
@@ -353,6 +354,7 @@ Element ControlRenderer::MakeButton(Element parent, const std::string& label, fl
         .SetBorder(static_cast<uint16_t>(Units(BUTTON_BORDER_SIZE)), BUTTON_BORDER)
         .SetCornerRadius(static_cast<uint16_t>(Units(BUTTON_RADIUS)))
         .SetTransition(FADE_SECONDS);
+    body.Set("shadow", BUTTON_SHADOW);
     text = body.AddText(label);
     text.SetForeground(BUTTON_TEXT);
 
@@ -410,8 +412,9 @@ void ControlRenderer::StyleButton(Element body)
 {
     bool pressed = body.IsPressed(Pincel::MouseButton::Left);
     bool hovered = body.IsHovered();
-    body.SetBackground(pressed ? ORANGE_DIM : BUTTON_FILL);
-    body.SetBorder(static_cast<uint16_t>(Units(BUTTON_BORDER_SIZE)), hovered || pressed ? ORANGE_DIM : BUTTON_BORDER);
+    body.SetBackground(hovered || pressed ? BUTTON_HOVER : BUTTON_FILL);
+    body.SetBorder(static_cast<uint16_t>(Units(BUTTON_BORDER_SIZE)), BUTTON_BORDER);
+    body.Set("shadow", pressed ? "0 0 0 #000000" : BUTTON_SHADOW); // Pressed, the shade sinks into the button.
 }
 
 void ControlRenderer::StyleField(Field field)

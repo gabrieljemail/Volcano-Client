@@ -354,6 +354,27 @@ Everything below was checked in the running client by the user and works.
 * **D3D11**: new `D3D11ModeledBEPass` (shared `ModeledBERenderer` scan, entity_textured shaders, dynamic atlas texture). Chests are still not ported there.
 * **Untested / known gaps**: text orientation and offsets on all four variants and 16 rotations; glow is only fullbright (no outline); a run with no explicit color is detected as "white" and uses the dye color; hanging-sign text size is estimated; long lines are clipped, not shrunk; font coverage for odd characters. Sign quads use chunk light at the sign (chests still draw with light 0 there, probably too dark: not changed).
 
+### Blocky button theme (2026-12-01, NOT built or run yet)
+* **Theme**: `layouts/THEME.txt` sets `Button` to `CornerRadius = 0` and a hard, unblurred bottom shade `Shadow = 0 3 0 <color>` (darker orange `#8A3610` for Primary buttons, `#6B2A0C` on its hover).
+* **Code**: `ControlRenderer.cpp` `BUTTON_RADIUS = 0` and `BUTTON_SHADOW`, the shade sinks to `0 0 0` while pressed; `ServerList.cpp` `AddStyledButton` and `CreativeInventoryScreen.cpp` tab and destroy buttons match.
+* **XML**: every `<Button>` in `layouts/*.xml` (MainMenu, ServerList, ServerListItem.model, WorldList, Settings, SplashScreen theme) has `cornerRadius="0"` and a `shadow`.
+* **Panels and fields**: all layout panels/cards and the Pincel radius constants (`FRAME_RADIUS` for fields and dropdowns, `PANEL_RADIUS`, `CARD_RADIUS`) are 0. Server list items (`ServerList.cpp` entry card, icon, check box, info and right columns) are 0 too, with no shadow. `THEME.txt` `[.Panel]` says `CornerRadius = 0`.
+* **Button colors match THEME.txt**: `Theme.hpp` `BUTTON_FILL` #1E1E1E, `BUTTON_HOVER` #262626, `BUTTON_BORDER` #464646, `BUTTON_TEXT` #B9B9B9 (used by every Pincel button, and the border no longer turns orange on hover). `ServerList.cpp` styled buttons use #D75414 for primary hover/press and #262626 for secondary hover. MainMenu buttons are #1E1E1E with a #464646 border and #262626 hover.
+* **Singleplayer JVM defaults**: `WorldManager.hpp` `DEFAULT_JAVA_ARGS` (fallback for new worlds, and `settings.json` `Singleplayer.JavaArgs`): fixed 1024M heap, `CICompilerCount=2`, `ReservedCodeCacheSize=256M`, no `TieredStopAtLevel`. Old values triggered full GCs on `CodeCache GC Threshold` (1.3 s and 3.4 s pauses) on the test machine. The Survival server in `worlds.json` also writes `logs/gc.log`. Not yet confirmed in a long run.
+
+### Sounds, sneak edges, shield pose (2026-12-01, built? NO, not run)
+* **Server sound IDs**: `ServerSounds.cpp` stored the minecraft-data `sounds.json` ids (1-based) at their own index, so every server id resolved one entry too far. Protocol Holder ids are registry id + 1; the table now stores `fileId - 1`. Verified against `reports/registries.json` from the server jar (`--reports`): all 1902 entries match `protocol_id = file id - 1`.
+* **Sneak edges**: `TickLoop::BackOffFromEdge` (vanilla `maybeBackOffFromEdge`): sneaking on the ground cuts each horizontal velocity component back in 0.05 steps until the box, one block lower, has support.
+* **Shield pose**: `HandScene.cpp` `BlockTransform` (vanilla `applyItemBlockTransform` values, from memory) raises a shield held while `UseAction::Block` is active. Shield use (right-click, offhand) was already wired through `InteractionManager`. Not done: third-person shield pose for other players.
+
+### Chat fade (2026-12-01, NOT built or run)
+* `HudRenderer::RefreshChat`: the chat log is fully shown for 10 s after its last activity (a new message, the box open or focused, or the mouse over the log), then fades out over 300 ms via `ChatOpacity` and `chatBox.SetOpacity`. Assumes Pincel's opacity applies to the rows inside the box; check that the text fades too.
+
+### Non-cube UV turn (2026-12-01, NOT built or run)
+* Blockstate x/y turned the geometry of non-cube elements (bed halves) but not their textures, so the bed's top pillow/blanket sat on world axes. `NonCubeElement` now keeps `rotX`/`rotY`, and `NonCubicMesher.cpp` `ElementCornerUVs` gives each corner the texture of the unturned corner it now occupies (vanilla uvlock off). Both `MeshElementFaces` and `MeshTransparentCube` use it. Untested in game.
+* Shield in hand (both backends, NOT built or run): `HandScene::BuildShieldGeometry` (plate and handle on the 64x64 `entity/shield/base.png`), `HandScene::ShieldModelMatrix` (the firstperson display from `models/item/shield.json`), and `Frame::shields`. A held shield is no longer pushed as an item (that drew a blank icon). Vulkan: `HandModel::shieldMesh`, drawn with the arm pipeline and `EntityRenderer::GetShieldSkinSet()`. D3D11: `D3D11HandPass::shieldMesh`, skin from `D3D11EntityAssets::ShieldSkin()`. Guessed geometry: the handle's position and size aren't checked against vanilla.
+* Not done: the inventory icon and dropped/third-person shields still use the item path (blank). Needs the entity geometry in `ItemModel` or an icon pass.
+
 ### Open (Direct3D 11)
 [ ] Chests on D3D11 (`D3D11ModeledBEPass` draws signs only), shadows, Hi-Z occlusion.
 [ ] Splash screen on D3D11 (the Vulkan one is skipped).

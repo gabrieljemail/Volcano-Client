@@ -108,6 +108,13 @@ struct ServerVersion {
     }
 };
 
+// Tuned for a 4 GB, 2-core machine: a fixed heap so it never resizes, and
+// the code cache sized so the JIT can't trigger full collections.
+inline constexpr const char* DEFAULT_JAVA_ARGS =
+    "-Xms1024M -Xmx1024M -Xss256K -XX:+UseSerialGC -XX:-UseJVMCICompiler "
+    "-XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=256M "
+    "-XX:+DisableExplicitGC -Djava.awt.headless=true";
+
 // Singleplayer servers are called "worlds" here, but they are still
 // just Minecraft servers. Some information here is not necessary but
 // used for GUI display of the world, such as server brand.
@@ -160,7 +167,7 @@ struct World {
         self->dir = "saves";
         self->distro = ServerDistro::PAPER;
         self->jvmPath = std::get<std::string>(state->config->Get("Singleplayer.JavaPath", std::string("java/bin/java.exe")));
-        self->jvmArgs = std::get<std::string>(state->config->Get("Singleplayer.JavaArgs", std::string("-Xmx768M -Xms768M -XX:+AlwaysPreTouch -XX:+UseSerialGC")));
+        self->jvmArgs = std::get<std::string>(state->config->Get("Singleplayer.JavaArgs", std::string(DEFAULT_JAVA_ARGS)));
     }
 };
 

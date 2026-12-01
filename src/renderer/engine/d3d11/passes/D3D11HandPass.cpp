@@ -41,6 +41,27 @@ bool D3D11HandPass::BuildArm(ArmMesh& mesh, const glm::vec3& boxMin, const glm::
     return true;
 }
 
+bool D3D11HandPass::BuildShield(ArmMesh& mesh)
+{
+    std::vector<EntityJsonModel::Vertex> vertices;
+    std::vector<uint32_t> indices;
+    HandScene::BuildShieldGeometry(vertices, indices);
+
+    D3D11_BUFFER_DESC desc{};
+    D3D11_SUBRESOURCE_DATA data{};
+    desc.ByteWidth = static_cast<UINT>(vertices.size() * sizeof(EntityJsonModel::Vertex));
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
+    data.pSysMem = vertices.data();
+    if (FAILED(device->CreateBuffer(&desc, &data, &mesh.vertices))) return false;
+    desc.ByteWidth = static_cast<UINT>(indices.size() * sizeof(uint32_t));
+    desc.BindFlags = D3D11_BIND_INDEX_BUFFER;
+    data.pSysMem = indices.data();
+    if (FAILED(device->CreateBuffer(&desc, &data, &mesh.indices))) return false;
+    mesh.indexCount = static_cast<uint32_t>(indices.size());
+    return true;
+}
+
 void D3D11HandPass::Create(const ShaderLibrary&)
 {
     // The hand is not essential: if anything here fails, the world still renders without it.
@@ -86,7 +107,8 @@ void D3D11HandPass::Create(const ShaderLibrary&)
         if (FAILED(device->CreateBlendState(&blendDesc, &blendState))) throw std::runtime_error("blend state");
 
         if (!BuildArm(rightArm, HandScene::RIGHT_ARM_MIN, HandScene::RIGHT_ARM_UV)
-            || !BuildArm(leftArm, HandScene::LEFT_ARM_MIN, HandScene::LEFT_ARM_UV))
+            || !BuildArm(leftArm, HandScene::LEFT_ARM_MIN, HandScene::LEFT_ARM_UV)
+            || !BuildShield(shieldMesh))
         {
             throw std::runtime_error("arm meshes");
         }
@@ -133,12 +155,13 @@ void D3D11HandPass::Record(FrameContext& frame)
     D3D11_VIEWPORT handViewport{ 0.0f, 0.0f, width, height, 0.0f, HandScene::MAX_DEPTH };
     context->RSSetViewports(1, &handViewport);
 
-    if (!hands.arms.empty())
+    if (!hands.arms.empty() || !hands.shields.empty())
     {
         // The local player's own skin once it has downloaded, the default one until then.
         D3D11EntityAssets* assets = items->GetEntityAssets();
         ID3D11ShaderResourceView* skinView = nullptr;
         ID3D11SamplerState* sampler = nullptr;
+        ID3D11ShaderResourceView* shieldView = nullptr;
         if (assets != nullptr)
         {
             const EntityScene::MobModel* unusedModel = nullptr;
@@ -147,6 +170,8 @@ void D3D11HandPass::Record(FrameContext& frame)
             const D3D11EntityAssets::Skin* skin = local != nullptr ? &D3D11EntityAssets::AsD3D(*local) : assets->DefaultSkin();
             if (skin != nullptr) skinView = skin->view.Get();
             sampler = assets->GetSampler();
+            const D3D11EntityAssets::Skin* shieldSkin = assets->ShieldSkin();
+            if (shieldSkin != nullptr) shieldView = shieldSkin->view.Get();
         }
 
         if (skinView != nullptr && sampler != nullptr)
@@ -163,6 +188,13 @@ void D3D11HandPass::Record(FrameContext& frame)
             for (const HandScene::Arm& arm : hands.arms)
             {
                 DrawArm(arm.right ? rightArm : leftArm, arm.mvp, hands.handLight, skinView, sampler);
+            }
+            for (const HandScene::Shield& shield : hands.shields)
+            {
+                if (shieldView != nullptr)
+                {
+                    DrawArm(shieldMesh, hands.proj * HandScene::ShieldModelMatrix(shield), hands.handLight, shieldView, sampler);
+                }
             }
         }
     }
@@ -188,6 +220,7 @@ void D3D11HandPass::Destroy()
     ready = false;
     rightArm = ArmMesh{};
     leftArm = ArmMesh{};
+    shieldMesh = ArmMesh{};
     blendState.Reset();
     depthState.Reset();
     rasterizer.Reset();

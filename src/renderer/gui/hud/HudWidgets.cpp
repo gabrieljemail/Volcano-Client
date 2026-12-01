@@ -47,7 +47,7 @@ constexpr float HOTBAR_MARGIN = 2.0f;    // Under the hotbar.
 constexpr int ARMOR_SLOT_COUNT = 4;
 constexpr float MOVEMENT_WIDTH = 140.0f; // UI units.
 constexpr float PANEL_BORDER = 2.0f;
-constexpr float PANEL_RADIUS = 8.0f;
+constexpr float PANEL_RADIUS = 0.0f;
 
 constexpr double TICKS_PER_SECOND = 20.0;
 constexpr float ACTION_BAR_TICKS = 60.0f;  // Gui.overlayMessageTime

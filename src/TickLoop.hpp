@@ -237,6 +237,9 @@ private:
     // collision box (strictly, like SweepAxis).
     bool IntersectsCollision(glm::vec3 position, float height) const;
 
+    // Sneaking on the ground keeps the player from walking off an edge: cuts the horizontal velocity back.
+    void BackOffFromEdge(glm::vec3 position, glm::vec3& velocity) const;
+
     // Float rounding of a double contact coordinate that never ends up past
     // the contact surface. See the definition.
     static float RoundTowardOrigin(double target, bool movingPositive);
