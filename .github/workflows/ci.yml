@@ -1,6 +1,8 @@
 name: Volcano Client CI
 
-# Compiles the client (and Pincel, its UI library) on every push and on pull requests to main. The client can't be run
+# Compiles the client (and Pincel, its UI library) on every push and on pull requests to main. Pincel is a private
+# repository, so the jobs read it with the PINCEL_TOKEN secret (pull requests from forks don't get secrets, and fail
+# at the "Check Pincel access" step). The client can't be run
 # here (it needs a GPU, a window and the game's assets), so a green build means it compiles and links.
 #
 # A version tag (v1.2.3) or a manual run ("Run workflow" on the Actions page) also builds the Windows installer.
@@ -40,11 +42,22 @@ jobs:
         with:
           path: volcano-client
 
+      - name: Check Pincel access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PINCEL_TOKEN || github.token }}
+        run: |
+          gh api repos/gabrieljemail/Pincel --silent || {
+            echo "::error::Can't read gabrieljemail/Pincel. It is a private repository, which the default GITHUB_TOKEN can't see: add a repository secret named PINCEL_TOKEN (a fine-grained personal access token with Contents: read on Pincel)."
+            exit 1
+          }
+
       - name: Check out Pincel
         uses: actions/checkout@v4
         with:
           repository: gabrieljemail/Pincel
           path: Pincel
+          token: ${{ secrets.PINCEL_TOKEN || github.token }}
 
       # windows-latest ships Clang 20, but its Visual Studio's C++ library (MSVC 14.52) refuses anything older than
       # Clang 22 (error STL1000). Chocolatey replaces it in place, so the compiler paths below stay the same.
@@ -202,11 +215,22 @@ jobs:
         with:
           path: volcano-client
 
+      - name: Check Pincel access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PINCEL_TOKEN || github.token }}
+        run: |
+          gh api repos/gabrieljemail/Pincel --silent || {
+            echo "::error::Can't read gabrieljemail/Pincel. It is a private repository, which the default GITHUB_TOKEN can't see: add a repository secret named PINCEL_TOKEN (a fine-grained personal access token with Contents: read on Pincel)."
+            exit 1
+          }
+
       - name: Check out Pincel
         uses: actions/checkout@v4
         with:
           repository: gabrieljemail/Pincel
           path: Pincel
+          token: ${{ secrets.PINCEL_TOKEN || github.token }}
 
       # libglm-dev is left out on purpose: glm comes from the Vulkan SDK below, the same copy the Windows build uses.
       - name: Packages
@@ -296,11 +320,22 @@ jobs:
         with:
           path: volcano-client
 
+      - name: Check Pincel access
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PINCEL_TOKEN || github.token }}
+        run: |
+          gh api repos/gabrieljemail/Pincel --silent || {
+            echo "::error::Can't read gabrieljemail/Pincel. It is a private repository, which the default GITHUB_TOKEN can't see: add a repository secret named PINCEL_TOKEN (a fine-grained personal access token with Contents: read on Pincel)."
+            exit 1
+          }
+
       - name: Check out Pincel
         uses: actions/checkout@v4
         with:
           repository: gabrieljemail/Pincel
           path: Pincel
+          token: ${{ secrets.PINCEL_TOKEN || github.token }}
 
       # Vulkan headers, the loader, glslangValidator (the build compiles the shaders) and MoltenVK (bundled into the app).
       - name: Packages
