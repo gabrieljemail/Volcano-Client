@@ -11,6 +11,12 @@ on:
   pull_request:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      platform:
+        description: Which platform to build
+        type: choice
+        options: [all, windows, linux, macos]
+        default: all
 
 permissions:
   contents: read
@@ -25,6 +31,7 @@ env:
 jobs:
   windows:
     name: Windows (clang)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'windows'
     runs-on: windows-latest
     steps:
       # CMakeLists.txt looks for Pincel beside the client: <workspace>/Pincel and <workspace>/volcano-client.
@@ -186,6 +193,7 @@ jobs:
   # Not yet checked on a real Linux machine (the Alpine test is still to do), so a failure here doesn't fail the run.
   linux:
     name: Linux (clang, experimental)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'linux'
     runs-on: ubuntu-latest
     continue-on-error: true
     steps:
@@ -242,22 +250,44 @@ jobs:
             -DPINCEL_BUILD_EXAMPLE=OFF
           cmake --build Pincel --target pincel
 
+      # A tag build (v1.2.3) is compiled with that version, so its update check compares against the right number.
       - name: Configure the client
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
+          version_arg=""
+          if [ "$REF_TYPE" = "tag" ] && [[ "$REF_NAME" =~ ^v([0-9]+\.[0-9]+\.[0-9]+) ]]; then
+            version_arg="-DVOLCANO_VERSION=${BASH_REMATCH[1]}"
+          fi
           cmake -S volcano-client -B volcano-client/build -G Ninja \
             -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
             -DCMAKE_C_COMPILER=clang-23 \
             -DCMAKE_CXX_COMPILER=clang++-23 \
             -DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS=/usr/bin/clang-scan-deps-23 \
-            -DVOLCANO_LIBS_DIR=
+            -DVOLCANO_LIBS_DIR= \
+            $version_arg
 
       - name: Build the client
         run: cmake --build volcano-client/build -- -k 0
+
+      # VolcanoClient.tgz: VolcanoClient.elf and the resources it reads, packed by tools/linux-package.sh.
+      - name: Package
+        run: BUILD_DIR=build sh volcano-client/tools/linux-package.sh -n dist
+
+      - name: Upload the package
+        uses: actions/upload-artifact@v4
+        with:
+          name: VolcanoClient-linux
+          path: volcano-client/dist/VolcanoClient.tgz
+          if-no-files-found: error
+          retention-days: 30
 
   # An Intel build (macos-15-intel), because the people testing it have Intel Macs. Experimental like Linux: a failure
   # here doesn't fail the run. Download the zip from the run's Artifacts; it is ad-hoc signed, not notarized.
   macos:
     name: macOS (Intel, experimental)
+    if: github.event_name != 'workflow_dispatch' || inputs.platform == 'all' || inputs.platform == 'macos'
     runs-on: macos-15-intel
     continue-on-error: true
     steps:

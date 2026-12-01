@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 build_it=1
 if [ "$1" = "-n" ]; then build_it=0; shift; fi
 out=${1:-dist}
-build=build-linux
+build=${BUILD_DIR:-build-linux}
 type=${BUILD_TYPE:-Release}
 pincel=${PINCEL_DIR:-../Pincel}
 name=VolcanoClient
