@@ -155,6 +155,7 @@ private:
     Pincel::Element chatHover;              // The tooltip of a hover_event, next to the mouse.
     std::vector<Pincel::Element> chatRows;                      // One per line of the log, as built.
     std::vector<std::vector<ChatSegment>> chatRowSegments;      // What each row was built from, span for segment.
+    double chatActivityTime = 0.0;                              // ImGui time of the last message, input or hover.
     std::shared_ptr<const ChatHover> shownHover;
 
     // The F3 overlay: two widgets, the left and right columns, each rebuilt when the entries are evaluated again.

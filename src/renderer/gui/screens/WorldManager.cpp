@@ -13,7 +13,7 @@ namespace {
 
 constexpr float CARD_WIDTH = 520.0f;
 constexpr float CARD_PADDING = 10.0f;
-constexpr float CARD_RADIUS = 8.0f;
+constexpr float CARD_RADIUS = 0.0f;
 constexpr float GAP = 4.0f;
 constexpr float SMALL_BUTTON = 76.0f;
 constexpr float DELETE_BUTTON = 108.0f;

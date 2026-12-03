@@ -359,8 +359,9 @@ void BuildCreative(ControlRenderer& ui, Application* state, Screen& screen, Crea
         Element button = rail.AddStack(Orientation::Vertical);
         button.SetSize(static_cast<uint16_t>(slotPx + Px(ui, 4.0f)), static_cast<uint16_t>(slotPx + Px(ui, 4.0f)))
             .SetAlign(Pincel::Align::Center, Pincel::Align::Center)
-            .SetCornerRadius(4)
-            .SetBackground(Theme::PANEL_MID);
+            .SetCornerRadius(0)
+            .SetBackground(Theme::PANEL_MID)
+            .Set("shadow", "0 3 0 #000000");
         AddTabIcon(button, tabs[i], tabIconPx);
         view.tabButtons.push_back(button);
     }
@@ -369,8 +370,9 @@ void BuildCreative(ControlRenderer& ui, Application* state, Screen& screen, Crea
     view.destroyButton.SetPosition(Position::Absolute)
         .SetSize(static_cast<uint16_t>(slotPx + Px(ui, 4.0f)), static_cast<uint16_t>(slotPx + Px(ui, 4.0f)))
         .SetAlign(Pincel::Align::Center, Pincel::Align::Center)
-        .SetCornerRadius(4)
-        .SetBackground(Theme::PANEL_MID);
+        .SetCornerRadius(0)
+        .SetBackground(Theme::PANEL_MID)
+        .Set("shadow", "0 3 0 #000000");
     Pincel::Insets destroyAt;
     destroyAt.left = Px(ui, 4.0f); // Under the tab buttons, which start after the rail's padding.
     destroyAt.bottom = 4;

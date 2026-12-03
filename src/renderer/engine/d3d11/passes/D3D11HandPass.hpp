@@ -44,6 +44,7 @@ private:
     };
 
     bool BuildArm(ArmMesh& mesh, const glm::vec3& boxMin, const glm::vec2& uv);
+    bool BuildShield(ArmMesh& mesh);
     void DrawArm(const ArmMesh& mesh, const glm::mat4& mvp, float brightness, ID3D11ShaderResourceView* skin,
         ID3D11SamplerState* sampler);
 
@@ -63,6 +64,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D11BlendState> blendState;
     ArmMesh rightArm;
     ArmMesh leftArm;
+    ArmMesh shieldMesh;
 };
 
 } // namespace Volcano::Engine::D3D11

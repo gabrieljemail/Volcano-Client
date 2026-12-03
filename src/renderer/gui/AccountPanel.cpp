@@ -25,7 +25,7 @@ constexpr const char* CHEVRON_DOWN = "resources/volcano/icons/chevron-down.png";
 constexpr float PANEL_PADDING = 8.0f;
 constexpr float PANEL_GAP = 4.0f;
 constexpr float FULL_WIDTH = ROW_WIDTH + REMOVE_WIDTH + PANEL_GAP; // A whole account row.
-constexpr float PANEL_RADIUS = 12.0f;
+constexpr float PANEL_RADIUS = 0.0f;
 
 bool Signing(const DeviceLoginState& login)
 {

@@ -32,6 +32,16 @@ glm::mat4 RotateX(const glm::mat4& m, float degrees) { return glm::rotate(m, glm
 glm::mat4 RotateY(const glm::mat4& m, float degrees) { return glm::rotate(m, glm::radians(degrees), glm::vec3(0, 1, 0)); }
 glm::mat4 RotateZ(const glm::mat4& m, float degrees) { return glm::rotate(m, glm::radians(degrees), glm::vec3(0, 0, 1)); }
 
+// The shield's display transform: the firstperson entries of resources/minecraft/.../models/item/shield.json, built the
+// way ItemModel::DisplayMatrix builds them (translation in 1/16 block, model space 0..1).
+glm::mat4 ShieldDisplay(bool right)
+{
+    const glm::vec3 translation = right ? glm::vec3(-10.0f, 1.75f, -10.0f) : glm::vec3(10.0f, 0.0f, -10.0f);
+    const glm::mat4 rotation = RotateZ(RotateY(RotateX(glm::mat4(1.0f), 0.0f), 180.0f), 5.0f);
+    return glm::translate(glm::mat4(1.0f), translation / 16.0f) * rotation
+        * glm::scale(glm::mat4(1.0f), glm::vec3(1.25f)) * glm::translate(glm::mat4(1.0f), glm::vec3(-0.5f));
+}
+
 // ItemInHandRenderer.applyEatTransform; `usage` runs 0 (just started) to 1.
 glm::mat4 EatTransform(glm::mat4 m, float invert, float usage, float ticksLeft)
 {
@@ -42,6 +52,16 @@ glm::mat4 EatTransform(glm::mat4 m, float invert, float usage, float ticksLeft)
     m = RotateY(m, invert * jiggle * 90.0f);
     m = RotateX(m, jiggle * 10.0f);
     m = RotateZ(m, invert * jiggle * 30.0f);
+    return m;
+}
+
+// ItemInHandRenderer.applyItemBlockTransform: the shield raised across the body while blocking.
+glm::mat4 BlockTransform(glm::mat4 m, float invert)
+{
+    m = glm::translate(m, glm::vec3(invert * -0.14142136f, 0.08f, 0.14142136f));
+    m = RotateX(m, -102.25f);
+    m = RotateY(m, invert * 13.365f);
+    m = RotateZ(m, invert * 78.05f);
     return m;
 }
 
@@ -108,11 +128,64 @@ void HandScene::BuildArmGeometry(const glm::vec3& boxMin, const glm::vec2& uv,
     }
 }
 
+void HandScene::BuildShieldGeometry(std::vector<EntityJsonModel::Vertex>& vertices, std::vector<uint32_t>& indices)
+{
+    constexpr float TEXTURE_SIZE = 64.0f;
+    // Vanilla's ShieldModel, in pixels (16 per block), centered on the origin: the plate, then the handle behind it.
+    struct Part
+    {
+        glm::vec3 min;
+        glm::vec3 size;
+        glm::vec2 uv;
+    };
+    const Part parts[] = {
+        { glm::vec3(-6.0f, -11.0f, -2.0f), glm::vec3(12.0f, 22.0f, 1.0f), glm::vec2(0.0f, 0.0f) },
+        { glm::vec3(-1.0f, -3.0f, -1.0f), glm::vec3(2.0f, 6.0f, 2.0f), glm::vec2(26.0f, 0.0f) },
+    };
+
+    for (const Part& part : parts)
+    {
+        const glm::vec3 center = part.min + part.size * 0.5f;
+        for (const EntityJsonModel::detail::FaceDef& face : EntityJsonModel::detail::FACES)
+        {
+            glm::vec3 faceCenter = center + face.normal * (glm::dot(part.size, glm::abs(face.normal)) * 0.5f);
+            float halfU = glm::dot(part.size, glm::abs(face.u)) * 0.5f;
+            float halfV = glm::dot(part.size, glm::abs(face.v)) * 0.5f;
+
+            glm::vec4 rect = EntityJsonModel::detail::FaceUVRect(face.name, part.uv, part.size);
+            std::array<glm::vec2, 4> rawUV = EntityJsonModel::detail::FaceUVCorners(face.name, rect.x, rect.y, rect.z, rect.w);
+            std::array<glm::vec3, 4> corners = {
+                faceCenter - halfU * face.u - halfV * face.v,
+                faceCenter + halfU * face.u - halfV * face.v,
+                faceCenter + halfU * face.u + halfV * face.v,
+                faceCenter - halfU * face.u + halfV * face.v,
+            };
+
+            uint32_t base = static_cast<uint32_t>(vertices.size());
+            for (size_t i = 0; i < 4; i++)
+            {
+                vertices.push_back({ glm::vec3(0.5f) + corners[i] / UNITS_PER_BLOCK, face.normal, rawUV[i] / TEXTURE_SIZE });
+            }
+            indices.insert(indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
+        }
+    }
+}
+
+glm::mat4 HandScene::ShieldModelMatrix(const Shield& shield)
+{
+    // ItemDraw's pivot: the held item turns about the middle of its display transform.
+    const glm::mat4 display = ShieldDisplay(shield.right);
+    const glm::vec3 center = glm::vec3(display * glm::vec4(0.5f, 0.5f, 0.5f, 1.0f));
+    const glm::mat4 pivot = glm::translate(glm::mat4(1.0f), center) * shield.pivotRotation * glm::translate(glm::mat4(1.0f), -center);
+    return shield.placement * pivot * display;
+}
+
 bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out)
 {
     Application* state = frame.state;
     out.arms.clear();
     out.items.clear();
+    out.shields.clear();
     out.maps.clear();
     if (state == nullptr) return false;
     if (state->connectionPhase.load() != ConnectionPhase::Playing) return false;
@@ -208,9 +281,11 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
     bool consuming = false;
     float usage = 0.0f;
     float ticksLeft = 0.0f;
+    bool blocking = false; // A shield raised in either hand.
     if (state->usingItem.load(std::memory_order_relaxed))
     {
         UseAction action = static_cast<UseAction>(state->usingItemAction.load(std::memory_order_relaxed));
+        blocking = action == UseAction::Block;
         if (action == UseAction::Eat || action == UseAction::Drink)
         {
             ItemBehavior behavior = ItemBehaviorFor(ItemRegistry::Lookup(mainhand.itemId));
@@ -310,8 +385,15 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
         glm::mat4 m = swayMatrix * swimStroke(invert);
         if (isMain && consuming) m = EatTransform(m, invert, usage, ticksLeft);
         m = glm::translate(m, glm::vec3(invert * 0.56f, -0.52f + (handHeight - 1.0f) * 0.6f, -0.72f));
+        if (blocking && item->name == "shield") m = BlockTransform(m, invert);
         if (!(isMain && consuming) && handAttack > 0.0f) m = SwingItem(m, invert, handAttack);
         m = m * scaling;
+
+        if (item->name == "shield")
+        {
+            out.shields.push_back({ m, RotateX(glm::mat4(1.0f), HELD_ITEM_PITCH_DEGREES), rightArm });
+            continue;
+        }
 
         Item drawn;
         drawn.name = item->name;

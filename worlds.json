@@ -2,7 +2,7 @@
   {
     "dir": "saves",
     "distro": 6,
-    "jvmArgs": "-Xms256M -Xmx1024M -Xss512K -XX:+UseSerialGC -XX:-UseJVMCICompiler -XX:TieredStopAtLevel=2 -XX:CICompilerCount=1",
+    "jvmArgs": "-Xms1024M -Xmx1024M -Xss256K -XX:+UseSerialGC -XX:-UseJVMCICompiler -XX:CICompilerCount=2 -XX:ReservedCodeCacheSize=256M -XX:+DisableExplicitGC -Djava.awt.headless=true -Xlog:gc:file=logs/gc.log:time,uptime",
     "jvmPath": "C:/Apps/GraalVM JDK/bin/javaw.exe",
     "name": "Survival",
     "version": "26.1"

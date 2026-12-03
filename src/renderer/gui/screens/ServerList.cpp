@@ -247,16 +247,16 @@ Pincel::Element AddStyledButton(Pincel::Element parent, const char* label, bool 
     }
     if (primary)
     {
-        Apply(button, { { "background", "#F97636" }, { "padding", "8 10 8 10" }, { "cornerRadius", "8" },
-            { "borderWidth", "1" }, { "borderColor", "#F97636" }, { "background:hover", "#FB8A4F" }, { "background:pressed", "#DC5F26" } });
+        Apply(button, { { "background", "#F97636" }, { "padding", "8 10 8 10" }, { "cornerRadius", "0" }, { "shadow", "0 3 0 #8A3610" },
+            { "borderWidth", "1" }, { "borderColor", "#F97636" }, { "background:hover", "#D75414" }, { "background:pressed", "#D75414" } });
     }
     else
     {
-        Apply(button, { { "background", "#1e1e1e" }, { "padding", "8 10 8 10" }, { "cornerRadius", "8" },
-            { "borderWidth", "1" }, { "borderColor", "#464646" }, { "background:hover", "#2C2C2C" }, { "background:pressed", "#141414" } });
+        Apply(button, { { "background", "#1e1e1e" }, { "padding", "8 10 8 10" }, { "cornerRadius", "0" }, { "shadow", "0 3 0 #000000" },
+            { "borderWidth", "1" }, { "borderColor", "#464646" }, { "background:hover", "#262626" }, { "background:pressed", "#141414" } });
     }
     if (std::optional<Pincel::Element> text = button.Child(icon[0] != '\0' ? 1 : 0))
-        Apply(*text, { { "foreground", primary ? "#000000" : "#f7f7f7" }, { "fontWeight", "semibold" } });
+        Apply(*text, { { "foreground", primary ? "#000000" : "#B9B9B9" }, { "fontWeight", "semibold" } });
     return button;
 }
 
@@ -373,7 +373,7 @@ void BuildList(ControlRenderer& ui, ListState& list)
 
         ListState::Row entry;
         entry.card = container->AddStack(Orientation::Horizontal);
-        Apply(entry.card, { { "background", "#ffffff1A" }, { "cornerRadius", "8" }, { "padding", "8" }, { "gap", "8" },
+        Apply(entry.card, { { "background", "#ffffff1A" }, { "cornerRadius", "0" }, { "padding", "8" }, { "gap", "8" },
             { "width", "fill" }, { "borderColor", "#ffffff33" }, { "borderWidth", "1" }, { "alignItems:y", "center" } });
 
         // The server's icon, or a grey square until it arrives, with a checkbox laid over it.
@@ -387,7 +387,7 @@ void BuildList(ControlRenderer& ui, ListState& list)
         if (icon)
         {
             entry.icon = *icon;
-            entry.icon.SetSize(units(64.0f), units(64.0f)).SetImageFilter(Pincel::ImageFilter::Nearest).SetCornerRadius(units(8.0f));
+            entry.icon.SetSize(units(64.0f), units(64.0f)).SetImageFilter(Pincel::ImageFilter::Nearest).SetCornerRadius(0);
             entry.iconShown = hasIcon;
             entry.hasIcon = true;
         }
@@ -396,17 +396,17 @@ void BuildList(ControlRenderer& ui, ListState& list)
             .SetInsets(Pincel::Insets{ .left = 0, .top = 0, .right = 0, .bottom = 0 })
             .SetAlign(Align::Center, Align::Center)
             .SetBackground(Color{ 0, 0, 0, 0.55f })
-            .SetCornerRadius(units(8.0f))
+            .SetCornerRadius(0)
             .SetVisible(false);
         entry.checkBox = entry.check.AddStack(Orientation::Vertical);
         entry.checkBox.SetSize(units(CHECK_SIZE), units(CHECK_SIZE))
             .SetBackground(Color{ 0, 0, 0, 0.6f })
             .SetBorder(units(2.0f), Color{ 255, 255, 255 })
-            .SetCornerRadius(units(3.0f));
+            .SetCornerRadius(0);
 
         // Name and the two lines of text.
         Pincel::Element info = entry.card.AddStack(Orientation::Vertical);
-        Apply(info, { { "cornerRadius", "8" }, { "width", "fill" }, { "alignItems:y", "center" } });
+        Apply(info, { { "cornerRadius", "0" }, { "width", "fill" }, { "alignItems:y", "center" } });
         entry.info = info;
         entry.name = info.AddText(server.name);
         Apply(entry.name, { { "foreground", "#f7f7f7" }, { "fontSize", "22" }, { "fontWeight", "semibold" }, { "margin", "0 0 4 0" } });
@@ -416,7 +416,7 @@ void BuildList(ControlRenderer& ui, ListState& list)
         // The signal icon over the buttons.
         Pincel::Element right = entry.card.AddStack(Orientation::Vertical);
         entry.right = right;
-        Apply(right, { { "cornerRadius", "8" }, { "gap", "4" }, { "alignItems:x", "right" }, { "alignItems:y", "center" } });
+        Apply(right, { { "cornerRadius", "0" }, { "gap", "4" }, { "alignItems:x", "right" }, { "alignItems:y", "center" } });
         entry.pingTierShown = PingTier(status);
         std::vector<uint8_t> signal = PingIconPixels(entry.pingTierShown);
         if (std::optional<Pincel::Element> pingIcon = right.AddImage(signal.data(), 16, 16))

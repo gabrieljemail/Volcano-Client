@@ -94,6 +94,9 @@ struct NonCubeElement {
     // its texture, not the whole thing stretched across the smaller face -
     // see NonCubicMesher's EmitQuad.
     std::array<glm::vec4, 6> faceUVs;
+    // The blockstate x and y the element was turned by (degrees). Its textures turn with it (vanilla's uvlock off).
+    int rotX = 0;
+    int rotY = 0;
 };
 
 struct NonCubeVisual {

@@ -14,9 +14,11 @@ constexpr Pincel::Color ORANGE{ 255, 181, 16 };
 constexpr Pincel::Color ORANGE_DIM{ 244, 90, 11 };
 constexpr Pincel::Color LABEL_TEXT{ 242, 242, 242 };
 constexpr Pincel::Color TEXT_DIM{ 153, 153, 153 };
-constexpr Pincel::Color BUTTON_FILL{ 16, 16, 16 };
-constexpr Pincel::Color BUTTON_BORDER{ 32, 32, 32 };
-constexpr Pincel::Color BUTTON_TEXT{ 235, 248, 255 };
+// From layouts/THEME.txt's [Button]: #1E1E1E fill, #464646 border, #262626 hover, #B9B9B9 text.
+constexpr Pincel::Color BUTTON_FILL{ 30, 30, 30 };
+constexpr Pincel::Color BUTTON_HOVER{ 38, 38, 38 };
+constexpr Pincel::Color BUTTON_BORDER{ 70, 70, 70 };
+constexpr Pincel::Color BUTTON_TEXT{ 185, 185, 185 };
 constexpr Pincel::Color SCREEN_DIM{ 0, 0, 0, 140.0f / 255.0f };
 constexpr Pincel::Color SHADOW{ 0, 0, 0 };
 

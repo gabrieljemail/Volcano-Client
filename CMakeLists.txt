@@ -333,7 +333,9 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     # -fms-compatibility forces Clang to emulate the MSVC compiler bugs/features needed for MSVC STL
     target_compile_options(${PROJECT_NAME} PRIVATE
-        -Wall -Wextra -ffast-math -fms-compatibility -fms-extensions
+        -Wall -Wextra -Wno-unused-function -Wno-unreachable-code -Wno-missing-field-initializers
+        -Wno-unused-private-field -Wno-format-truncation
+        -ffast-math -fms-compatibility -fms-extensions
         -O3
         -g -gcodeview
     )
@@ -354,7 +356,8 @@ else()
     # machine that built it — a Release build is meant to run on other
     # devices, so it stays portable instead.
     target_compile_options(${PROJECT_NAME} PRIVATE
-        -Wall -Wextra -pthread -ffast-math
+        -Wall -Wextra -Wno-unused-function -Wno-unreachable-code -Wno-missing-field-initializers
+        -pthread -ffast-math
         $<$<CONFIG:Release>:-O3> $<$<CONFIG:Release>:-DNDEBUG>
         $<$<NOT:$<CONFIG:Release>>:-g> $<$<NOT:$<CONFIG:Release>>:-Og> $<$<NOT:$<CONFIG:Release>>:-march=native>
     )
@@ -606,13 +609,15 @@ if(VOLCANO_BUILD_CORE)
     # The client's own flags, for this library's own sources only (PRIVATE).
     if(WIN32 AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
         target_compile_options(volcano_core PRIVATE
-            -Wall -Wextra -ffast-math -fms-compatibility -fms-extensions -O3 -g -gcodeview)
+            -Wall -Wextra -Wno-unused-function -Wno-unreachable-code -Wno-missing-field-initializers
+            -ffast-math -fms-compatibility -fms-extensions -O3 -g -gcodeview)
         if(NOT VOLCANO_DEBUG_CHECKS)
             target_compile_definitions(volcano_core PRIVATE NDEBUG)
         endif()
     else()
         target_compile_options(volcano_core PRIVATE
-            -Wall -Wextra -pthread -ffast-math
+            -Wall -Wextra -Wno-unused-function -Wno-unreachable-code -Wno-missing-field-initializers
+            -pthread -ffast-math
             $<$<CONFIG:Release>:-O3> $<$<CONFIG:Release>:-DNDEBUG>
             $<$<NOT:$<CONFIG:Release>>:-g> $<$<NOT:$<CONFIG:Release>>:-Og> $<$<NOT:$<CONFIG:Release>>:-march=native>)
     endif()

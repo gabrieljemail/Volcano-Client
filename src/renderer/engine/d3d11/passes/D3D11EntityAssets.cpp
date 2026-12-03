@@ -393,6 +393,18 @@ const D3D11EntityAssets::Skin* D3D11EntityAssets::DefaultSkin()
     }
 }
 
+const D3D11EntityAssets::Skin* D3D11EntityAssets::ShieldSkin()
+{
+    try
+    {
+        return CachedSkin("shield/base.png");
+    }
+    catch (const std::exception&)
+    {
+        return nullptr;
+    }
+}
+
 const EntityScene::SkinBase* D3D11EntityAssets::ArmorSkin(const std::string& path)
 {
     auto found = armorSkins.find(path);

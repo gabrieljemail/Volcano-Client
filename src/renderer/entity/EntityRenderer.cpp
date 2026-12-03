@@ -1755,6 +1755,18 @@ VkDescriptorSet EntityRenderer::GetDefaultSkinSet()
     return g_steveSkin != nullptr ? g_steveSkin->descriptorSet : VK_NULL_HANDLE;
 }
 
+VkDescriptorSet EntityRenderer::GetShieldSkinSet()
+{
+    try
+    {
+        return CachedSkin("shield/base.png")->descriptorSet;
+    }
+    catch (const std::exception&)
+    {
+        return VK_NULL_HANDLE;
+    }
+}
+
 VkDescriptorSet EntityRenderer::GetCrackSet(int stage)
 {
     if (stage < 0 || stage > 9) return VK_NULL_HANDLE;

@@ -1,25 +1,25 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Canvas background="#1e1e1e">
-	<Row background="#ffffff1A" cornerRadius="8" padding="8" gap="8" width="fill" borderColor="#ffffff33" borderWidth="1" alignItems:y="center">
-		<Image id="serverIcon" width="64" height="64" background="#ffffff" cornerRadius="8"/>
-		<Column cornerRadius="8" width="fill" alignItems:y="center">
+	<Row background="#ffffff1A" cornerRadius="0" padding="8" gap="8" width="fill" borderColor="#ffffff33" borderWidth="1" alignItems:y="center">
+		<Image id="serverIcon" width="64" height="64" background="#ffffff" cornerRadius="0"/>
+		<Column cornerRadius="0" width="fill" alignItems:y="center">
 			<Text id="serverName" foreground="#f7f7f7" fontSize="22" fontWeight="semibold" margin="0 0 4 0">Void SMP</Text>
 			<RichText id="serverMOTD__line_1" foreground="#f7f7f7"><Span fontWeight="bold" foreground="#B533D6">Void SMP</Span><Span foreground="#acacac"> | </Span><Span foreground="#cdcdcd">1.21.6 - 26.3</Span></RichText>
 			<RichText foreground="#f7f7f7"><Span foreground="#e43d3d">Survival</Span><Span foreground="#acacac"> | </Span><Span foreground="#e43d3d">Bedwars</Span><Span foreground="#acacac"> | </Span><Span foreground="#e43d3d">PvP</Span></RichText>
 		</Column>
-		<Column cornerRadius="8" gap="4" alignItems:x="right" alignItems:y="center">
+		<Column cornerRadius="0" gap="4" alignItems:x="right" alignItems:y="center">
 			<Image id="serverLatencyIcon" width="24" height="24" background="#52cb4f"/>
 			<Stack gap="8" orientation="horizontal" alignItems:y="center">
-				<Button id="joinServer" background="#F97636" background:hover="#FB8A4F" background:pressed="#DC5F26" padding="8 10 8 10" cornerRadius="8" borderWidth="1" borderColor="#F97636">
+				<Button id="joinServer" background="#F97636" background:hover="#D75414" background:pressed="#D75414" padding="8 10 8 10" cornerRadius="0" shadow="0 3 0 #8A3610" borderWidth="1" borderColor="#F97636">
 					<Text foreground="#000000" fontWeight="semibold">Join Server</Text>
 				</Button>
-				<Button id="editServer" background="#1e1e1e" background:hover="#2C2C2C" background:pressed="#141414" borderWidth="1" borderColor="#464646" cornerRadius="8" padding="8 10 8 10" gap="6" alignItems="center">
+				<Button id="editServer" background="#1e1e1e" background:hover="#262626" background:pressed="#141414" borderWidth="1" borderColor="#464646" cornerRadius="0" shadow="0 3 0 #000000" padding="8 10 8 10" gap="6" alignItems="center">
 					<Image src="../resources/volcano/icons/pencil.png" height="15" imageFilter="smooth"/>
-					<Text id="editServer" foreground="#f7f7f7" fontWeight="semibold">Edit</Text>
+					<Text id="editServer" foreground="#b9b9b9" fontWeight="semibold">Edit</Text>
 				</Button>
-				<Button id="deleteServer" background="#1e1e1e" background:hover="#2C2C2C" background:pressed="#141414" borderWidth="1" borderColor="#464646" cornerRadius="8" padding="8 10 8 10" gap="6" alignItems="center">
+				<Button id="deleteServer" background="#1e1e1e" background:hover="#262626" background:pressed="#141414" borderWidth="1" borderColor="#464646" cornerRadius="0" shadow="0 3 0 #000000" padding="8 10 8 10" gap="6" alignItems="center">
 					<Image src="../resources/volcano/icons/trash-can.png" height="15" imageFilter="smooth"/>
-					<Text id="editServer" foreground="#f7f7f7" fontWeight="semibold">Delete</Text>
+					<Text id="editServer" foreground="#b9b9b9" fontWeight="semibold">Delete</Text>
 				</Button>
 			</Stack>
 		</Column>
