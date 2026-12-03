@@ -25,8 +25,8 @@ constexpr std::chrono::seconds CANCEL_AFTER{ 5 };
 struct LoadingState {
     ConnectionPhase phase = ConnectionPhase::Idle;
     std::chrono::steady_clock::time_point since = std::chrono::steady_clock::now();
-    size_t shownLines = 0;
-    std::string lastLine;
+    size_t displayedStart = 0; // Index into serverLogLines of the first displayed element.
+    size_t displayedEnd = 0;   // One past the last displayed element.
 
     Pincel::Element status;
     Pincel::Element detail;
@@ -67,10 +67,10 @@ void BuildLoading(ControlRenderer& ui, LoadingState& loading)
         .SetBorder(units(2.0f), Theme::PANEL_LIGHT)
         .SetCornerRadius(units(8.0f))
         .SetOverflow(Pincel::Overflow::Scroll)
-        .SetStickToEnd(true) // Follows new lines unless it was scrolled up.
+        .SetStickToEnd(true) // Follows new lines unless scrolled up.
         .SetVisible(false);
-    loading.shownLines = 0;
-    loading.lastLine.clear();
+    loading.displayedStart = 0;
+    loading.displayedEnd = 0;
 
     loading.cancel = ui.AddButton(column, "Cancel", BUTTON_WIDTH);
     loading.cancel.SetVisible(false);
@@ -97,14 +97,27 @@ void UpdateLoading(ControlRenderer& ui, Application* state, LoadingState& loadin
     {
         std::lock_guard<std::mutex> lock(state->serverLogMutex);
         const std::deque<std::string>& lines = state->serverLogLines;
-        const std::string& last = lines.empty() ? loading.lastLine : lines.back();
-        if (lines.size() != loading.shownLines || last != loading.lastLine)
+        size_t newEnd = lines.size();
+        size_t newStart = newEnd > MAX_DISPLAYED_LINES
+            ? newEnd - MAX_DISPLAYED_LINES : 0;
+
+        if (newStart != loading.displayedStart || newEnd != loading.displayedEnd)
         {
-            loading.log.RemoveChildren();
-            size_t start = lines.size() > MAX_DISPLAYED_LINES ? lines.size() - MAX_DISPLAYED_LINES : 0;
-            for (size_t i = start; i < lines.size(); i++) loading.log.AddText(lines[i]);
-            loading.shownLines = lines.size();
-            loading.lastLine = last;
+            if (newStart == loading.displayedStart && newEnd > loading.displayedEnd)
+            {
+                // Only new lines appended — add them without touching scroll.
+                for (size_t i = loading.displayedEnd; i < newEnd; i++)
+                    loading.log.AddText(lines[i]);
+            }
+            else
+            {
+                // Window shifted or reset — full rebuild.
+                loading.log.RemoveChildren();
+                for (size_t i = newStart; i < newEnd; i++)
+                    loading.log.AddText(lines[i]);
+            }
+            loading.displayedStart = newStart;
+            loading.displayedEnd = newEnd;
         }
     }
 

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A Pincel theme. Include it in a layout with <Stylesheet src="theme.xml" variant="dark"/>.
+     Everything outside a <Variant> applies in every variant; fonts, colors, images, backgrounds and animations
+     are Vars, Theme rules and Animations, so a variant can change any of them. -->
+<Stylesheet default="dark">
+	<Var name="font" value="Sans"/>
+	<Var name="radius" value="10"/>
+	<Theme>
+		<Defaults fontFamily="\$font" transition="0.15s ease-out"/>
+	</Theme>
+
+	<Variant name="dark">
+		<Var name="surface" value="#14161a"/>
+		<Var name="panel" value="#1f2329"/>
+		<Var name="text" value="#e8eaed"/>
+		<Var name="muted" value="#8b93a1"/>
+		<Var name="accent" value="#3b82f6"/>
+		<Theme>
+			<Class name="panel" background="\$panel" cornerRadius="\$radius" padding="16"/>
+			<Class name="muted" foreground="\$muted"/>
+			<Button background="\$accent" background:hover="#60a5fa" cornerRadius="\$radius"/>
+		</Theme>
+	</Variant>
+
+	<Variant name="light">
+		<Var name="surface" value="#f4f5f7"/>
+		<Var name="panel" value="#ffffff"/>
+		<Var name="text" value="#1b1d21"/>
+		<Var name="muted" value="#5f6673"/>
+		<Var name="accent" value="#2563eb"/>
+		<Theme>
+			<Class name="panel" background="\$panel" cornerRadius="\$radius" padding="16" shadow="0 4 14 0 #00000022"/>
+			<Class name="muted" foreground="\$muted"/>
+			<Button background="\$accent" background:hover="#1d4ed8" cornerRadius="\$radius"/>
+		</Theme>
+	</Variant>
+</Stylesheet>
