@@ -265,7 +265,7 @@ endif()
 # DbgHelp symbolizes crash stack traces on Windows; -rdynamic exports symbol
 # names so backtrace_symbols can on Linux.
 if(WIN32)
-    target_link_libraries(${PROJECT_NAME} PRIVATE Dbghelp Winmm Winhttp)
+    target_link_libraries(${PROJECT_NAME} PRIVATE Dbghelp Winmm Winhttp Dnsapi)
 elseif(APPLE)
     # ENABLE_EXPORTS (above) already exports the executable's symbols for mods; Mach-O has no -rdynamic.
     target_link_libraries(${PROJECT_NAME} PRIVATE "-framework CoreFoundation" "-framework Security")
@@ -588,7 +588,7 @@ if(VOLCANO_BUILD_CORE)
         "${PINCEL_DIR}/src/pincel/cpp/include")
     target_link_libraries(volcano_core PUBLIC Vulkan::Vulkan ${VOLCANO_DEP_LIBS})
     if(WIN32)
-        target_link_libraries(volcano_core PUBLIC Dbghelp Winmm Winhttp)
+        target_link_libraries(volcano_core PUBLIC Dbghelp Winmm Winhttp Dnsapi)
     elseif(UNIX)
         target_link_libraries(volcano_core PUBLIC ${CMAKE_DL_LIBS})
     endif()

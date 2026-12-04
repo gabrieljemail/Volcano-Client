@@ -3,8 +3,8 @@ This document describes the current project state of Volcano Client. Bugs and fe
 
 ## Milestones
 1. **Hello Triangle** — done.
-2. **Basic survival experience** — a mostly complete survival game. Requires: inventory functionality, players, item/falling block entity models, and more humanoid/quadruped entity models.
-3. **Working PvP experience.**
+2. **Basic survival experience** — done.
+3. **Working PvP experience.** — partially done. Requires: shields, wind charge particles, spears/
 4. **A client people can use daily.**
 
 ## Roadmap
@@ -76,22 +76,34 @@ Completion: **about 60% Complete.** (Estimate; milestone 2 is mostly entity cove
 
 #### Not implemented:
 * Jukebox records and note blocks (music itself is in)
-* Smooth lighting/SSAO (LATE)
 * Server resource pack prompt (the pack is accepted and loaded without asking), a per-server accept memory, and the pack's prompt message
 * Mod loading (LATE): loader, versioned C API, events, packet/sound listeners, HUD elements and example mod (sdk/) exist; client commands, persisted keybindings, mod settings entries and item-behavior registry do not
 * Blocking with shields, bows/tridents
 * Dynamic motion sampled animations
 * Ctrl+Enter to send a command as plain chat; server-side command suggestions (ask_server parsers)
 * Ambient particles
-* Elytra, absorption hearts, status effect HUD
+* Elytra
+* Fire rendering
 
 ## Bugs
-* When falling, your velocity will reset about 70% of the way down for no reason.
-  * **Lead, unconfirmed:** `TickLoop::FixedStep` zeroes velocity unconditionally on every server position correction (`TickLoop.cpp`, the `pendingTeleport` branch). The server corrects most often mid-fall, which would produce exactly this symptom. Worth checking before looking elsewhere — fix would be to only zero velocity when the correction is a real teleport, not a routine resync.
-* Chunks have faces in between each other. **Fix implemented (untested):** MeshingThread now queues the 8 loaded neighbors' non-empty sections after InsertChunk (deduped); World::SetBlockImpl also dirties the diagonal chunk. **Root cause confirmed:** `MeshingThread` never remeshes an already-loaded chunk's neighbors when a new chunk arrives next to them. A chunk meshed before its neighbor exists asks `World` for that neighbor, gets "no chunk there" (read as air), and permanently bakes in a face at that boundary — even after the real neighbor streams in a moment later and (correctly) doesn't draw its own matching face. Real fix needs two things this client doesn't have yet: a way to find/replace a specific chunk's existing mesh in `renderList`/`nonCubicRenderList` (currently append-only) and a way to free its old slab allocation when replaced (`SlabBuffer` is bump-allocate-only, no reuse story). Same underlying gap as "Fix the greedy meshing system" below and "Unloading chunks" in Not Implemented — worth tackling together.
-* Splash screen is fitted to the window instead of cropped to fit.
-* Stairs render backwards on the X axis; corner stairs render backwards on both X and Z. Reported live, not yet investigated — likely `NonCubicMesher`'s stair-rotation logic (the same code path the "chunks have faces in between each other" and depth-write fixes already touched this session).
-* ~~Player entity skins render as visual noise / corrupted pixel data~~ — **retracted, was a misdiagnosis.** The user correctly identified the real bug: the face texture was just UV-mapped wrong (see Fixed below — `HumanoidModel.hpp`'s per-face UV corners), not corrupted at rest. Last session's "confirmed via two independent decoders" claim was itself the error — both `steve.png`/`zombie.png` are 8-bit indexed/palette PNGs, and whatever ad-hoc preview was used for that check most likely read the raw index bytes without applying the PLTE palette, which produces exactly this kind of noise for a perfectly valid image. Left struck through rather than deleted so the wrong turn stays on record.
+### [friend-server-2026-12-04]
+Issues experienced during a live multiplayer session, in order of occurrence:
+1. [ ] Swing animation missing swing.
+2. [ ] XP entities not being modeled.
+3. [ ] XP and item entities not playing the collect animation (moving toward the player) when they disappear.
+4. [x] Port workarounds that work for Minecraft (e.g., Aternos, Pebble) getting connection refused errors (SRV record / port resolution).
+5. [ ] Some translucent blocks don't have a face between them and the next opaque block, so blocks like spawners show the world and caves instead of the block behind them.
+6. [ ] Trial chamber entities not being modeled yet.
+7. [x] Particles are slightly too big.
+8. [x] Crit particles not being re-colored to brown (their textures are white).
+9. [ ] Creative inventory left and right click controls not matching survival inventory, and missing self player view.
+10. [ ] Player view in inventory missing armor.
+11. [ ] Secure chat not implemented, preventing talking on stock `online-mode` Paper servers.
+12. [ ] Chat/translation placeholders (like `%s`) are not resolved.
+13. [ ] Command autocomplete does not autocomplete block or entity types.
+14. [x] Server sound packet mappings wrong on different backend server versions using ViaVersion.
+15. [ ] Water and movement physics not exactly matching vanilla.
+16. [ ] Fire rendering missing (e.g., burning pigs or forest fires do not show fire).
 
 ## Fixed since last update (2026-09-15)
 * **Spawn Entity packets failed to parse 100% of the time** (49/49 in a 20s session — no entity ever spawned client-side). `lpVec3` (the velocity field) turned out to be variable-width, not the fixed 3×i16 the code assumed: 1 byte for a stationary entity, 6 for a moving one. The parser now resolves the width per packet against where the tail actually ends, rather than guessing. Verified live: 0 failures across a full session afterward. -- *`NetworkClient.cpp`*
@@ -112,6 +124,13 @@ Completion: **about 60% Complete.** (Estimate; milestone 2 is mostly entity cove
 * **`Helpers.hpp` didn't compile** (missing semicolons after `Quat3`/`Quat4`, non-static `constexpr` members on the `Matrix3i`/`3f`/`4i`/`4f` structs) — only surfaced now because nothing had included the file since these structs were added to it until `InteractionManager.hpp` did. -- *`Helpers.hpp`*
 * **Step-up applied while airborne, not just on the ground.** `MoveAxis` tried `TryStepUp` on any blocked horizontal move regardless of `grounded`, so jumping/falling into a solid face let the player climb it a `STEP_HEIGHT` (0.6-block) hop at a time instead of colliding with it like a wall. Now gated on `grounded`. -- *`TickLoop.cpp`*
 * **Ghost chunk geometry after a dimension change** (e.g. dying and respawning back at the world spawn) — the old dimension's chunks, entities, and both render lists just kept rendering forever, since nothing ever cleared them. The server's `Respawn` packet (sent on every dimension change, not only death) was previously unhandled entirely. The disconnect-screen reset (world/render-list/entity clear, already existed, only ever ran when returning to the connect screen) is now a shared `Application::ResetWorldState()`, called on `Respawn` too — same reset, but without reopening the connect screen, so the session stays connected while the new dimension's chunks stream in. **Not yet verified against a live respawn/dimension change** — only that it builds and the reset is a safe no-op mid-connect-screen-return (its original call site). -- *`Application.hpp`, `VolcanoClient.cpp`, `NetworkClient.cpp`, `PacketIds.hpp`*
+
+## Fixed since last update (2026-12-04)
+* **Particles now follow vanilla's per-type recipes** (ported from the decompiled 26.3 client particle classes in `resources/minecraft-code`). `ParticleProfile` was a handful of hand-tuned approximations; it's now a table keyed by vanilla mechanics: lifetime formulas (`8/(r*0.8+0.2)` style divisors, linear/uniform spans), vanilla `quadSize` rolls per class (`0.1*(1+r)` standard, portal/poof/bubble/town variants, aux-driven explosion/sweep sizes), the `getQuadSize` age curves (Grow32 ramp-in, flame shrink, portal in-out, reverse portal), velocity recipes (generic noisy burst, `burst*scale + aux*scale` mixes, spell sideways burst, water-drop falls), motions (integrate-with-collision, static, portal/reverse/enchanted parametric paths), sprite pick (age-animated vs one-at-spawn), tint modes (crit gray with per-tick `g*=0.96, b*=0.9` brown drift — fixes #8, portal/enchant/note-hue/dust/totem/witch palettes, packet colors), and alpha modes (campfire hold+fade, mid-life fade, lifetime ramp, constant). ~35 types profiled; everything else gets vanilla's base `Particle` defaults. `explosion_emitter` now schedules its 8 ticks of explosions like `HugeExplosionSeedParticle`. `ParticleSpawn` gained `alpha` (entity_effect's ARGB alpha), `power` (effect/instant_effect burst scaling), `aux`/`hasAux`, `delayTicks`. Sizes are now vanilla's `quadSize*curve*2*spriteScale` edge, fixing the "slightly too big" report (#7) — most animated types also ramp in over the first 1/32 of life instead of appearing full-size. **Not yet checked in-game.** -- *`ParticleSystem.hpp/.cpp`, `NetworkClient.cpp`*
+* **Particle data fields added**: `effect`/`instant_effect` now read the trailing power `f32`; `entity_effect`/`tinted_leaves` are ARGB so the alpha byte is kept (was silently dropped, and RGB extraction was coincidentally right).
+* **Server sound ids now resolve through the server's own `minecraft:sound_event` registry** instead of only the bundled 26.1 `sounds.json`. The registry is synced during Configuration (and ViaVersion translates it for older backends, which is what #14 was), so `NameOf` looks the id up there first and falls back to minecraft-data when the server sent none. Each entry's optional `range` (fixed audible range) is parsed from its NBT and honored by `PlayAt` as vanilla's `SoundEvent.getRange` (fixed range in blocks, else `16*max(volume,1)`); inline sound events in the packet carry their own `fixedRange` too. Registry cleared on each new connection. **Not yet checked against a ViaVersion backend.** -- *`NetworkClient.cpp`, `ServerSounds.hpp/.cpp`*
+* **Server addresses now resolve `_minecraft._tcp` SRV records like vanilla** (#4). `OS::ResolveMinecraftSrv` does the DNS SRV query (`DnsQuery_W` on Windows, `res_search`+`dn_expand` on POSIX); `ResolveServerAddress` applies vanilla's rules — explicit `host:port` always wins, IP literals skip SRV, a bare hostname tries SRV then falls back to the default port. Used by both the connect screen (`connectToServer`, keeping `Network.DevServerPort` as the fallback) and the server-list ping. **Not yet tested against Aternos/Pebble.** -- *`OS.hpp`, `OSWindows.cpp`, `OSPosix.cpp`, `ServerPing.hpp/.cpp`, `VolcanoClient.cpp`, `CMakeLists.txt` (dnsapi)*
+* **Chat `%s` investigation (#12)**: the whole text pipeline (`Flatten`/`FormatTranslation`/`ChatTypes::Decorate`) was audited against the decompiled 26.3 `TranslatableContents`/`ComponentSerialization`/`ChatTypeDecoration` — translate, fallback-as-format, `with` args (incl. `{"": value}` wrappers, numbers, score/selector), chat_type parameters all match vanilla. The reporter's server is 26.3 while the client speaks 775, so **ViaVersion is transcoding every chat packet** — the leading suspect is a component/chat_type shape ViaVersion emits that we misparse. Added `VOLCANO_DEBUG_CHAT=1` diagnostics: every incoming text component is logged as JSON (`[CHATDBG] component: ...` in `ReadTextComponent`) and each chat_type registry entry logs its parsed key+parameters. Reproduce the bad chat with the env var set and read `logs/latest.log`. -- *`TextComponent.cpp`, `ChatTypes.cpp`*
 
 ## Low-RAM work (2026-10-31)
 * **Chunk storage is sectioned and palettized.** A column was a flat 98,304-cell `Block` array (20 bytes each) plus two light arrays, about 2.1 MB per column (~620 MB at render distance 8). Each 16-tall section now holds a palette plus 16-bit cell indices, allocated only once it has a non-air block, and light as nibbles, allocated only when it differs from the default. A typical terrain column measures 56 KB in a standalone randomized test against the flat layout (0 mismatches). Public `Chunk` accessors are unchanged. **Not checked in the real client yet**: compare `VolcanoClient.exe` memory at the same spot and render distance. -- *`Chunk.hpp`, `Block.hpp` (defaulted `operator==`)*
@@ -464,6 +483,9 @@ Capture: logs/latest.log of a run against saves/Survival with Grim (alerts, `/gr
 [ ] Put the real https addresses in `UpdateChecker.hpp` when the web server is up; the installer is not signed.
 [x] Update check addresses are now https://gabriel.jemail.us/dl/version.json and https://gabriel.jemail.us/dl/ (checked: a 0.7.14 build logs "Version 0.7.15 is available"). The server serves `dl/version.json` and `dl/Volcano-Client-Install-Win64.exe` (a local test build; replace it with the CI installer for the release and update `sha256` and `size`). `scp` needs `-i` before the file arguments. `https://gabriel.jemail.us/dl/` has no page yet (403).
 [x] The website is uploaded to https://gabriel.jemail.us/vc/ (index.html, css, js, img; its links go to ../dl/, where `version.json` and the installer are). `UPDATE_DOWNLOAD_URL` is that page. Upload with `scp -r -i <key> index.html css js img user@host:/home/<user>/htdocs/public/vc/` (not the `dl/` folder).
+
+## Durability strip in item slots (2026-12-02, edited, not built)
+[~] `ItemSlotView` (src/renderer/gui/ItemSlotView.*) now draws a durability bar: a Pincel stack docked to the slot's bottom edge, its width the fraction of durability left and its color green/yellow/red at the tooltip's thresholds (>0.5, >0.2, else). It shows once the item has damage > 0, like vanilla. `Set`'s early-out now also compares damage/maxDamage, so a pure durability change redraws. Max durability comes from the stack's `max_damage` component, else `ItemRegistry`'s `maxDurability` cached per item id (`MaxDurabilityFor`/`DurabilityCache` in the .cpp). Applies everywhere `ItemSlotView` is used: hotbar, armor widget, inventory/container screens, creative screen, cursor stack.
 
 ## Loading screen output fix (2026-12-01)
 [x] **Server log output no longer thrashes the scroll position.** The old `UpdateLoading` cleared all Pincel children and re-added them on every change, causing the scrollbar to jump each frame and elements to appear squished. The fix tracks `displayedStart`/`displayedEnd` (the index window into `serverLogLines`) and only appends new lines in the common case; a full rebuild only happens when the display window shifts (the 500-line deque cap evicts old lines). -- *`LoadingScreen.cpp`*

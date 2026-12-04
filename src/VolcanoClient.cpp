@@ -64,6 +64,7 @@ import Volcano;
 #include "renderer/gui/models/TextInput.hpp"
 #include "renderer/gui/models/Button.hpp"
 #include "network/NetworkThread.hpp"
+#include "network/ServerPing.hpp"
 #include "PlayerAttributes.hpp"
 #include "TickLoop.hpp"
 #include "TickThread.hpp"
@@ -81,26 +82,6 @@ using namespace std;
 // Network.DevServerPort/Network.DevUsername (settings.json) - this is the
 // developer's own test server, prefilled purely for convenience; both
 // fields stay editable in the UI.
-
-// Splits "host:port" into its parts, falling back to defaultPort if no
-// ':' is present (so plain hostnames/IPs still work).
-static void ParseServerAddress(const std::string& address, std::string& outHost, uint16_t& outPort, uint16_t defaultPort)
-{
-    size_t colon = address.rfind(':');
-    if (colon == std::string::npos)
-    {
-        outHost = address;
-        outPort = defaultPort;
-        return;
-    }
-
-    outHost = address.substr(0, colon);
-    try {
-        outPort = static_cast<uint16_t>(std::stoi(address.substr(colon + 1)));
-    } catch (const std::exception&) {
-        outPort = defaultPort;
-    }
-}
 
 int main(int argc, char** argv)
 {
@@ -477,7 +458,7 @@ int main(int argc, char** argv)
     auto connectToServer = [&state, &network, &accountManager, loadingScreen, devServerPort](const std::string& address) {
         std::string host;
         uint16_t port;
-        ParseServerAddress(address, host, port, devServerPort);
+        Volcano::ResolveServerAddress(address, host, port, devServerPort);
         std::string username = accountManager.CurrentUsername();
         if (host.empty() || username.empty()) return;
 

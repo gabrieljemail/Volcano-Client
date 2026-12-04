@@ -5,6 +5,7 @@
 #include <dbghelp.h>
 #include <timeapi.h>
 #include <winhttp.h>
+#include <windns.h>
 #include <shellapi.h>
 #include <intrin.h>
 #include <cstdio>
@@ -470,6 +471,27 @@ bool OS::OpenUrl(const std::string& url)
 {
     if (url.rfind("https://", 0) != 0 && url.rfind("http://", 0) != 0) return false;
     return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", ToWide(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
+bool OS::ResolveMinecraftSrv(const std::string& host, std::string& target, uint16_t& port)
+{
+    std::wstring query = L"_minecraft._tcp." + ToWide(host);
+    PDNS_RECORD records = nullptr;
+    if (DnsQuery_W(query.c_str(), DNS_TYPE_SRV, DNS_QUERY_STANDARD, nullptr, &records, nullptr) != ERROR_SUCCESS)
+        return false;
+
+    bool found = false;
+    for (PDNS_RECORD record = records; record != nullptr; record = record->pNext)
+    {
+        if (record->wType != DNS_TYPE_SRV || record->Data.Srv.pNameTarget == nullptr) continue;
+        target = record->Data.Srv.pNameTarget; // UTF-8, dot-terminated.
+        while (!target.empty() && target.back() == '.') target.pop_back();
+        port = record->Data.Srv.wPort;
+        found = !target.empty();
+        break; // The first record wins, same as vanilla.
+    }
+    DnsRecordListFree(records, DnsFreeRecordList);
+    return found;
 }
 
 bool OS::ShowYesNoDialog(const std::string& title, const std::string& message)

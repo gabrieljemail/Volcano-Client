@@ -18,6 +18,10 @@
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <arpa/nameser.h>
+#include <netdb.h>
+#include <resolv.h>
+#include <vector>
 #include <GLFW/glfw3.h>
 #include "OS.hpp"
 
@@ -515,6 +519,59 @@ bool OS::OpenUrl(const std::string& url)
 #else
     return RunDialogToolStatus({ "xdg-open", url }) == 0;
 #endif
+}
+
+bool OS::ResolveMinecraftSrv(const std::string& host, std::string& target, uint16_t& port)
+{
+    std::string query = "_minecraft._tcp." + host;
+    std::vector<uint8_t> message(4096);
+    int length = res_search(query.c_str(), ns_c_in, ns_t_srv,
+        reinterpret_cast<uint8_t*>(message.data()), static_cast<int>(message.size()));
+    if (length < NS_HFIXEDSIZE || length > static_cast<int>(message.size())) return false;
+
+    const uint8_t* data = message.data();
+    const size_t end = static_cast<size_t>(length);
+    auto word = [&](size_t offset) { return static_cast<uint16_t>((data[offset] << 8) | data[offset + 1]); };
+
+    // Skip the header's question section, then walk the answers for the SRV record.
+    size_t pos = NS_HFIXEDSIZE;
+    const uint16_t questions = word(4);
+    const uint16_t answers = word(6);
+    auto skipName = [&]() {
+        while (pos < end)
+        {
+            uint8_t len = data[pos];
+            if (len == 0) { pos++; return; }
+            if ((len & 0xC0) == 0xC0) { pos += 2; return; } // A pointer ends the name.
+            pos += 1 + len;
+        }
+    };
+    for (uint16_t i = 0; i < questions && pos < end; i++)
+    {
+        skipName();
+        pos += 4; // qtype + qclass
+    }
+    for (uint16_t i = 0; i < answers && pos + 12 <= end; i++)
+    {
+        skipName();
+        if (pos + 10 > end) return false;
+        uint16_t type = word(pos);
+        pos += 8; // type + class + ttl
+        uint16_t rdlength = word(pos);
+        pos += 2;
+        if (type == ns_t_srv && rdlength >= 6 && pos + rdlength <= end)
+        {
+            char name[256];
+            if (dn_expand(data, data + end, data + pos + 6, name, sizeof(name)) >= 0 && name[0] != '\0')
+            {
+                target = name;
+                port = word(pos + 4);
+                return true;
+            }
+        }
+        pos += rdlength;
+    }
+    return false;
 }
 
 bool OS::ShowYesNoDialog(const std::string& title, const std::string& message)

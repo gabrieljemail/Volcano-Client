@@ -24,6 +24,12 @@ struct ServerStatus {
 // Splits "host" or "host:port" (default 25565).
 void SplitAddress(const std::string& address, std::string& host, uint16_t& port);
 
+// Resolves "host[:port]" to the address to actually dial, the way vanilla
+// does: an explicit port always wins; a bare hostname gets a
+// _minecraft._tcp SRV lookup (what Aternos/Pebble-style hosts rely on)
+// before falling back to defaultPort. IP literals skip SRV.
+void ResolveServerAddress(const std::string& address, std::string& host, uint16_t& port, uint16_t defaultPort = 25565);
+
 // Server List Ping: handshake into the Status state, request, read the status
 // JSON, then a ping/pong for latency. Blocks until done or `timeoutMs` passes
 // waiting on a reply, so call it from a worker thread. Never throws.

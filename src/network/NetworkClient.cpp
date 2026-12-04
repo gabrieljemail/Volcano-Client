@@ -279,6 +279,39 @@ void ReadChatTypeRegistry(PacketReader& reader)
     }
 }
 
+// The minecraft:sound_event registry, in the order sound packets number it by. Only the names and an entry's
+// optional "range" (fixed audible range in blocks) are kept.
+void ReadSoundEventRegistry(PacketReader& reader)
+{
+    constexpr int32_t MAX_SOUNDS = 8192;
+    try {
+        int32_t count = reader.ReadVarInt();
+        if (count < 0 || count > MAX_SOUNDS) throw std::runtime_error("implausible sound count " + std::to_string(count));
+
+        std::vector<ServerSounds::SoundEventEntry> entries;
+        entries.reserve(static_cast<size_t>(count));
+        for (int32_t i = 0; i < count; i++) {
+            ServerSounds::SoundEventEntry entry;
+            entry.name = reader.ReadString();
+            if (reader.ReadBool()) {
+                auto tagType = static_cast<NBT::TagType>(reader.ReadByte());
+                std::string buffer(reinterpret_cast<const char*>(reader.Cursor()), reader.Remaining());
+                std::istringstream stream(buffer, std::ios::binary);
+                NBT::TagValue root = NBT::ReadPayload(stream, tagType);
+                reader.Skip(static_cast<size_t>(stream.tellg()));
+                auto* compound = std::get_if<std::unique_ptr<NBT::TagCompound>>(&root);
+                if (compound != nullptr && *compound != nullptr) {
+                    if (auto v = NbtNumber(**compound, "range")) entry.range = static_cast<float>(*v);
+                }
+            }
+            entries.push_back(std::move(entry));
+        }
+        ServerSounds::SetRegistry(entries);
+    } catch (const std::exception& e) {
+        Log::Warn(std::string("Couldn't read the sound event registry: ") + e.what());
+    }
+}
+
 // A chat line's event: the sender and text, and the line as the server's chat type lays it out when it is known.
 ChatEvent MakeChatEvent(int32_t chatType, std::vector<ChatSegment> sender, std::vector<ChatSegment> message,
     const std::vector<ChatSegment>* target)
@@ -1041,6 +1074,7 @@ bool NetworkClient::RunConfiguration(Application* state)
     state->SetConnectionPhase(ConnectionPhase::Configuring, "Sending client information");
     int registryCount = 0;
     BiomeRegistry::Clear(); // The new server sends its own list below.
+    ServerSounds::ClearRegistry(); // ... and its own sound event registry.
     if (state->maps != nullptr) state->maps->Clear(); // Map ids mean something else on the next server.
     Dialogs::DialogManager::Instance().ClearRegistry();
 
@@ -1079,6 +1113,7 @@ bool NetworkClient::RunConfiguration(Application* state)
             else if (registryId == "minecraft:dimension_type") ReadDimensionTypeRegistry(reader);
             else if (registryId == "minecraft:dialog") ReadDialogRegistry(reader);
             else if (registryId == "minecraft:chat_type") ReadChatTypeRegistry(reader);
+            else if (registryId == "minecraft:sound_event") ReadSoundEventRegistry(reader);
             state->SetConnectionDetail("Receiving registries (" + std::to_string(registryCount) + "): " + registryId);
             continue;
         }
@@ -1445,9 +1480,11 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             try {
                 const int32_t holder = reader.ReadVarInt();
                 std::string event;
+                float fixedRange = -1.0f;
                 if (holder == 0) {
+                    // An inline SoundEvent: name, then its fixed range when it has one.
                     event = reader.ReadString();
-                    if (reader.ReadBool()) reader.ReadFloat(); // Fixed range.
+                    if (reader.ReadBool()) fixedRange = reader.ReadFloat();
                 } else {
                     event = ServerSounds::NameOf(holder - 1);
                 }
@@ -1472,7 +1509,9 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 }
                 const float volume = reader.ReadFloat();
                 const float pitch = reader.ReadFloat();
-                if (located && !event.empty()) ServerSounds::PlayAt(state, event, position, volume, pitch, category);
+                if (located && !event.empty())
+                    ServerSounds::PlayAt(state, event, position, volume, pitch, category,
+                        fixedRange >= 0.0f ? fixedRange : ServerSounds::FixedRangeOf(event));
             } catch (const std::exception& e) {
                 Log::Warn(std::string("[NET] Couldn't read a Sound Effect: ") + e.what());
             }
@@ -2771,9 +2810,13 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         reader.ReadInt(); // the color it fades to
                         spawn.scale = std::clamp(reader.ReadFloat(), 0.01f, 4.0f);
                     } else if (name == "entity_effect" || name == "tinted_leaves") {
-                        spawn.color = static_cast<uint32_t>(reader.ReadInt());
+                        // ARGB: the top byte is the alpha.
+                        int32_t argb = reader.ReadInt();
+                        spawn.color = static_cast<uint32_t>(argb) & 0x00FFFFFFu;
+                        spawn.alpha = static_cast<float>((argb >> 24) & 0xFF) / 255.0f;
                     } else if (name == "effect" || name == "instant_effect") {
                         spawn.color = static_cast<uint32_t>(reader.ReadInt());
+                        spawn.power = reader.ReadFloat();
                     }
                     state->particles->Spawn(spawn);
                 }
