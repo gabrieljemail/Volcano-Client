@@ -4,6 +4,20 @@ Volcano is a Minecraft client written in C++. It is designed to be fast, customi
 > [!WARNING]
 > Volcano Client is not an official Minecraft product. It is not approved by or associated with Mojang or Microsoft.
 
+## Features
+- **Cross-platform:** Tested and working across Windows, Linux, and macOS. Android support is planned; iOS support is not planned due to OS restrictions.
+- **Compatible:** Requires just Vulkan 1.0 (supported in devices from the last decade), and has a DirectX 11 fallback for even older devices on Windows.
+- **Playable:** Unlike many prototypes, you can do *almost* everything in the game, either through an implemented method or an easy workaround.
+
+### System Requirements
+Operating System: Windows XP*, Windows 7+, Linux, macOS X, or newer.
+CPU: Intel N100 or better.
+GPU: Intel HD Graphics 4000, AMD Vega graphics, NVIDIA GeForce GTX 480, or better.
+RAM: 4 GB DDR3 or better.
+Storage: 1 GB of free HDD space or better.
+
+*\* Windows XP support is planned and feasible, but not implemented as of now.*
+
 ## Players
 If you are a player, you'll be happy to know that using Volcano is actually simpler than Minecraft!
 To get started, follow these steps:
