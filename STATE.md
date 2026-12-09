@@ -528,3 +528,9 @@ Goal: render distances past the near ring at lower VRAM, mesh, and RAM cost, wit
 [ ] Add the disk tier with a background writer and a bounded queue. Measure write throughput on a teleport that loads thousands of chunks, and promotion latency.
 [ ] Add LOD2 diagonal faces and skirts only if LOD1's numbers justify them.
 [ ] Server plugin for render distance past 32 and explicit re-requests: separate project, not started.
+
+## LOD1 step 1 and OSPosix build fix (2026-12-09, tested standalone, CI not yet run)
+[x] **`src/platform/OSPosix.cpp` builds on Linux and macOS again.** `ResolveMinecraftSrv` used `NS_HFIXEDSIZE`, which the resolver headers don't declare on either platform. It now uses a local `kDnsHeaderBytes = 12` (RFC 1035 header size). Syntax-checked with a stub GLFW header only; a real build is still needed.
+[x] **LOD1 cell reduction, pure logic, not wired into the mesher** (`src/renderer/terrain/LodReduce.*`). A 2x2x2 group is solid when at least `SOLID_THRESHOLD = 2` of its eight blocks are solid; one solid block is dropped as a bump. `ReduceSection` maps a 16x16x16 solid grid to 8x8x8 cells. Test: `tests/LodReduceTests.cpp` (passes standalone with clang++).
+[ ] Decide the flatness rule for columns (plan's per-column spread rule). The threshold above is a simpler stand-in.
+[ ] Measure at render distances 8, 16, 32 (plan step 1) on the target OptiPlex hardware (i5-6600, HD 530). Include bytes uploaded per frame and bytes per bake.
