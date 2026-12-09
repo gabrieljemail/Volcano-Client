@@ -489,3 +489,42 @@ Capture: logs/latest.log of a run against saves/Survival with Grim (alerts, `/gr
 
 ## Loading screen output fix (2026-12-01)
 [x] **Server log output no longer thrashes the scroll position.** The old `UpdateLoading` cleared all Pincel children and re-added them on every change, causing the scrollbar to jump each frame and elements to appear squished. The fix tracks `displayedStart`/`displayedEnd` (the index window into `serverLogLines`) and only appends new lines in the common case; a full rebuild only happens when the display window shifts (the 500-line deque cap evicts old lines). -- *`LoadingScreen.cpp`*
+
+## LOD and far-chunk storage plan (2026-12-09, planned, nothing built)
+Goal: render distances past the near ring at lower VRAM, mesh, and RAM cost, without changing what the server sends. Estimates below are from the code (`models/Chunk.hpp`) and geometry; none is measured yet.
+
+**Why, and what it does not help.** A 2x per-axis LOD1 should cut terrain faces and VRAM roughly 3-4x. It does not reduce chunk count, draw calls, network, or server load, and it does not extend past the server's view distance (vanilla caps at 32). A later lever is merging LOD regions (e.g. 4x4 chunks) into one mesh to cut draw calls. Profile before choosing.
+
+**Current layout.** A section stores 4096 16-bit palette indices (8 KB), sky and block light nibbles (4 KB), and biomes (about 128 B). That is about 12 KB per section and about 290 KB per chunk. At render distance 32 (65x65 = 4225 chunks) that is about 1.2 GB of chunk data.
+
+**Design.**
+1. **Near ring (inside LOD distance):** full-detail chunks in RAM, as now.
+2. **Far ring:** an LOD copy in RAM only. An 8x8x8-per-section layout is about 1.5 KB per section, about 36 KB per chunk, about 150 MB at render distance 32.
+3. **Disk tier, per session:** every received chunk is written as a lossless full-detail copy by a background writer (zstd, or the vanilla bit-packed palette first, then zstd). Estimated 10-30 KB per chunk. It lives in a temp directory and is deleted at exit and discarded at startup after a crash. It is not persistent storage, so the Bobby-style staleness risk does not apply.
+4. **Promotion to LOD0:** read the chunk from disk, decompress into a per-worker scratch buffer, mesh at full detail. The disk read is the cost to measure.
+5. **Edits and light updates to far chunks:** apply to the disk copy first, then recompute the affected LOD cell by reading that chunk back. If the disk write is still pending at promotion, the writer finishes first.
+
+**Constraints.**
+- Vanilla has no chunk request. A chunk is sent once on entering the server's view distance and only again after leaving and re-entering. Since the LOD ring sits inside that distance, the local disk copy is the only full-detail source. Explicit re-requests need a server plugin.
+- A 2x2x2 LOD cell depends on eight blocks, so one block update cannot be applied to the LOD copy alone. That is why edits go through the disk copy.
+- The LOD copy is lossy, so it cannot be decompressed back to full detail.
+
+**LOD rules (from the earlier design, still open).**
+- Flatness: per 2x2 column, take the top solid block of each column. Spread 0 or 1 means flat: one surface at the max height. Otherwise, or with two or more solid blocks above the surface plane, the cell becomes solid to the surface. This keeps walls, fences and bumps, and thickens them. Test forests and villages first.
+- Seams between LOD and full detail, and between LOD chunks, use skirts (short vertical walls) first. Heightfield corners are needed for diagonal faces (LOD2 only).
+- Light per cell: max of sky and block light across the cell, or surface value. Average gives dark seams.
+- Colour per face: average texture colour plus the biome tint already in the chunk.
+- Hysteresis: switch at D+margin going out and D-margin coming in.
+- Bake on `MeshingThread` from a snapshot, with a per-frame bake budget.
+
+**Open decisions.**
+1. LOD cell size: 8x8x8 per section (2x per axis, current plan) or 4x4 (earlier proposal). The flatness rule and seams depend on it.
+2. Disk format: zstd on raw data, or palette then zstd.
+3. Whether to add a server plugin for explicit re-requests and render distance past 32. Its LZMA vs zstd choice and per-player server cost are open. Suitable for servers the user runs, not public ones.
+
+**Steps.**
+[ ] Measure the current client at render distances 8, 16 and 32: chunk count, mesh vertices, VRAM, chunk RAM, mesher time per chunk.
+[ ] Prototype LOD1 (2x) in `src/renderer/terrain/`, keeping full chunks resident. Measure again at the same distances.
+[ ] Add the disk tier with a background writer and a bounded queue. Measure write throughput on a teleport that loads thousands of chunks, and promotion latency.
+[ ] Add LOD2 diagonal faces and skirts only if LOD1's numbers justify them.
+[ ] Server plugin for render distance past 32 and explicit re-requests: separate project, not started.
