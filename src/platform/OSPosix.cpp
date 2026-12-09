@@ -521,20 +521,24 @@ bool OS::OpenUrl(const std::string& url)
 #endif
 }
 
+// A DNS message header is always 12 bytes (RFC 1035 4.1.1). NS_HFIXEDSIZE is
+// not declared by the resolver headers on Linux or macOS.
+static constexpr int kDnsHeaderBytes = 12;
+
 bool OS::ResolveMinecraftSrv(const std::string& host, std::string& target, uint16_t& port)
 {
     std::string query = "_minecraft._tcp." + host;
     std::vector<uint8_t> message(4096);
     int length = res_search(query.c_str(), ns_c_in, ns_t_srv,
         reinterpret_cast<uint8_t*>(message.data()), static_cast<int>(message.size()));
-    if (length < NS_HFIXEDSIZE || length > static_cast<int>(message.size())) return false;
+    if (length < kDnsHeaderBytes || length > static_cast<int>(message.size())) return false;
 
     const uint8_t* data = message.data();
     const size_t end = static_cast<size_t>(length);
     auto word = [&](size_t offset) { return static_cast<uint16_t>((data[offset] << 8) | data[offset + 1]); };
 
     // Skip the header's question section, then walk the answers for the SRV record.
-    size_t pos = NS_HFIXEDSIZE;
+    size_t pos = kDnsHeaderBytes;
     const uint16_t questions = word(4);
     const uint16_t answers = word(6);
     auto skipName = [&]() {
