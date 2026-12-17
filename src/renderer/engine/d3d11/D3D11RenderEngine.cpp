@@ -45,6 +45,7 @@ import Volcano;
 #include "passes/D3D11CloudPass.hpp"
 #include "passes/D3D11WeatherPass.hpp"
 #include "passes/D3D11ParticlePass.hpp"
+#include "passes/D3D11BillboardPass.hpp"
 #include "passes/D3D11MapPass.hpp"
 
 #pragma comment(lib, "d3d11.lib")
@@ -291,7 +292,8 @@ void D3D11RenderEngine::Init()
     AddPass(std::make_unique<D3D11NonCubicPass>(device, context));
     AddPass(std::make_unique<D3D11ItemPass>()); // Vulkan order: ... items ... hand (last, over everything)
     AddPass(std::make_unique<D3D11MapPass>(device, context));
-    AddPass(std::make_unique<D3D11ParticlePass>(device, context)); // Vulkan order: items, non-cubic, particles, clouds, selection, hand
+    AddPass(std::make_unique<D3D11ParticlePass>(device, context)); // Vulkan order: items, non-cubic, particles, billboards, clouds, selection, hand
+    AddPass(std::make_unique<D3D11BillboardPass>(device, context));
     AddPass(std::make_unique<D3D11CloudPass>(device, context));
     AddPass(std::make_unique<D3D11WeatherPass>(device, context)); // Vulkan order: ..., clouds, weather, selection, hand
     AddPass(std::make_unique<D3D11SelectionPass>(device, context));
@@ -306,6 +308,7 @@ void D3D11RenderEngine::Init()
 void D3D11RenderEngine::AttachTextures(TextureManager& textures)
 {
     if (!device || !context) throw std::runtime_error("[ERROR] Direct3D 11 texture upload requested without a device.");
+    billboardAtlas = &textures.Billboards();
     if (textures.array.layerCount == 0 || textures.LayerSize() == 0)
     {
         throw std::runtime_error("[ERROR] Cannot upload an empty Direct3D 11 texture array.");

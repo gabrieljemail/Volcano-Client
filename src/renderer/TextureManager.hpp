@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -24,6 +25,7 @@ struct TextureArray {
     VkSampler sampler = VK_NULL_HANDLE;
     uint32_t layerCount = 0;
     std::vector<uint8_t> rgbaPixels;
+    uint32_t layerSize = 0; // Only the billboard atlas sets this: its layers differ from the block array's.
 };
 
 // An animated texture: its frames sit in `frameCount` consecutive layers from `firstLayer`, each shown for
@@ -77,13 +79,22 @@ public:
     bool HasLayer(const std::string& textureName) const;
     const uint8_t* GetLayerPixels(uint32_t layer) const;
 
+    // The billboard atlas: textures drawn as camera-facing quads (XP orbs, ...), each one layer of its own array, at
+    // the size of the biggest of them. Kept apart from the block array so a 64px orb doesn't make every block texture
+    // 64px. Looked up by file stem ("experience_orb"). CPU data only: BillboardPass uploads it.
+    const TextureArray& Billboards() const { return billboards; }
+    std::optional<uint16_t> GetBillboardLayer(const std::string& stem) const;
+
     TextureArray array;
 private:
     std::unordered_map<std::string, uint16_t> layerLookup;
     std::unordered_map<std::string, TextureAnimation> animations;
+    TextureArray billboards;
+    std::unordered_map<std::string, uint16_t> billboardLookup;
     uint32_t layerSize = 0;
     uint32_t mipLevels = 0;
 
+    void LoadBillboardAtlas();
     void CreateArrayImage(uint32_t layerCount);
     void AddGrassSideLayer(size_t layerBytes);
     void AddItemTintLayers(size_t layerBytes);

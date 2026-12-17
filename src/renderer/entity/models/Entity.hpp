@@ -10,8 +10,10 @@
 #include <vector>
 #include <glm/glm.hpp>
 #include <glm/gtc/constants.hpp>
+#include <optional>
 #include "../../../inventory/ItemStack.hpp"
 #include "../../../Math.hpp"
+#include "DisplayEntityData.hpp"
 
 namespace Volcano {
 
@@ -47,6 +49,9 @@ struct Entity {
     // tracked - see ItemStack's own comment on data components.
     std::array<ItemStack, EQUIPMENT_SLOT_COUNT> equipment{};
     const ItemStack& GetEquipment(EquipmentSlot slot) const { return equipment[static_cast<size_t>(slot)]; }
+
+    // Set for the display entities (item, block and text display): what they show, from their metadata.
+    std::optional<DisplayEntityData> display;
 
     // Radians, positive looking down (Minecraft's xRot), from the packets' pitch. Phantoms tilt by it and
     // projectiles point along it.

@@ -9,6 +9,7 @@
 #include <vk_mem_alloc.h>
 #include "../RenderEngine.hpp"
 #include "../../models/AllocatedBuffer.hpp"
+#include "../../TextureManager.hpp"
 #include "passes/HiZBuildPass.hpp"
 
 namespace Volcano::Engine::Vulkan {
@@ -87,6 +88,8 @@ public:
     VkDescriptorSetLayout GetTextureSetLayout() const;
     VkDescriptorSet GetCameraSet(uint32_t frameIndex) const;
     VkDescriptorSet GetTextureSet() const;
+    // The billboard atlas TextureManager built, once AttachTextures has run; null before.
+    const Volcano::TextureArray* GetBillboardAtlas() const { return billboardAtlas; }
 
     // Creates a width x height depth target of `layers` array layers (see
     // DepthTarget). `compareSampler` makes its sampler a shadow sampler. Returns
@@ -130,6 +133,8 @@ public:
     void RequestScreenshot() override { screenshotRequested = true; }
 
 private:
+    const Volcano::TextureArray* billboardAtlas = nullptr;
+
     void ApplyFramesInFlight();
     // GPU frame time: two timestamps per frame slot (start/end of its
     // command buffer), read back once that slot's fence has signaled.

@@ -762,6 +762,147 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
     return update;
 }
 
+// Skips one Set Entity Data value by its type. False for the types whose encoding isn't known here (particles,
+// profiles, ...), which ends the walk: the rest of the entries can't be found without them.
+bool SkipEntityValue(PacketReader& reader, int32_t type)
+{
+    switch (type) {
+    case 0: reader.ReadByte(); return true;
+    case 1: case 12: case 14: case 15: case 19: case 20: case 42:
+    case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32:
+    case 35: case 36: case 37: case 38:
+        reader.ReadVarInt();
+        return true;
+    case 2: reader.ReadVarLong(); return true;
+    case 3: reader.ReadFloat(); return true;
+    case 4: reader.ReadString(); return true;
+    case 5: ReadTextComponent(reader); return true;
+    case 6: if (reader.ReadBool()) ReadTextComponent(reader); return true;
+    case 7: return ReadItemStack(reader).complete;
+    case 8: reader.ReadBool(); return true;
+    case 9: reader.Skip(12); return true;
+    case 10: reader.Skip(8); return true;
+    case 11: if (reader.ReadBool()) reader.Skip(8); return true;
+    case 13: if (reader.ReadBool()) reader.Skip(16); return true;
+    case 18: reader.ReadVarInt(); reader.ReadVarInt(); reader.ReadVarInt(); return true;
+    case 39: reader.Skip(12); return true;
+    case 40: reader.Skip(16); return true;
+    default: return false;
+    }
+}
+
+// Reads the value when the server sent the type the field is defined with, and skips it otherwise.
+template <typename Read>
+bool ReadOrSkip(PacketReader& reader, int32_t type, int32_t expected, Read read)
+{
+    if (type != expected) return SkipEntityValue(reader, type);
+    read(reader);
+    return true;
+}
+
+glm::vec3 ReadFloatVec3(PacketReader& reader)
+{
+    float x = reader.ReadFloat();
+    float y = reader.ReadFloat();
+    float z = reader.ReadFloat();
+    return glm::vec3(x, y, z);
+}
+
+// A quaternion is sent as x, y, z, w.
+glm::quat ReadFloatQuat(PacketReader& reader)
+{
+    float x = reader.ReadFloat();
+    float y = reader.ReadFloat();
+    float z = reader.ReadFloat();
+    float w = reader.ReadFloat();
+    return glm::quat(w, x, y, z);
+}
+
+// Index-to-field numbers, from the define order in vanilla's Display classes (metadataKeys in resources/maps/
+// entities.json): Entity 0-7, Display 8-22, then the kind's own 23-27. Returns false when the walk must stop.
+bool ReadDisplayField(PacketReader& reader, DisplayEntityData& data, uint8_t index, int32_t type)
+{
+    switch (index) {
+    case 8: return ReadOrSkip(reader, type, 1, [&](PacketReader& r) { data.interpolationDelayTicks = r.ReadVarInt(); });
+    case 9: return ReadOrSkip(reader, type, 1, [&](PacketReader& r) { data.interpolationDurationTicks = r.ReadVarInt(); });
+    case 10: return ReadOrSkip(reader, type, 1, [&](PacketReader& r) { data.teleportDurationTicks = r.ReadVarInt(); });
+    case 11: return ReadOrSkip(reader, type, 39, [&](PacketReader& r) { data.translation = ReadFloatVec3(r); });
+    case 12: return ReadOrSkip(reader, type, 39, [&](PacketReader& r) { data.scale = ReadFloatVec3(r); });
+    case 13: return ReadOrSkip(reader, type, 40, [&](PacketReader& r) { data.leftRotation = ReadFloatQuat(r); });
+    case 14: return ReadOrSkip(reader, type, 40, [&](PacketReader& r) { data.rightRotation = ReadFloatQuat(r); });
+    case 15: return ReadOrSkip(reader, type, 0, [&](PacketReader& r) {
+        uint8_t value = r.ReadByte();
+        data.billboard = value <= static_cast<uint8_t>(BillboardConstraint::Center)
+            ? static_cast<BillboardConstraint>(value) : BillboardConstraint::Fixed;
+    });
+    case 16: return ReadOrSkip(reader, type, 1, [&](PacketReader& r) { data.brightnessOverride = r.ReadVarInt(); });
+    case 17: return ReadOrSkip(reader, type, 3, [&](PacketReader& r) { data.viewRange = r.ReadFloat(); });
+    case 18: return ReadOrSkip(reader, type, 3, [&](PacketReader& r) { data.shadowRadius = r.ReadFloat(); });
+    case 19: return ReadOrSkip(reader, type, 3, [&](PacketReader& r) { data.shadowStrength = r.ReadFloat(); });
+    case 20: return ReadOrSkip(reader, type, 3, [&](PacketReader& r) { data.width = r.ReadFloat(); });
+    case 21: return ReadOrSkip(reader, type, 3, [&](PacketReader& r) { data.height = r.ReadFloat(); });
+    case 22: return ReadOrSkip(reader, type, 1, [&](PacketReader& r) { data.glowColorOverride = r.ReadVarInt(); });
+    case 23:
+        switch (data.kind) {
+        case DisplayEntityData::Kind::Item:
+            if (type != 7) return SkipEntityValue(reader, type);
+            {
+                ParsedSlot slot = ReadItemStack(reader);
+                data.itemId = slot.item.IsEmpty() ? 0 : slot.item.itemId;
+                return slot.complete;
+            }
+        case DisplayEntityData::Kind::Block:
+            return ReadOrSkip(reader, type, 14, [&](PacketReader& r) { data.blockStateId = r.ReadVarInt(); });
+        case DisplayEntityData::Kind::Text:
+            if (type != 5) return SkipEntityValue(reader, type);
+            data.text = PlainText(ReadTextComponent(reader));
+            return true;
+        }
+        return SkipEntityValue(reader, type);
+    case 24:
+        if (data.kind == DisplayEntityData::Kind::Item)
+            return ReadOrSkip(reader, type, 0, [&](PacketReader& r) { data.itemDisplayContext = r.ReadByte(); });
+        if (data.kind == DisplayEntityData::Kind::Text)
+            return ReadOrSkip(reader, type, 1, [&](PacketReader& r) { data.lineWidth = r.ReadVarInt(); });
+        return SkipEntityValue(reader, type);
+    case 25:
+        if (data.kind == DisplayEntityData::Kind::Text)
+            return ReadOrSkip(reader, type, 1, [&](PacketReader& r) { data.backgroundColor = r.ReadVarInt(); });
+        return SkipEntityValue(reader, type);
+    case 26:
+        if (data.kind == DisplayEntityData::Kind::Text)
+            return ReadOrSkip(reader, type, 0, [&](PacketReader& r) { data.textOpacity = r.ReadByte(); });
+        return SkipEntityValue(reader, type);
+    case 27:
+        if (data.kind == DisplayEntityData::Kind::Text)
+            return ReadOrSkip(reader, type, 0, [&](PacketReader& r) { data.styleFlags = r.ReadByte(); });
+        return SkipEntityValue(reader, type);
+    default:
+        return SkipEntityValue(reader, type);
+    }
+}
+
+// Walks a Set Entity Data entry list (u8 index, varint type, value; 0xFF ends it) into a display entity's fields.
+void ReadDisplayEntityData(PacketReader& reader, DisplayEntityData& data)
+{
+    constexpr uint8_t END_OF_DATA = 0xFF;
+    for (;;) {
+        uint8_t index = reader.ReadByte();
+        if (index == END_OF_DATA) return;
+        int32_t type = reader.ReadVarInt();
+        if (!ReadDisplayField(reader, data, index, type)) return;
+    }
+}
+
+// The kind of display entity an entity type is, or nothing for any other type.
+std::optional<DisplayEntityData::Kind> DisplayKindFor(const std::string& typeName)
+{
+    if (typeName == "item_display") return DisplayEntityData::Kind::Item;
+    if (typeName == "block_display") return DisplayEntityData::Kind::Block;
+    if (typeName == "text_display") return DisplayEntityData::Kind::Text;
+    return std::nullopt;
+}
+
 } // namespace
 
 // Cookie Response: the stored value for the key, or "not present". The same body in every state.
@@ -2225,6 +2366,11 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         entity.serverPosition = entity.position;
                         entity.interpSeconds = 1.0f / 20.0f;
                     }
+                    if (std::optional<DisplayEntityData::Kind> kind = DisplayKindFor(info->name)) {
+                        DisplayEntityData display;
+                        display.kind = *kind;
+                        entity.display = display;
+                    }
                     if (info->name == "falling_block") entity.blockStateId = objectData;
                     if (info->name == "item_frame" || info->name == "glow_item_frame") entity.frameFacing = static_cast<int8_t>(objectData);
                     else if (info->name == "tnt") entity.blockStateId = BlockRegistry::DefaultStateIdForName("tnt");
@@ -2618,6 +2764,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 bool isPlayer;
                 bool isItem = false;
                 bool isFrame = false;
+                bool isDisplay = false;
                 {
                     std::lock_guard lock(state->entitiesMutex);
                     isPlayer = state->FindPlayerEntity(entityId) != nullptr;
@@ -2628,11 +2775,21 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                             const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entity->type);
                             isItem = info != nullptr && info->name == "item";
                             isFrame = info != nullptr && (info->name == "item_frame" || info->name == "glow_item_frame");
+                            isDisplay = entity->display.has_value();
                         }
                     }
                 }
                 // Our own metadata: only the absorption is used (the health comes in Set Health).
                 const bool isLocal = static_cast<int32_t>(entityId) == state->localEntityId.load();
+                if (isDisplay)
+                {
+                    std::lock_guard lock(state->entitiesMutex);
+                    if (Entity* entity = state->FindEntity(entityId); entity && entity->display)
+                    {
+                        ReadDisplayEntityData(reader, *entity->display);
+                    }
+                    continue;
+                }
                 if (!isPlayer && !isItem && !isFrame && !isLocal) continue;
 
                 PlayerDataUpdate update = ReadPlayerEntityData(reader);

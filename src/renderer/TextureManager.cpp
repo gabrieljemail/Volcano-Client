@@ -35,6 +35,8 @@ void TextureManager::Destroy()
     array = TextureArray{};
     layerLookup.clear();
     animations.clear();
+    billboards = TextureArray{};
+    billboardLookup.clear();
     layerSize = 0;
     mipLevels = 0;
 }
@@ -204,6 +206,9 @@ std::optional<FluidSequence> ReadFluidSequence(const char* stem)
 }
 
 constexpr const char* FLUID_STEMS[] = { "water_still", "water_flow", "lava_still", "lava_flow" };
+
+// Billboard textures, relative to assets/minecraft/textures. Each becomes a layer of the billboard atlas.
+constexpr const char* BILLBOARD_TEXTURES[] = { "entity/experience/experience_orb" };
 
 // A texture's see-through texels are often stored black, and the mip chain averages that black into the texels around
 // it: leaves darken and grow dark fringes with distance. Giving the empty texels the average color of the solid ones
@@ -416,6 +421,8 @@ void TextureManager::LoadResourcePack(const std::function<void(float)>& onProgre
     AddItemTintLayers(layerBytes);
     AddFluidAnimationLayers(layerBytes);
 
+    LoadBillboardAtlas();
+
     double megabytes = static_cast<double>(layerSize) * layerSize * 4 * array.layerCount * 4.0 / 3.0 / (1024.0 * 1024.0);
     Log::Info("Decoded " + std::to_string(array.layerCount) + " textures into CPU array ("
         + std::to_string(layerSize) + "px, ~" + std::to_string(static_cast<int>(megabytes)) + " MB).");
@@ -584,6 +591,85 @@ const uint8_t* TextureManager::GetLayerPixels(uint32_t layer) const
     if (layer >= array.layerCount || layerSize == 0) return nullptr;
     size_t layerBytes = static_cast<size_t>(layerSize) * layerSize * 4;
     return array.rgbaPixels.data() + static_cast<size_t>(layer) * layerBytes;
+}
+
+// Each billboard texture is decoded and stored at the size of the biggest one (a power of two, clamped like the block
+// array's), first frame only, nearest-sampled. No mips: a billboard is drawn at its own scale.
+void TextureManager::LoadBillboardAtlas()
+{
+    struct Source
+    {
+        std::string stem;
+        int width = 0;
+        int frameHeight = 0;
+        std::vector<uint8_t> rgba;
+    };
+
+    ResourceManager& resources = ResourceManager::Instance();
+    std::vector<Source> sources;
+    for (const char* name : BILLBOARD_TEXTURES)
+    {
+        const std::string path = std::string("assets/minecraft/textures/") + name + ".png";
+        std::optional<std::vector<uint8_t>> bytes = resources.ReadBytes(path);
+        int w = 0, h = 0, channels = 0;
+        if (!bytes || !stbi_info_from_memory(bytes->data(), static_cast<int>(bytes->size()), &w, &h, &channels) || w <= 0 || h <= 0)
+        {
+            Log::Warn("Billboard texture not found: " + path);
+            continue;
+        }
+        uint8_t* pixels = stbi_load_from_memory(bytes->data(), static_cast<int>(bytes->size()), &w, &h, &channels, STBI_rgb_alpha);
+        if (!pixels)
+        {
+            Log::Warn("Failed to decode billboard texture: " + path);
+            continue;
+        }
+
+        Source source;
+        source.stem = StemOf(name);
+        source.width = w;
+        source.frameHeight = (h > w && h % w == 0) ? w : h;
+        source.rgba.assign(pixels, pixels + static_cast<size_t>(w) * h * 4);
+        stbi_image_free(pixels);
+        sources.push_back(std::move(source));
+    }
+    if (sources.empty()) return;
+
+    uint32_t largest = TEXTURE_MIN_LAYER_SIZE;
+    for (const Source& source : sources)
+    {
+        largest = std::max(largest, static_cast<uint32_t>(std::max(source.width, source.frameHeight)));
+    }
+    const uint32_t size = std::min(std::bit_ceil(largest), TEXTURE_MAX_LAYER_SIZE);
+    const size_t layerBytes = static_cast<size_t>(size) * size * 4;
+
+    billboards.layerSize = size;
+    billboards.layerCount = static_cast<uint32_t>(sources.size());
+    billboards.rgbaPixels.assign(layerBytes * sources.size(), 0);
+    for (uint32_t layer = 0; layer < sources.size(); layer++)
+    {
+        const Source& source = sources[layer];
+        uint8_t* out = billboards.rgbaPixels.data() + static_cast<size_t>(layer) * layerBytes;
+        for (uint32_t y = 0; y < size; y++)
+        {
+            size_t sy = static_cast<size_t>(y) * source.frameHeight / size;
+            for (uint32_t x = 0; x < size; x++)
+            {
+                size_t sx = static_cast<size_t>(x) * source.width / size;
+                memcpy(out + (static_cast<size_t>(y) * size + x) * 4, &source.rgba[(sy * source.width + sx) * 4], 4);
+            }
+        }
+        BleedTransparentColor(out, static_cast<size_t>(size) * size);
+        billboardLookup[source.stem] = static_cast<uint16_t>(layer);
+    }
+
+    Log::Info("Billboard atlas: " + std::to_string(billboards.layerCount) + " textures at " + std::to_string(size) + "px.");
+}
+
+std::optional<uint16_t> TextureManager::GetBillboardLayer(const std::string& stem) const
+{
+    auto found = billboardLookup.find(stem);
+    if (found == billboardLookup.end()) return std::nullopt;
+    return found->second;
 }
 
 void TextureManager::UploadVulkan()

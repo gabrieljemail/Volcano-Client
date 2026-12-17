@@ -36,6 +36,8 @@ public:
     IDXGISwapChain* GetSwapChain() const { return swapChain; }
     ID3D11ShaderResourceView* GetBlockTextureArray() const { return blockArraySRV; }
     ID3D11SamplerState* GetBlockTextureSampler() const { return blockArraySampler; }
+    // The billboard atlas TextureManager built, once AttachTextures has run; null before.
+    const Volcano::TextureArray* GetBillboardAtlas() const { return billboardAtlas; }
 
     // The per-frame camera constants (CameraUBO), already uploaded for this
     // frame when Record() runs. Bind at slot b0 - the HLSL twins declare it
@@ -77,6 +79,7 @@ private:
     ID3D11DepthStencilView* depthView = nullptr;
     ID3D11ShaderResourceView* blockArraySRV = nullptr;
     ID3D11SamplerState* blockArraySampler = nullptr;
+    const Volcano::TextureArray* billboardAtlas = nullptr;
     ID3D11Buffer* cameraBuffer = nullptr;
     void* frameLatencyWaitable = nullptr; // HANDLE; signaled when a new frame may be started
     bool firstFramePresented = false;

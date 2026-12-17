@@ -17,6 +17,7 @@
 #include "passes/CloudPass.hpp"
 #include "passes/WeatherPass.hpp"
 #include "passes/ParticlePass.hpp"
+#include "passes/BillboardPass.hpp"
 #include "passes/MapPass.hpp"
 #include "passes/ShadowPass.hpp"
 #include "passes/TerrainPass.hpp"
@@ -364,6 +365,7 @@ void VulkanRenderEngine::RegisterBuiltInPasses()
     AddPass(std::make_unique<Passes::NonCubicPass>());
     AddPass(std::make_unique<Passes::MapPass>());
     AddPass(std::make_unique<Passes::ParticlePass>());
+    AddPass(std::make_unique<Passes::BillboardPass>());
     AddPass(std::make_unique<Passes::CloudPass>());
     AddPass(std::make_unique<Passes::WeatherPass>());
     AddPass(std::make_unique<Passes::SelectionPass>());
@@ -375,6 +377,7 @@ void VulkanRenderEngine::RegisterBuiltInPasses()
 void VulkanRenderEngine::AttachTextures(TextureManager& textures)
 {
     textures.UploadVulkan();
+    billboardAtlas = &textures.Billboards();
 
     VkDescriptorImageInfo imageInfo{};
     imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
