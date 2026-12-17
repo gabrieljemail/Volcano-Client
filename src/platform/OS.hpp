@@ -87,6 +87,12 @@ public:
     // Opens an http or https address in the default browser. Anything else is refused (false).
     static bool OpenUrl(const std::string& url);
 
+    // DNS SRV lookup for "_minecraft._tcp.<host>" - how vanilla reaches servers
+    // like Aternos that publish their real address in DNS instead of the
+    // address the player typed. On success returns the record's target host
+    // and port. Blocking; false when no record exists or the query fails.
+    static bool ResolveMinecraftSrv(const std::string& host, std::string& target, uint16_t& port);
+
     // Blocking Yes/No dialog with exactly the given title and message. Returns true for Yes. Without a dialog it asks
     // on the terminal.
     static bool ShowYesNoDialog(const std::string& title, const std::string& message);

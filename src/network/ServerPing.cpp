@@ -6,6 +6,7 @@
 #include "Connection.hpp"
 #include "NetworkClient.hpp"
 #include "VarInt.hpp"
+#include "../platform/OS.hpp"
 
 namespace Volcano {
 
@@ -108,6 +109,49 @@ void SplitAddress(const std::string& address, std::string& host, uint16_t& port)
     }
 }
 
+void ResolveServerAddress(const std::string& address, std::string& host, uint16_t& port, uint16_t defaultPort)
+{
+    host = address;
+    port = defaultPort;
+    bool explicitPort = false;
+    size_t colon = address.rfind(':');
+    if (colon != std::string::npos && address.find(':') == colon)
+    {
+        try
+        {
+            int value = std::stoi(address.substr(colon + 1));
+            if (value > 0 && value < 65536)
+            {
+                host = address.substr(0, colon);
+                port = static_cast<uint16_t>(value);
+                explicitPort = true;
+            }
+        }
+        catch (...)
+        {
+        }
+    }
+    if (explicitPort) return;
+
+    // IP literals have no DNS name to look a record up under.
+    try
+    {
+        asio::ip::make_address(host);
+        return;
+    }
+    catch (...)
+    {
+    }
+
+    std::string target;
+    uint16_t srvPort = 0;
+    if (Platform::OS::ResolveMinecraftSrv(host, target, srvPort))
+    {
+        host = std::move(target);
+        port = srvPort;
+    }
+}
+
 ServerStatus PingServer(const std::string& address, int timeoutMs)
 {
     ServerStatus status;
@@ -115,7 +159,7 @@ ServerStatus PingServer(const std::string& address, int timeoutMs)
     {
         std::string host;
         uint16_t port;
-        SplitAddress(address, host, port);
+        ResolveServerAddress(address, host, port);
 
         asio::io_context io;
         Connection connection(io);

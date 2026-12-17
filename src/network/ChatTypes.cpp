@@ -1,6 +1,7 @@
 #include "ChatTypes.hpp"
 #include "../Logger.hpp"
 #include "../resources/ResourceManager.hpp"
+#include <cstdlib>
 #include <mutex>
 
 namespace Volcano::ChatTypes {
@@ -52,6 +53,12 @@ void Add(const std::string& name, const nlohmann::json& data)
         }
     } catch (const std::exception& e) {
         Log::Warn("Couldn't read chat type " + name + ": " + e.what());
+    }
+    if (std::getenv("VOLCANO_DEBUG_CHAT") != nullptr)
+    {
+        std::string params;
+        for (const std::string& parameter : type.parameters) params += parameter + ",";
+        Log::Info("[CHATDBG] chat_type " + name + ": key='" + type.translationKey + "' params=[" + params + "]");
     }
     std::lock_guard<std::mutex> lock(g_mutex);
     g_types.push_back(std::move(type)); // Kept even when empty, so the ids after it still line up.

@@ -27,7 +27,6 @@ namespace Volcano {
 // Declared here rather than including network/NetworkClient.hpp, for the
 // same asio/<windows.h> reason GUIController.cpp and RenderThread.cpp give.
 void SendAttack(Application* state, uint32_t targetEntityId);
-void SendSwing(Application* state, int32_t hand);
 
 namespace {
 
@@ -389,18 +388,16 @@ void InteractionManager::PrimaryTriggerStart()
 
         // Vanilla swings on every click, hit or not, right after the
         // Attack packet above.
-        constexpr int32_t MAIN_HAND = 0;
-        SendSwing(state, MAIN_HAND);
+        SendArmAnimation(state, Hand::Main);
         state->attackStrengthTicker.store(0, std::memory_order_relaxed);
         return;
     }
 
     if (!targetedBlock.has_value())
     {
-        // An air-swing. Vanilla still sends Swing Arm for one (visual only,
-        // no packet this client models yet needs it for) - no dispatch
-        // needed here.
+        // An air-swing. Vanilla still swings the arm and sends Swing Arm for it.
         CancelMining();
+        SendArmAnimation(state, Hand::Main);
         lastAttackType = AttackType::Miss;
         if (state->combatSounds != nullptr && IsSpear(ItemRegistry::Lookup(mainhand.itemId)))
         {

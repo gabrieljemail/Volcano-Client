@@ -38,6 +38,12 @@ struct Tables {
 std::mutex tablesMutex;
 std::shared_ptr<const Tables> tables; // Swapped whole by Reload(); readers keep what they got.
 
+// The server's sound_event registry, in id order, as its Registry Data packet sent it (translated by ViaVersion).
+// Empty until one arrives; NameOf then falls back to minecraft-data's table.
+std::mutex registryMutex;
+std::shared_ptr<const std::vector<SoundEventEntry>> serverRegistry;
+std::shared_ptr<const std::unordered_map<std::string, float>> serverRanges; // Keyed without "minecraft:".
+
 std::string WithNamespace(const std::string& name)
 {
     return name.find(':') == std::string::npos ? "minecraft:" + name : name;
@@ -153,18 +159,59 @@ bool Choose(const Tables& all, const std::string& event, int depth, std::mt19937
 
 std::string NameOf(int32_t soundId)
 {
+    {
+        std::lock_guard<std::mutex> lock(registryMutex);
+        if (serverRegistry && !serverRegistry->empty())
+        {
+            if (soundId < 0 || static_cast<size_t>(soundId) >= serverRegistry->size()) return {};
+            return (*serverRegistry)[static_cast<size_t>(soundId)].name;
+        }
+    }
     std::shared_ptr<const Tables> all = Get();
     if (soundId < 0 || static_cast<size_t>(soundId) >= all->idToName.size()) return {};
     return all->idToName[static_cast<size_t>(soundId)];
 }
 
+void SetRegistry(const std::vector<SoundEventEntry>& entries)
+{
+    auto registry = std::make_shared<std::vector<SoundEventEntry>>(entries);
+    auto ranges = std::make_shared<std::unordered_map<std::string, float>>();
+    for (const SoundEventEntry& entry : *registry)
+    {
+        if (entry.range >= 0.0f) (*ranges)[WithoutMinecraft(entry.name)] = entry.range;
+    }
+    std::lock_guard<std::mutex> lock(registryMutex);
+    serverRegistry = std::move(registry);
+    serverRanges = std::move(ranges);
+}
+
+void ClearRegistry()
+{
+    std::lock_guard<std::mutex> lock(registryMutex);
+    serverRegistry.reset();
+    serverRanges.reset();
+}
+
+float FixedRangeOf(const std::string& event)
+{
+    std::shared_ptr<const std::unordered_map<std::string, float>> ranges;
+    {
+        std::lock_guard<std::mutex> lock(registryMutex);
+        ranges = serverRanges;
+    }
+    if (!ranges) return -1.0f;
+    auto found = ranges->find(WithoutMinecraft(event));
+    return found != ranges->end() ? found->second : -1.0f;
+}
+
 bool PlayAt(Application* state, const std::string& event, const glm::dvec3& position, float volume, float pitch,
-    SoundCategory category)
+    SoundCategory category, float fixedRange)
 {
     if (state == nullptr || state->soundRegistry == nullptr || state->audioManager == nullptr || event.empty()) return false;
 
     // Vanilla's range: 16 blocks, more for a volume above 1, and the sound fades out linearly toward the edge.
-    const float range = BASE_RANGE * std::max(volume, 1.0f);
+    // A fixed-range event (fixedRange >= 0) is heard out to that many blocks instead.
+    const float range = fixedRange >= 0.0f ? fixedRange : BASE_RANGE * std::max(volume, 1.0f);
     const float distance = static_cast<float>(glm::length(position - glm::dvec3(state->player->GetPosition())));
     if (distance >= range) return false;
 

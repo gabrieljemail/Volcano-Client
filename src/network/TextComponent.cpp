@@ -1,8 +1,10 @@
 #include "TextComponent.hpp"
 #include "Logger.hpp"
 #include "resources/ResourceManager.hpp"
+#include "../dialog/Dialog.hpp"
 #include <nlohmann/json.hpp>
 #include <cctype>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <initializer_list>
@@ -48,6 +50,14 @@ std::shared_ptr<const LangMap> Lang()
     std::lock_guard<std::mutex> lock(g_langMutex);
     if (!g_lang) g_lang = LoadLang();
     return g_lang;
+}
+
+// VOLCANO_DEBUG_CHAT=1 dumps every incoming text component as JSON, for
+// diagnosing what a server (or ViaVersion) actually sends.
+bool DebugChatComponents()
+{
+    static const bool enabled = std::getenv("VOLCANO_DEBUG_CHAT") != nullptr;
+    return enabled;
 }
 
 // What a component passes down to its children: they inherit everything unless they set it themselves.
@@ -483,7 +493,20 @@ std::vector<ChatSegment> ReadTextComponent(PacketReader& reader)
     NBT::TagValue value = NBT::ReadPayload(stream, type);
     reader.Skip(static_cast<size_t>(stream.tellg()));
 
-    return ParseTextComponent(NBT::Tag{ type, std::move(value) });
+    NBT::Tag tag{ type, std::move(value) };
+    if (DebugChatComponents())
+    {
+        try
+        {
+            std::string dump = Dialogs::NbtToJson(tag).dump();
+            if (dump.size() > 4000) dump.resize(4000);
+            Log::Info("[CHATDBG] component: " + dump);
+        }
+        catch (...)
+        {
+        }
+    }
+    return ParseTextComponent(tag);
 }
 
 std::string PlainText(const std::vector<ChatSegment>& segments)
