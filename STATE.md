@@ -534,3 +534,12 @@ Goal: render distances past the near ring at lower VRAM, mesh, and RAM cost, wit
 [x] **LOD1 cell reduction, pure logic, not wired into the mesher** (`src/renderer/terrain/LodReduce.*`). A 2x2x2 group is solid when at least `SOLID_THRESHOLD = 2` of its eight blocks are solid; one solid block is dropped as a bump. `ReduceSection` maps a 16x16x16 solid grid to 8x8x8 cells. Test: `tests/LodReduceTests.cpp` (passes standalone with clang++).
 [ ] Decide the flatness rule for columns (plan's per-column spread rule). The threshold above is a simpler stand-in.
 [ ] Measure at render distances 8, 16, 32 (plan step 1) on the target OptiPlex hardware (i5-6600, HD 530). Include bytes uploaded per frame and bytes per bake.
+
+## Sunray (2026-12-22, work outside this repo)
+No Volcano Client code changed. Sunray is Horizon (branch `sunray`, uncommitted) with Pincel UI in Volcano's style.
+[x] Horizon main menu drawn by Pincel (`Horizon/crates/horizon-client/src/title/sunray.rs`); layout test passes.
+[x] Pincel's managed renderer ported to Rust (`Pincel/src/pincel/window`, untracked). No clipboard, IME or subpixel text.
+[x] Pincel launcher front-end, main layout only (`Horizon/launcher/ui/sunray.xml`, `launcher/src/bin/sunray-launcher.rs`). Backend unchanged; the GPUI front-end is still there.
+[ ] Port the other game screens and launcher pages. Running the game needs prepared Minecraft 26.4.1 resources.
+[x] Pincel XML skin (`Horizon/crates/horizon-client/assets/sunray/ui/*.xml`) paints buttons, sliders, text fields, scrollbars, menu backgrounds and hotbar at atlas pack time (hook: `horizon-client-render/src/skin.rs`). A `ui/` folder beside `Sunray.exe` overrides the built-ins. Overrides resource packs' versions of those sprites. Not yet seen in a running game.
+[ ] Still Horizon-drawn: screen layouts and input (except the main menu's look), containers, tooltips, HUD beyond the hotbar.

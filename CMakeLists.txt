@@ -10,6 +10,8 @@ if(WIN32)
     add_compile_definitions(_HAS_VERBOSE_TRAP=0)
     # Ensures standard alignment features don't throw macro syntax crashes
     add_compile_definitions(_ENABLE_EXTENDED_ALIGNED_STORAGE)
+    # Shuts the CRT macros up about deprecated methods that aren't deprecated.
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 endif()
 
 # Debug here exists for symbols, not for a slow runtime: it is optimized and uses the release CRT and STL, like Release.
