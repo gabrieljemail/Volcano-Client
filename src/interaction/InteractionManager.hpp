@@ -13,7 +13,7 @@ import Volcano;
 #include "../Application.hpp"
 #endif
 #include "../Helpers.hpp"
-#include "../InputHandler.hpp"
+#include "../game/PlayerInput.hpp"
 #include "../inventory/ItemBehavior.hpp"
 #include "../inventory/ItemStack.hpp"
 #include "../renderer/terrain/models/BlockRegistry.hpp"
@@ -82,7 +82,7 @@ public:
     // site). `inputAllowed` matches RenderThread::PollInputs' own flag -
     // false while a Screen or the chat box has input focus, so a click
     // that's really dismissing a menu doesn't also swing/use.
-    void Update(bool inputAllowed);
+    void Update(const PlayerInput& input);
 
     // Vanilla's Player::getAttackStrengthScale: 0 right after a swing, 1.0
     // once state->attackStrengthTicker has counted up to a full recovery -
@@ -252,7 +252,7 @@ private:
 
     // Per-frame upkeep of `usingState`: ends the use when the button came up,
     // the held item changed, or a timed use (food) ran its course.
-    void UpdateUsingItem(bool inputAllowed);
+    void UpdateUsingItem(const PlayerInput& input);
 
     void PublishUsing();
 

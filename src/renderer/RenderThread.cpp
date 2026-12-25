@@ -15,7 +15,6 @@
 #include "gui/GUIController.hpp"
 #include "../TickLoop.hpp"
 #include "../ModLoader.hpp"
-#include "../DropKey.hpp"
 #include "../interaction/InteractionManager.hpp"
 #include "../platform/OS.hpp"
 #include "../resources/ResourceReloader.hpp"
@@ -23,19 +22,8 @@
 using namespace std;
 
 namespace Volcano {
-// Declared here rather than including network/NetworkClient.hpp - same
-// reasoning as GUIController.cpp's own forward declarations of this
-// function's siblings: that header drags in asio.hpp, which on Windows
-// pulls in <windows.h>. This one free function is all PollInputs actually
-// needs from it.
-void SendHeldItemSlot(Application* state, uint8_t slot);
-void SendPlayerAction(Application* state, DigStatus status, glm::ivec3 position, glm::ivec3 face);
-void SendPlayerAbilities(Application* state, bool flying);
-}
 
-namespace Volcano {
-
-RenderThread::RenderThread(Volcano::Application* application) : state(application), weatherEffects(application)
+RenderThread::RenderThread(Volcano::Application* application) : state(application), controls(application), weatherEffects(application)
 {
     if (state && state->targetFPS > 0)
     {
@@ -241,125 +229,70 @@ void RenderThread::PollInputs()
     // mid-air and a pending teleport never lands until the screen closes.
     bool inputAllowed = !GUIController::IsScreenOpen() && !GUIController::IsChatInputOpen();
 
-    // Double-tap the Fly binding (InputHandler's DOUBLE_TAP trigger, see
-    // KeyBindings) to toggle flight. Requires the server's MayFly ability
-    // (PlayS2C::PlayerAbilities) and a live world; not while riding, since
-    // the vehicle owns movement then.
-    if (inputAllowed && state->worldReady.load() && state->ridingEntityId.load() < 0
-        && state->mayFly.load() && state->input->WasActivated("Fly"))
-    {
-        bool nowFlying = !state->tickLoop->IsFlying();
-        state->tickLoop->SetFlying(nowFlying);
-        SendPlayerAbilities(state, nowFlying);
-    }
-
-    // Hotbar slot selection ("1".."9" - see their registration in
-    // VolcanoClient.cpp). Gated the same way "G"/ToggleLighting is: typing a
-    // digit into chat or a text field must not also swap the held slot.
-    // Applied immediately to local state (read straight off Application by
-    // GUIController::RenderHotbarAndArmor, no round trip needed for the HUD
-    // to update) and reported to the server so its own notion of the held
-    // slot - which future block-interaction packets need to agree with -
-    // doesn't silently drift from what's shown locally.
-    if (inputAllowed)
-    {
-        for (int slot = 0; slot < 9; slot++)
-        {
-            if (!state->input->WasActivated("Hotbar." + std::to_string(slot))) continue;
-
-            {
-                std::lock_guard<std::mutex> lock(state->inventory.mutex);
-                state->inventory.selectedHotbarSlot = static_cast<uint8_t>(slot);
-            }
-            SendHeldItemSlot(state, static_cast<uint8_t>(slot));
-            break; // Two number keys can't both have been pressed the same frame in practice; stop at the first.
-        }
-
-        // Scrolling moves the hotbar selection.
-        double strength = std::get<uint32_t>(state->config->Get("Controls.ScrollSpeed", 100U));
-        // When false, scrolling down goes to the next slot. When true, this is reversed.
-        bool direction = std::get<bool>(state->config->Get("Controls.ScrollDirection", false));
-        double scroll = state->input->GetScrollDeltaY() * strength;
-        if (scroll != 0.0)
-        {
-        	int dir = scroll > 0.0 ? (direction ? 1 : -1) : (direction ? -1 : 1);
-         	uint8_t slot;
-          	{
-           		std::lock_guard<std::mutex> lock(state->inventory.mutex);
-             	slot = static_cast<uint8_t>((state->inventory.selectedHotbarSlot + 9 + dir) % 9);
-              	state->inventory.selectedHotbarSlot = slot;
-           	}
-            SendHeldItemSlot(state, slot);
-        }
-    }
-
-    // Drop key: a tap drops one item, holding it (or Ctrl) drops the stack
-    static DropKeyTracker dropKey;
-    if (inputAllowed && state->localGameMode.load() != 3)
-    {
-        bool ctrlDown = state->input->IsKeyDown(GLFW_KEY_LEFT_CONTROL) || state->input->IsKeyDown(GLFW_KEY_RIGHT_CONTROL);
-        DropKeyTracker::Result drop = dropKey.Update(state->input->IsActive("DropItem"),
-            state->input->IsActive("DropItemHold"), state->input->IsActive("DropItemRelease"), ctrlDown, frameDeltaTime);
-        if (drop != DropKeyTracker::Result::NONE)
-        {
-            bool wholeStack = drop == DropKeyTracker::Result::STACK;
-            bool hadItem = false;
-            {
-                std::lock_guard<std::mutex> lock(state->inventory.mutex);
-                ItemStack& held = state->inventory.hotbar.Get(state->inventory.selectedHotbarSlot);
-                hadItem = !held.IsEmpty();
-                if (hadItem)
-                {
-                    if (wholeStack || held.count <= 1) held = ItemStack{};
-                    else held.count--;
-                }
-            }
-            if (hadItem) SendPlayerAction(state, wholeStack ? DigStatus::DropItemStack : DigStatus::DropItem, glm::ivec3(0), glm::ivec3(0));
-        }
-    }
-    else
-    {
-        dropKey.Reset();
-    }
-
-    if (inputAllowed)
-    {
-        // Mouse sensitivity is applied entirely at the axis level (see the
-        // Camera.X/Y registration in VolcanoClient.cpp) - pass 1.0f here so
-        // there's exactly one sensitivity knob, not two multiplied together.
-        float dx = state->input->GetAxis("Camera.X");
-        float dy = state->input->GetAxis("Camera.Y");
-        float sensitivity = static_cast<float>(
-            std::get<uint32_t>(state->config->Get("Controls.Mouse.Sensitivity", uint32_t{100}))) / 100.0f;
-        state->player->camera.ApplyMouseDelta(dx, dy, sensitivity);
-    }
-
-    // Mainhand/offhand interaction (attack; block breaking/placing once
-    // added) - same inputAllowed gate as Hotbar/Camera above.
-    state->interaction->Update(inputAllowed);
-
-    // Publish this frame's input, then drive TickLoop with it immediately -
-    // gravity/collision/movement run right here (see TickLoop's class
-    // comment). Jump is gated by inputAllowed at this read site; Move/Sneak/
-    // Sprint publish unconditionally, since FixedStep() zeroes them itself.
-    if (inputAllowed && state->input->WasActivated("Jump"))
-    {
-        state->tickLoop->RequestJump();
-    }
-    // Effective sprint (plain held key, or the ToggleSprint latch) doubles
-    // as the flight speed boost; Move.FlyBoost is a separate key for players
-    // who'd rather not share it.
-    bool effectiveSprint = toggleSprint ? sprintToggled : state->input->IsActive("Sprint");
-    state->tickLoop->SetFlyBoost(inputAllowed
-        && (effectiveSprint || state->input->IsActive("Move.FlyBoost")));
-    state->tickLoop->PublishInput(
-        inputAllowed,
-        state->input->GetAxis("Move.Forward"),
-        state->input->GetAxis("Move.Right"),
-        state->input->IsActive("Sneak"),
-        effectiveSprint,
-        inputAllowed && state->input->IsActive("JumpHold"));
+    controls.Apply(SamplePlayerInput(inputAllowed, toggleSprint));
+    // TickLoop runs even with a screen open: gravity, and the server's
+    // teleports, must keep going.
     state->tickLoop->Tick();
+}
+
+PlayerInput RenderThread::SamplePlayerInput(bool inputAllowed,
+        bool toggleSprint) const
+{
+    const InputHandler& keys = *state->input;
+    PlayerInput input;
+    input.allowed = inputAllowed;
+    input.deltaSeconds = frameDeltaTime;
+
+    input.moveForward = keys.GetAxis("Move.Forward");
+    input.moveRight = keys.GetAxis("Move.Right");
+    input.sneak = keys.IsActive("Sneak");
+    // Effective sprint (held key, or the ToggleSprint latch) doubles as the
+    // flight boost; Move.FlyBoost is a separate key for the same thing.
+    input.sprint = toggleSprint ? sprintToggled : keys.IsActive("Sprint");
+    input.flyBoost = input.sprint || keys.IsActive("Move.FlyBoost");
+    input.jumpPressed = keys.WasActivated("Jump");
+    input.jumpHeld = keys.IsActive("JumpHold");
+    input.flyToggled = keys.WasActivated("Fly");
+
+    // The Camera.X/Y axes carry their own scale (see VolcanoClient.cpp).
+    float sensitivity = static_cast<float>(std::get<uint32_t>(
+            state->config->Get("Controls.Mouse.Sensitivity", uint32_t{100})))
+            / 100.0f;
+    input.lookX = keys.GetAxis("Camera.X") * sensitivity;
+    input.lookY = keys.GetAxis("Camera.Y") * sensitivity;
+
+    for (int slot = 0; slot < 9; slot++)
+    {
+        if (!keys.WasActivated("Hotbar." + std::to_string(slot))) continue;
+        input.hotbarSlot = slot;
+        break;
+    }
+
+    double strength = std::get<uint32_t>(
+            state->config->Get("Controls.ScrollSpeed", 100U));
+    // False: scrolling down goes to the next slot. True reverses it.
+    bool direction = std::get<bool>(
+            state->config->Get("Controls.ScrollDirection", false));
+    double scroll = keys.GetScrollDeltaY() * strength;
+    if (scroll != 0.0)
+    {
+        input.hotbarScroll = scroll > 0.0 ? (direction ? 1 : -1)
+                : (direction ? -1 : 1);
+    }
+
+    input.dropPressed = keys.IsActive("DropItem");
+    input.dropHeld = keys.IsActive("DropItemHold");
+    input.dropReleased = keys.IsActive("DropItemRelease");
+    input.dropWholeStack = keys.IsKeyDown(GLFW_KEY_LEFT_CONTROL)
+            || keys.IsKeyDown(GLFW_KEY_RIGHT_CONTROL);
+
+    input.attackPressed = keys.WasActivated("PrimaryActionPress");
+    input.attackHeld = keys.IsActive("PrimaryAction");
+    input.usePressed = keys.WasActivated("SecondaryAction");
+    input.useHeld = keys.IsActive("SecondaryActionHold");
+    input.useReleased = keys.WasActivated("SecondaryActionRelease");
+    input.pickBlockPressed = keys.WasActivated("PickBlock");
+    return input;
 }
 
 void RenderThread::DrawFrame()

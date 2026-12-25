@@ -1,7 +1,7 @@
 #include "RideController.hpp"
 #include "FluidQuery.hpp"
 #include "inventory/ItemRegistry.hpp"
-#include "network/Connection.hpp"
+#include "game/PacketSink.hpp"
 #include "network/PacketIds.hpp"
 #include "network/VarInt.hpp"
 #include "renderer/terrain/models/BlockRegistry.hpp"
@@ -211,7 +211,7 @@ RideController::Result RideController::Step(const Input& input)
     return result;
 }
 
-bool RideController::QueueTickPackets(Connection& connection)
+bool RideController::QueueTickPackets(PacketSink& sink)
 {
     if (state->ridingEntityId.load() < 0) return false;
 
@@ -229,7 +229,7 @@ bool RideController::QueueTickPackets(Connection& connection)
         writer.WriteFloat(-state->player->camera.GetPitch());
         uint8_t flags = static_cast<uint8_t>((snapshot.onGround ? 0x01 : 0x00) | (snapshot.horizontalCollision ? 0x02 : 0x00));
         writer.WriteBytes(&flags, 1);
-        connection.QueuePacket(PlayC2S::SetPlayerRotation, writer.Data());
+        sink.QueuePacket(PlayC2S::SetPlayerRotation, writer.Data());
     }
 
     if (snapshot.steered)
@@ -241,14 +241,14 @@ bool RideController::QueueTickPackets(Connection& connection)
         writer.WriteFloat(snapshot.yawDeg);
         writer.WriteFloat(snapshot.pitchDeg);
         writer.WriteBool(snapshot.onGround);
-        connection.QueuePacket(PlayC2S::VehicleMove, writer.Data());
+        sink.QueuePacket(PlayC2S::VehicleMove, writer.Data());
 
         if (snapshot.boat)
         {
             PacketWriter paddles;
             paddles.WriteBool(snapshot.paddleLeft);
             paddles.WriteBool(snapshot.paddleRight);
-            connection.QueuePacket(PlayC2S::SteerBoat, paddles.Data());
+            sink.QueuePacket(PlayC2S::SteerBoat, paddles.Data());
         }
     }
 
@@ -260,7 +260,7 @@ bool RideController::QueueTickPackets(Connection& connection)
         writer.WriteVarInt(localEntityId);
         writer.WriteVarInt(START_HORSE_JUMP);
         writer.WriteVarInt(snapshot.jumpBoost);
-        connection.QueuePacket(PlayC2S::PlayerCommand, writer.Data());
+        sink.QueuePacket(PlayC2S::PlayerCommand, writer.Data());
     }
     return true;
 }

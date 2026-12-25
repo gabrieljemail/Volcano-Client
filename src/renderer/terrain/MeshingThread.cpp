@@ -1,12 +1,10 @@
 #include "MeshingThread.hpp"
 #include "../../CrashReporter.hpp"
+#include "../../game/WorldIngest.hpp"
 #include "ChunkMesher.hpp"
-#include "LightEngine.hpp"
 #include "models/ChunkSection.hpp"
 #include "../misc/NonCubicMesher.hpp"
 #include "Logger.hpp"
-#include "TickLoop.hpp"
-#include "ModLoader.hpp"
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -15,9 +13,7 @@
 #include <functional>
 #include <memory>
 #include <unordered_map>
-#include <cmath>
 #include <mutex>
-#include <optional>
 #include <unordered_set>
 #include <utility>
 
@@ -318,13 +314,6 @@ void MeshingThread::ThreadEntry(std::stop_token stopToken)
 {
     Log::Info("Meshing thread created.");
 
-    // Local to this connection attempt (mirrors what used to be
-    // DrainNetworkInbox's static locals). Tracks which chunk the player is
-    // actually spawning into, so worldReady only flips once *that* chunk has
-    // been meshed and inserted
-    bool seenSpawn = false;
-    std::optional<std::pair<int, int>> spawnChunk;
-
     // Sections whose last mesh couldn't get slab space (see SectionMeshTiming::
     // retry), with when to try again. A short delay lets frees land and keeps a
     // full slab from turning into a busy loop. Moved back into
@@ -378,6 +367,113 @@ void MeshingThread::ThreadEntry(std::stop_token stopToken)
         pool.Submit(key, high, std::move(done));
     };
 
+    // Meshes what WorldIngest says changed.
+    struct Mesher : WorldListener {
+        Application* state = nullptr;
+        MeshWorkerPool* pool = nullptr;
+        std::function<void(const SectionKey&, bool, std::function<void()>)>
+                submit;
+        size_t queueDepth = 0;
+
+        void HoldReads() override { pool->Gate(); }
+        void ReleaseReads() override { pool->Ungate(); }
+
+        // Drops every section of the chunk from the three render lists,
+        // handing their slab regions back.
+        void ChunkUnloaded(int chunkX, int chunkZ) override
+        {
+            auto dropSections = [&](std::mutex& mutex,
+                    std::unordered_map<SectionKey, Mesh, SectionKeyHash>& list)
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                for (int sectionY = 0; sectionY < SECTIONS_PER_CHUNK; sectionY++)
+                {
+                    auto it = list.find(SectionKey{ chunkX, chunkZ, sectionY });
+                    if (it == list.end()) continue;
+                    ReleaseMeshSlabs(it->second);
+                    list.erase(it);
+                    state->meshListGeneration++;
+                }
+            };
+            dropSections(state->renderListMutex, state->renderList);
+            dropSections(state->nonCubicRenderListMutex,
+                    state->nonCubicRenderList);
+            dropSections(state->translucentRenderListMutex,
+                    state->translucentRenderList);
+        }
+
+        // If the chunk has unloaded since, the worker finds nothing to do.
+        void SectionDirty(const SectionKey& key) override
+        {
+            submit(key, true, {});
+        }
+
+        // `ready` runs once the chunk's last section has a mesh.
+        void ChunkLoaded(int chunkX, int chunkZ,
+                std::function<void()> ready) override
+        {
+            const Chunk* chunk = state->world->GetChunk(chunkX, chunkZ);
+            std::vector<int> sectionsToMesh;
+            for (int sectionY = 0; sectionY < SECTIONS_PER_CHUNK; sectionY++)
+            {
+                if (!chunk->IsSectionEmpty(sectionY)) sectionsToMesh.push_back(sectionY);
+            }
+
+            if (sectionsToMesh.empty())
+            {
+                if (ready) ready();
+            }
+            else
+            {
+                auto remaining = std::make_shared<std::atomic<int>>(
+                        static_cast<int>(sectionsToMesh.size()));
+                for (int sectionY : sectionsToMesh)
+                {
+                    std::function<void()> done;
+                    if (ready)
+                    {
+                        done = [remaining, ready]
+                        {
+                            if (remaining->fetch_sub(1) == 1) ready();
+                        };
+                    }
+                    submit({ chunkX, chunkZ, sectionY }, false, std::move(done));
+                }
+            }
+
+            // Loaded neighbors meshed this border as air; remesh them now that
+            // the chunk exists. Edges and diagonals both, since fluid corner
+            // heights read diagonals. After the chunk's own sections in the
+            // queue, so a new chunk finishes before the old ones are touched up.
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    if (dx == 0 && dz == 0) continue;
+                    const Chunk* neighbor = state->world->GetChunk(chunkX + dx, chunkZ + dz);
+                    if (neighbor == nullptr) continue;
+                    for (int sectionY = 0; sectionY < SECTIONS_PER_CHUNK; sectionY++)
+                    {
+                        if (neighbor->IsSectionEmpty(sectionY)) continue;
+                        submit({ chunkX + dx, chunkZ + dz, sectionY }, false, {});
+                    }
+                }
+            }
+
+            if (Log::MeshEventsEnabled())
+            {
+                Log::Info("[MESH] chunk (" + std::to_string(chunkX) + "," + std::to_string(chunkZ) + "): "
+                    + std::to_string(sectionsToMesh.size()) + "/" + std::to_string(SECTIONS_PER_CHUNK)
+                    + " sections queued, " + std::to_string(queueDepth) + " waiting");
+            }
+        }
+    } mesher;
+    mesher.state = state;
+    mesher.pool = &pool;
+    mesher.submit = submit;
+
+    WorldIngest ingest(state);
+
     constexpr size_t MAX_CHUNKS_PER_PASS = 16;
 
     while (!stopToken.stop_requested() && !state->shouldClose)
@@ -397,258 +493,42 @@ void MeshingThread::ThreadEntry(std::stop_token stopToken)
             continue;
         }
 
-        std::vector<std::unique_ptr<Chunk>> chunks;
-        std::vector<SectionKey> dirtySections;
-        std::optional<glm::vec3> spawnPosition;
-        size_t queueDepth = 0; // Remaining chunk-load backlog after this pass
-        std::vector<std::pair<int, int>> pendingUnloads;
-        std::vector<PendingBlockEdit> appliedEdits; // For BLOCK_CHANGED, fired once the inbox lock is dropped.
-
-        // Block edits, light updates and unloads write chunks the workers read, so they are applied with the workers
-        // held. (Nothing waits here when there are none.)
-        bool writesPending = false;
+        // Sections a worker found no slab space for, once due.
+        auto retryNow = std::chrono::steady_clock::now();
         {
-            std::lock_guard<std::mutex> lock(state->networkInbox.mutex);
-            writesPending = !state->networkInbox.pendingBlockEdits.empty()
-                || !state->networkInbox.pendingLightUpdates.empty()
-                || !state->networkInbox.pendingUnloads.empty();
+            std::lock_guard<std::mutex> retryLock(workerRetryMutex);
+            for (const SectionKey& key : workerRetries) retryQueue.emplace_back(key, retryNow + RETRY_DELAY);
+            workerRetries.clear();
         }
-        if (writesPending) pool.Gate();
-
+        for (auto it = retryQueue.begin(); it != retryQueue.end();)
         {
-            std::lock_guard<std::mutex> lock(state->networkInbox.mutex);
-
-            // Apply every pending server Block Update up front, each turning
-            // into more dirtySections entries the same way a local edit
-            // does (see World::SetBlock)
-            while (writesPending && !state->networkInbox.pendingBlockEdits.empty())
+            if (it->second <= retryNow)
             {
-                PendingBlockEdit edit = state->networkInbox.pendingBlockEdits.front();
-                state->networkInbox.pendingBlockEdits.pop_front();
-                Block oldBlock = state->world->GetBlock(edit.position.x, edit.position.y, edit.position.z);
-                if (state->modLoader != nullptr && state->modLoader->HasHandlers(EventType::BLOCK_CHANGED)) appliedEdits.push_back(edit);
-                for (const SectionKey& key : state->world->SetBlock(edit.position, edit.block))
-                {
-                    state->networkInbox.dirtySections.push_back(key);
-                }
-                if (state->lightEngine != nullptr)
-                {
-                    for (const SectionKey& key : state->lightEngine->OnBlockChanged(edit.position, oldBlock, edit.block))
-                    {
-                        state->networkInbox.dirtySections.push_back(key);
-                    }
-                }
-            }
-
-            size_t lightUpdatesToProcess = writesPending ? state->networkInbox.pendingLightUpdates.size() : 0;
-            std::vector<PendingLightUpdate> deferredLightUpdates;
-            for (size_t i = 0; i < lightUpdatesToProcess; i++)
-            {
-                PendingLightUpdate update = std::move(state->networkInbox.pendingLightUpdates.front());
-                state->networkInbox.pendingLightUpdates.pop_front();
-                if (!state->world->HasChunk(update.chunkX, update.chunkZ))
-                {
-                    deferredLightUpdates.push_back(std::move(update));
-                    continue;
-                }
-                for (const SectionKey& key : state->world->ApplyLightUpdate(update))
-                {
-                    state->networkInbox.dirtySections.push_back(key);
-                }
-            }
-            for (PendingLightUpdate& update : deferredLightUpdates)
-                state->networkInbox.pendingLightUpdates.push_back(std::move(update));
-
-            while (writesPending && !state->networkInbox.pendingUnloads.empty())
-            {
-                pendingUnloads.push_back(state->networkInbox.pendingUnloads.front());
-                state->networkInbox.pendingUnloads.pop_front();
-            }
-
-            // Sections a worker found no slab space for.
-            auto retryNow = std::chrono::steady_clock::now();
-            {
-                std::lock_guard<std::mutex> retryLock(workerRetryMutex);
-                for (const SectionKey& key : workerRetries) retryQueue.emplace_back(key, retryNow + RETRY_DELAY);
-                workerRetries.clear();
-            }
-            for (auto it = retryQueue.begin(); it != retryQueue.end();)
-            {
-                if (it->second <= retryNow)
-                {
-                    state->networkInbox.dirtySections.push_back(it->first);
-                    it = retryQueue.erase(it);
-                }
-                else
-                {
-                    ++it;
-                }
-            }
-
-            // Dirty sections (a local block edit, or a Block Update just applied above) go to the workers ahead of
-            // ordinary chunk-load traffic, so an edit near the player doesn't sit behind a backlog of newly-streaming
-            // chunks.
-            while (!state->networkInbox.dirtySections.empty())
-            {
-                dirtySections.push_back(state->networkInbox.dirtySections.front());
-                state->networkInbox.dirtySections.pop_front();
-            }
-            while (!state->networkInbox.chunks.empty() && chunks.size() < MAX_CHUNKS_PER_PASS)
-            {
-                chunks.push_back(std::move(state->networkInbox.chunks.front()));
-                state->networkInbox.chunks.pop();
-            }
-            queueDepth = state->networkInbox.chunks.size() + pool.Queued();
-            if (state->debugHudVisible) state->timings.meshQueue.store(static_cast<uint32_t>(queueDepth));
-            if (state->networkInbox.spawnPosition.has_value())
-            {
-                spawnPosition = state->networkInbox.spawnPosition;
-                state->networkInbox.spawnPosition.reset();
-            }
-        }
-
-        for (const PendingBlockEdit& edit : appliedEdits)
-        {
-            VC_EventData data{ sizeof(VC_EventData), nullptr, edit.position.x, edit.position.y, edit.position.z,
-                static_cast<int32_t>(edit.block.visualId) };
-            state->modLoader->Fire(EventType::BLOCK_CHANGED, &data);
-        }
-
-        // Server-side unloads (walked out of render distance): drop the chunk
-        // from World and every section of it from the three render lists,
-        // handing their slab regions back. Done here, on the only thread
-        // that inserts chunks, so it's ordered against loads - and with the
-        // workers held, so none is still reading the chunk
-        for (const auto& [unloadX, unloadZ] : pendingUnloads)
-        {
-            state->world->RemoveChunk(unloadX, unloadZ);
-            auto dropSections = [&](std::mutex& mutex, std::unordered_map<SectionKey, Mesh, SectionKeyHash>& list)
-            {
-                std::lock_guard<std::mutex> lock(mutex);
-                for (int sectionY = 0; sectionY < SECTIONS_PER_CHUNK; sectionY++)
-                {
-                    auto it = list.find(SectionKey{ unloadX, unloadZ, sectionY });
-                    if (it == list.end()) continue;
-                    ReleaseMeshSlabs(it->second);
-                    list.erase(it);
-                    state->meshListGeneration++;
-                }
-            };
-            dropSections(state->renderListMutex, state->renderList);
-            dropSections(state->nonCubicRenderListMutex, state->nonCubicRenderList);
-            dropSections(state->translucentRenderListMutex, state->translucentRenderList);
-        }
-        if (writesPending) pool.Ungate();
-
-        if (spawnPosition.has_value())
-        {
-            if (!state->worldReady.load())
-            {
-                // Initial spawn. Safe against RenderThread's concurrent
-                // Tick() calls only because worldReady is still false
-                // here and these writes precede (in this thread's program
-                // order) the eventual worldReady.store(true) below - see
-                // that store's comment.
-                state->player->SetPosition(*spawnPosition);
-                state->tickLoop->SyncToPlayerPosition();
-                spawnChunk = std::make_pair(
-                    static_cast<int>(std::floor(spawnPosition->x / static_cast<float>(CHUNK_SIZE_X))),
-                    static_cast<int>(std::floor(spawnPosition->z / static_cast<float>(CHUNK_SIZE_Z))));
-                seenSpawn = true;
+                std::lock_guard<std::mutex> lock(state->networkInbox.mutex);
+                state->networkInbox.dirtySections.push_back(it->first);
+                it = retryQueue.erase(it);
             }
             else
             {
-                // Every later teleport: RenderThread owns TickLoop's
-                // simulation state once worldReady is set, so hand it over
-                // rather than writing it from here.
-                state->tickLoop->QueueTeleport(*spawnPosition);
+                ++it;
             }
         }
 
-        // The chunk already lives in World (it was fully loaded before any edit could target it) - nothing to insert,
-        // just have the section meshed again. If the chunk unloaded or was never there (a stale request racing a
-        // disconnect), the worker finds nothing to do.
-        for (const SectionKey& key : dirtySections) submit(key, true);
-
-        for (std::unique_ptr<Chunk>& chunk : chunks)
+        size_t queued = pool.Queued();
         {
-            const int chunkX = chunk->getX();
-            const int chunkZ = chunk->getZ();
-            chunk->SetFadeStart(std::chrono::steady_clock::now());
-
-            std::vector<int> sectionsToMesh;
-            for (int sectionY = 0; sectionY < SECTIONS_PER_CHUNK; sectionY++)
-            {
-                if (!chunk->IsSectionEmpty(sectionY)) sectionsToMesh.push_back(sectionY);
-            }
-
-            // Inserting over a chunk that is loaded frees the old one, which a worker may be reading.
-            const bool replacing = state->world->HasChunk(chunkX, chunkZ);
-            if (replacing) pool.Gate();
-            state->world->InsertChunk(chunkX, chunkZ, std::move(*chunk));
-            if (replacing) pool.Ungate();
-
-            // worldReady must be the last write of the spawn transition: it is set once the spawn chunk's last section
-            // is meshed.
-            const bool spawningHere = seenSpawn && spawnChunk.has_value()
-                && spawnChunk->first == chunkX && spawnChunk->second == chunkZ
-                && !state->worldReady.load();
-            if (sectionsToMesh.empty())
-            {
-                if (spawningHere) state->worldReady.store(true);
-            }
-            else
-            {
-                auto remaining = std::make_shared<std::atomic<int>>(static_cast<int>(sectionsToMesh.size()));
-                for (int sectionY : sectionsToMesh)
-                {
-                    std::function<void()> done;
-                    if (spawningHere)
-                    {
-                        done = [this, remaining, chunkX, chunkZ]
-                        {
-                            // Not if the world was cleared meanwhile (a disconnect): that chunk is gone.
-                            if (remaining->fetch_sub(1) == 1 && state->world->HasChunk(chunkX, chunkZ))
-                                state->worldReady.store(true);
-                        };
-                    }
-                    submit({ chunkX, chunkZ, sectionY }, false, std::move(done));
-                }
-            }
-
-            // Loaded neighbors meshed this border as air; remesh them now that
-            // the chunk exists. Edges and diagonals both, since fluid corner
-            // heights read diagonals. After the chunk's own sections in the queue, so a new chunk
-            // finishes before the old ones are touched up.
-            for (int dz = -1; dz <= 1; dz++)
-            {
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    if (dx == 0 && dz == 0) continue;
-                    const Chunk* neighbor = state->world->GetChunk(chunkX + dx, chunkZ + dz);
-                    if (neighbor == nullptr) continue;
-                    for (int sectionY = 0; sectionY < SECTIONS_PER_CHUNK; sectionY++)
-                    {
-                        if (neighbor->IsSectionEmpty(sectionY)) continue;
-                        submit({ chunkX + dx, chunkZ + dz, sectionY }, false);
-                    }
-                }
-            }
-
-            if (Log::MeshEventsEnabled())
-            {
-                Log::Info("[MESH] chunk (" + std::to_string(chunkX) + "," + std::to_string(chunkZ) + "): "
-                    + std::to_string(sectionsToMesh.size()) + "/" + std::to_string(SECTIONS_PER_CHUNK)
-                    + " sections queued, " + std::to_string(queueDepth) + " waiting");
-            }
+            std::lock_guard<std::mutex> lock(state->networkInbox.mutex);
+            mesher.queueDepth = queued + state->networkInbox.chunks.size();
         }
+        WorldIngest::Result result = ingest.Run(mesher, MAX_CHUNKS_PER_PASS);
+        mesher.queueDepth = queued + result.chunksWaiting;
+        if (state->debugHudVisible) state->timings.meshQueue.store(static_cast<uint32_t>(mesher.queueDepth));
 
-        if (!dirtySections.empty() || !chunks.empty())
+        if (result.didWork)
         {
             // Checkpoint after every pass, not just once the queue empties.
             std::this_thread::yield();
         }
-        else if (!spawnPosition.has_value() && !writesPending)
+        else
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }

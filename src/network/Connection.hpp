@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include "../game/PacketSink.hpp"
 
 namespace Volcano {
 
@@ -20,7 +21,7 @@ namespace Volcano {
 // whole packets framed the way the protocol expects (VarInt length prefix
 // around a VarInt packet ID + payload bytes). No protocol/state-machine
 // knowledge lives here
-class Connection {
+class Connection : public PacketSink {
 public:
     explicit Connection(asio::io_context& ioContext);
     ~Connection();
@@ -63,7 +64,7 @@ public:
     //
     // Fire-and-forget: a queued packet goes out within one RunPlayLoop
     // iteration (~15ms), or is dropped silently if the session ends first.
-    void QueuePacket(int32_t packetId, std::vector<uint8_t> payload);
+    void QueuePacket(int32_t packetId, std::vector<uint8_t> payload) override;
 
     // Same, for a packet that belongs to the Configuration state. Packet IDs
     // are per state, so the queue remembers which state a packet was meant

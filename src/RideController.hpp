@@ -16,7 +16,7 @@ import Volcano;
 
 namespace Volcano {
 
-class Connection;
+class PacketSink;
 
 // Steers the vehicle or mount we are riding (Application::ridingEntityId).
 // Vehicles are client-authoritative in vanilla: we simulate the boat or horse
@@ -55,7 +55,7 @@ public:
     // vehicle_move and steer_boat for a steered vehicle, and a queued horse
     // jump. Returns true while riding, in which case the caller must skip its
     // position-bearing player move packets.
-    bool QueueTickPackets(Connection& connection);
+    bool QueueTickPackets(PacketSink& sink);
 
     // Server snap of the steered vehicle (PlayS2C::VehicleMove). Applied on the
     // next Step. Yaw and pitch are Minecraft degrees.
