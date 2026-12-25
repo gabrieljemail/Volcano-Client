@@ -551,4 +551,11 @@ Plan: (1) seams, (2) `-Headless`, `volcano-ctl` and a harness comparing packets 
 ## Tick and packet rework, step 2a: headless mode (2026-12-25)
 [~] `-Headless` (`src/headless/`): window-free session driven by `volcano-ctl` (`tools/volcano_ctl.cpp`) through `src/control/ControlServer` (loopback, token in `volcano-control.txt` beside the client, one command line in, one JSON line out). Keeps registries, world, `WorldIngest`, `PlayerControls`, `TickThread` and `NetworkThread`; skips renderer, audio, textures, GUI and mod loading. `run-script` plays `{"ticks": N, "steps": {"TICK": ["key w down"]}}` against `clientTicks`. It still runs the two clocks of the windowed client, so scripted ticks are not exact until step 3.
 [~] Server resource packs are answered as loaded without a download when there is no renderer. No dialogs or container clicks yet.
-Checked on Linux with stand-in asset files: missing-assets exit, control commands, a refused connection, quit. Not run against a server (the asset download and server EULA need the user's OK), so `wait-for loaded`, movement and `run-script` are untested.
+Checked on Linux with stand-in asset files: missing-assets exit, control commands, a refused connection, quit. Later run against a local vanilla 26.1.2 server: join, walk, sprint-jump, `run-script`, a teleport, chat command and reconnect all worked, and the server agreed with the client's position.
+
+## Tick and packet rework, step 2b: packet harness (2026-12-25)
+[~] `tools/harness/run.py` starts a vanilla server, a capture proxy and the headless client, plays `scenarios/*.json` and checks the serverbound packets per tick (`checks.py`). See its README.
+[ ] Known failure: `low_ceiling_jump` (held jump repeats every 3 ticks, vanilla waits 10). Fix in step 4.
+Idle, walk and sprint pass; that does not clear the two-clock bug, which needs frame jitter to show. No Timer cause found yet.
+[ ] Recorded vanilla reference traces, GrimAC on Paper, teleport and knockback scenarios, offline CTest tests and CI.
+[ ] Linux: `VulkanInit.cpp` forces Wayland with no X11 fallback, and GLFW segfaults on a compositor with no seat.

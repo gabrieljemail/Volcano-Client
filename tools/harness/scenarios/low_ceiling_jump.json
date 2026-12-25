@@ -1,0 +1,7 @@
+{
+  "setup": ["fill -2 -58 -2 2 -58 2 stone"],
+  "floor": -60,
+  "ticks": 120,
+  "checks": ["jump_delay"],
+  "steps": { "0": ["key space down"], "100": ["key space up"] }
+}

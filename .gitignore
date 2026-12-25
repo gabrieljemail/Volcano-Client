@@ -63,6 +63,8 @@ crash-report.txt
 volcano-control.txt
 /volcano-ctl
 /volcano-ctl.exe
+/harness-out/
+__pycache__/
 
 # Scripts and temporary files.
 /*.sh
