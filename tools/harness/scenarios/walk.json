@@ -1,0 +1,5 @@
+{
+  "ticks": 160,
+  "checks": ["steady_speed"],
+  "steps": { "0": ["key w down"], "140": ["key w up"] }
+}
