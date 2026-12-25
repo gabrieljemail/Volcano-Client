@@ -5,6 +5,7 @@
 #include <chrono>
 #include <glm/glm.hpp>
 #include "../ApplicationDeps.hpp"
+#include "../game/PlayerControls.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
 #else
@@ -75,6 +76,8 @@ private:
     // Sprint is then read as a plain held key instead.
     bool sprintToggled = false;
 
+    PlayerControls controls;
+
     // Current FOV boost in degrees, eased toward its target (Graphics.
     // FOVEffects while sprinting/flying, 0 otherwise
     float currentFovOffset = 0.0f;
@@ -85,6 +88,7 @@ private:
     void WaitForTargetFrame();
     void UpdateDeltaTime();
     void PollInputs();
+    PlayerInput SamplePlayerInput(bool inputAllowed, bool toggleSprint) const;
     void DrawFrame();
 
     // Everything the engine needs to know about this frame

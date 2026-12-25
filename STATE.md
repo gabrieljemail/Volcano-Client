@@ -543,3 +543,7 @@ No Volcano Client code changed. Sunray is Horizon (branch `sunray`, uncommitted)
 [ ] Port the other game screens and launcher pages. Running the game needs prepared Minecraft 26.4.1 resources.
 [x] Pincel XML skin (`Horizon/crates/horizon-client/assets/sunray/ui/*.xml`) paints buttons, sliders, text fields, scrollbars, menu backgrounds and hotbar at atlas pack time (hook: `horizon-client-render/src/skin.rs`). A `ui/` folder beside `Sunray.exe` overrides the built-ins. Overrides resource packs' versions of those sprites. Not yet seen in a running game.
 [ ] Still Horizon-drawn: screen layouts and input (except the main menu's look), containers, tooltips, HUD beyond the hotbar.
+
+## Tick and packet rework, step 1: seams (2026-12-25)
+Plan: (1) seams, (2) `-Headless`, `volcano-ctl` and a harness comparing packets with vanilla (GrimAC second), (3) one 20 Hz game thread, (4) fix what the harness finds, (5) split `NetworkClient.cpp`.
+[~] New `src/game/`, no intended behavior change: `PacketSink` (implemented by `Connection`), `MovementReporter` (the per-tick packet diffing that was in `TickThread`), `PlayerInput` + `PlayerControls` (gameplay input that was in `RenderThread::PollInputs`), `WorldIngest` + `WorldListener` (inbox, spawn and `worldReady`, which were in `MeshingThread`). Built on Linux (Clang 23); not run against a server.

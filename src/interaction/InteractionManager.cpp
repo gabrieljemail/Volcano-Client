@@ -273,7 +273,7 @@ void InteractionManager::RefreshSelectionStyle()
     selectionFill.a = GetAlpha("Graphics.BlockSelection.Fill.Alpha", 16);
 }
 
-void InteractionManager::Update(bool inputAllowed)
+void InteractionManager::Update(const PlayerInput& input)
 {
     if (state->config->GetVersion() != selectionStyleVersion)
     {
@@ -286,17 +286,17 @@ void InteractionManager::Update(bool inputAllowed)
     // same as TickLoop::Advance
     RaycastSelection();
 
-    UpdateUsingItem(inputAllowed);
+    UpdateUsingItem(input);
 
     // Pincel/ImGui owns the mouse while a Screen/chat box is focused.
-    if (!inputAllowed) return;
+    if (!input.allowed) return;
 
-    primaryPressedThisFrame = state->input->WasActivated("PrimaryActionPress");
+    primaryPressedThisFrame = input.attackPressed;
     if (primaryPressedThisFrame)
     {
         PrimaryTriggerStart();
     }
-    if (state->input->IsActive("PrimaryAction"))
+    if (input.attackHeld)
     {
         PrimaryTriggerHold();
     }
@@ -310,21 +310,21 @@ void InteractionManager::Update(bool inputAllowed)
     }
 
     // Not mutually exclusive on the press frame
-    if (state->input->WasActivated("SecondaryAction"))
+    if (input.usePressed)
     {
         SecondaryTriggerStart();
     }
-    if (state->input->IsActive("SecondaryActionHold"))
+    if (input.useHeld)
     {
         SecondaryTriggerHold();
     }
-    if (state->input->WasActivated("SecondaryActionRelease"))
+    if (input.useReleased)
     {
         SecondaryTriggerRelease();
     }
 
     // Pick block?
-    if (state->input->WasActivated("PickBlock"))
+    if (input.pickBlockPressed)
     {
     	if (targetedBlock.has_value() && state->localGameMode.load() == 1)
      	{
@@ -816,7 +816,7 @@ void InteractionManager::StopUsingItem()
     PublishUsing();
 }
 
-void InteractionManager::UpdateUsingItem(bool inputAllowed)
+void InteractionManager::UpdateUsingItem(const PlayerInput& input)
 {
     if (!usingState.has_value()) return;
 
@@ -838,7 +838,7 @@ void InteractionManager::UpdateUsingItem(bool inputAllowed)
     const ItemStack& held = HeldItem(usingState->hand);
     bool itemChanged = held.IsEmpty() || held.itemId != usingState->itemId
         || (usingState->hand == Hand::Main && selectedSlot != usingState->hotbarSlot);
-    if (itemChanged || !inputAllowed || !state->input->IsActive("SecondaryActionHold"))
+    if (itemChanged || !input.allowed || !input.useHeld)
     {
         StopUsingItem();
     }
