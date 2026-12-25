@@ -793,7 +793,7 @@ void InteractionManager::UseHeldItem()
         if (food >= 20) return;
     }
 
-    // Negated like TickThread's per-tick report: the camera turns the
+    // Negated like TickSender's per-tick report: the camera turns the
     // opposite way from Minecraft's convention.
     float yaw = std::remainder(-state->player->camera.GetYaw(), 360.0f);
     float pitch = -state->player->camera.GetPitch();

@@ -99,7 +99,7 @@ private:
     // PlayC2S::SetPlayerPositionAndRotation. Called once, right after the
     // server's initial teleport, to kick off chunk streaming on a server
     // that doesn't push chunks unprompted
-    void SendPlayerPosition(glm::vec3 position, float yaw, float pitch, bool onGround);
+    void SendPlayerPosition(glm::dvec3 position, float yaw, float pitch, bool onGround);
 };
 
 // Sends a plain (unsigned) chat message via state->activeConnection - a

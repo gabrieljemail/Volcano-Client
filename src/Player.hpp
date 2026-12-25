@@ -19,14 +19,15 @@ public:
     // Position stored as three atomics per your spec's "high-frequency
     // updates use atomics" rule. Not a single atomic<glm::vec3> since
     // that type isn't lock-free on most platforms.
-    glm::vec3 GetPosition() const
+    // Doubles, as vanilla: servers compare movement to far below a float step.
+    glm::dvec3 GetPosition() const
     {
         return { x.load(std::memory_order_relaxed),
                  y.load(std::memory_order_relaxed),
                  z.load(std::memory_order_relaxed) };
     }
 
-    void SetPosition(glm::vec3 pos)
+    void SetPosition(glm::dvec3 pos)
     {
         x.store(pos.x, std::memory_order_relaxed);
         y.store(pos.y, std::memory_order_relaxed);
@@ -36,7 +37,7 @@ public:
 private:
     // Untouched until MeshingThread applies the server's real spawn
     // position (see Application::worldReady)
-    std::atomic<float> x{0.0f}, y{0.0f}, z{0.0f};
+    std::atomic<double> x{0.0}, y{0.0}, z{0.0};
 };
 
 } // namespace Volcano

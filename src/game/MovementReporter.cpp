@@ -68,8 +68,7 @@ void MovementReporter::ReportMovement(const MovementSample& sample,
     float yaw = static_cast<float>(continuousYaw);
     float pitch = -sample.cameraPitch;
 
-    glm::dvec3 delta = glm::dvec3(sample.position)
-            - glm::dvec3(lastSentPosition);
+    glm::dvec3 delta = sample.position - lastSentPosition;
     positionReminder++;
 
     bool moved = glm::dot(delta, delta) > MOVE_THRESHOLD_SQUARED
@@ -82,9 +81,9 @@ void MovementReporter::ReportMovement(const MovementSample& sample,
         PacketWriter writer;
         if (moved)
         {
-            writer.WriteDouble(static_cast<double>(sample.position.x));
-            writer.WriteDouble(static_cast<double>(sample.position.y));
-            writer.WriteDouble(static_cast<double>(sample.position.z));
+            writer.WriteDouble(sample.position.x);
+            writer.WriteDouble(sample.position.y);
+            writer.WriteDouble(sample.position.z);
         }
         if (rotated)
         {

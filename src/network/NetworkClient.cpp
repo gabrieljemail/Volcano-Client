@@ -1342,7 +1342,7 @@ bool NetworkClient::RunConfiguration(Application* state)
     }
 }
 
-void NetworkClient::SendPlayerPosition(glm::vec3 position, float yaw, float pitch, bool onGround)
+void NetworkClient::SendPlayerPosition(glm::dvec3 position, float yaw, float pitch, bool onGround)
 {
     // Every outgoing position funnels through here, so this is the one place
     // that can catch a non-finite value regardless of which caller produced
@@ -1358,9 +1358,9 @@ void NetworkClient::SendPlayerPosition(glm::vec3 position, float yaw, float pitc
     }
 
     PacketWriter writer;
-    writer.WriteDouble(static_cast<double>(position.x));
-    writer.WriteDouble(static_cast<double>(position.y));
-    writer.WriteDouble(static_cast<double>(position.z));
+    writer.WriteDouble(position.x);
+    writer.WriteDouble(position.y);
+    writer.WriteDouble(position.z);
     writer.WriteFloat(yaw);
     writer.WriteFloat(pitch);
     // MovementFlags is a u8 bitflag
@@ -1598,7 +1598,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             // A respawn is a fresh player entity server-side: not sprinting,
             // no keys held. TickLoop resets its own side the same way once
             // the new spawn position lands (SyncToPlayerPosition) - that
-            // naturally makes TickThread's next report a stop_sprinting/
+            // naturally makes TickSender's next report a stop_sprinting/
             // cleared-input diff against whatever it last told the server.
             continue;
         }
@@ -2110,7 +2110,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             {
                 if (const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(type))
                 {
-                    float distance = state->player ? glm::distance(hurtPosition, state->player->GetPosition()) : 0.0f;
+                    float distance = state->player ? glm::distance(hurtPosition, glm::vec3(state->player->GetPosition())) : 0.0f;
                     SoundCategory category = info->entityKind == "hostile"
                         ? SoundCategory::Hostile : SoundCategory::Neutral;
                     state->entitySounds->PlayHurt(info->name, distance,
@@ -2175,32 +2175,44 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 // Shorter packet than expected: treat everything as absolute.
             }
 
-            glm::vec3 clientPosition = state->player ? state->player->GetPosition() : glm::vec3(0.0f);
+            glm::dvec3 clientPosition = state->player ? state->player->GetPosition() : glm::dvec3(0.0);
             double serverX = x, serverY = y, serverZ = z;
             if (relativeFlags & 0x1) x += clientPosition.x;
             if (relativeFlags & 0x2) y += clientPosition.y;
             if (relativeFlags & 0x4) z += clientPosition.z;
             double offX = x - clientPosition.x, offY = y - clientPosition.y, offZ = z - clientPosition.z;
 
+            // In a world, the tick takes the teleport before the reply goes
+            // out, so no tick can report the old position after it.
+            if (state->worldReady.load())
+            {
+                state->tickLoop->QueueTeleport(glm::dvec3(x, y, z),
+                        glm::dvec3(deltaX, deltaY, deltaZ),
+                        static_cast<uint8_t>(relativeFlags >> 5 & 0x7));
+            }
+            else
+            {
+                std::lock_guard lock(state->networkInbox.mutex);
+                state->networkInbox.spawnPosition = glm::dvec3(x, y, z);
+                state->networkInbox.spawnVelocity = glm::dvec3(deltaX, deltaY, deltaZ);
+                state->networkInbox.spawnRelativeVelocity =
+                        static_cast<uint8_t>(relativeFlags >> 5 & 0x7);
+            }
+
             PacketWriter confirm;
             confirm.WriteVarInt(teleportId);
             connection.SendPacket(PlayC2S::ConfirmTeleportation, confirm.Data());
 
             // Reporting our position is what makes servers that don't push
-            // chunks unprompted start streaming them; TickThread's own
+            // chunks unprompted start streaming them; TickSender's own
             // per-tick report keeps the server current after this first one.
             // onGround=false: right after a teleport, TickLoop hasn't run a
             // fixed step from the new position yet, so there's no real
             // grounded state to report
             float yaw = state->player ? std::remainder(-state->player->camera.GetYaw(), 360.0f) : 0.0f;
             float pitch = state->player ? -state->player->camera.GetPitch() : 0.0f;
-            SendPlayerPosition(glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)), yaw, pitch, false);
+            SendPlayerPosition(glm::dvec3(x, y, z), yaw, pitch, false);
 
-            {
-                std::lock_guard lock(state->networkInbox.mutex);
-                state->networkInbox.spawnPosition = glm::vec3(
-                    static_cast<float>(x), static_cast<float>(y), static_cast<float>(z));
-            }
             {
                 std::ostringstream oss;
                 oss << "[NET] Synchronized player position: ("
@@ -2425,7 +2437,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 // Every arrow's spawn is its shot, ours or anyone else's.
                 if (info && state->combatSounds != nullptr
                     && (info->name == "arrow" || info->name == "spectral_arrow")) {
-                    float distance = state->player ? glm::distance(entity.position, state->player->GetPosition()) : 0.0f;
+                    float distance = state->player ? glm::distance(entity.position, glm::vec3(state->player->GetPosition())) : 0.0f;
                     state->combatSounds->PlayArrowShot(distance);
                 }
 

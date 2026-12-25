@@ -10,7 +10,7 @@ namespace Volcano {
 
 // The local player's movement as of one tick.
 struct MovementSample {
-    glm::vec3 position{0.0f};
+    glm::dvec3 position{0.0f};
     float cameraYaw = 0.0f;   // Camera degrees, which turn opposite to
     float cameraPitch = 0.0f; // Minecraft's.
     bool onGround = false;
@@ -38,7 +38,7 @@ public:
             bool riding);
 
 private:
-    glm::vec3 lastSentPosition{0.0f};
+    glm::dvec3 lastSentPosition{0.0f};
     float lastSentYaw = 0.0f;
     float lastSentPitch = 0.0f;
     double continuousYaw = 0.0; // The yaw as sent: unwrapped, like vanilla's.

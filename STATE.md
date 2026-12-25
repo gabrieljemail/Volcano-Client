@@ -555,7 +555,13 @@ Checked on Linux with stand-in asset files: missing-assets exit, control command
 
 ## Tick and packet rework, step 2b: packet harness (2026-12-25)
 [~] `tools/harness/run.py` starts a vanilla server, a capture proxy and the headless client, plays `scenarios/*.json` and checks the serverbound packets per tick (`checks.py`). See its README.
-[ ] Known failure: `low_ceiling_jump` (held jump repeats every 3 ticks, vanilla waits 10). Fix in step 4.
+[x] All scenarios pass, including `jump`, which compares one jump with vanilla's arc to 1e-9.
 Idle, walk and sprint pass; that does not clear the two-clock bug, which needs frame jitter to show. No Timer cause found yet.
 [ ] Recorded vanilla reference traces, GrimAC on Paper, teleport and knockback scenarios, offline CTest tests and CI.
 [ ] Linux: `VulkanInit.cpp` forces Wayland with no X11 fallback, and GLFW segfaults on a compositor with no seat.
+
+## Tick rework steps 3 and 4: one clock, double positions (2026-12-25)
+[~] `TickThread` is now `TickSender`, called by `TickLoop` after each step on the same thread, as vanilla does. The two clocks had ticks reporting zero or two steps.
+[~] Positions, velocity, teleports, spawn, movement packets and the ridden vehicle are doubles. GLM converts `dvec3` to `vec3` silently, so check new code on that path by eye. Entity positions are still float.
+[x] Vanilla's jump delay (10 ticks), 0.003 vertical cut-off (was 1.8's 0.005), float-narrowed jump and boat gravity constants; a teleport now replaces velocity.
+[ ] Teleport yaw/pitch from the server are still ignored (vanilla applies them).

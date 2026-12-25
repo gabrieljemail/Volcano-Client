@@ -1,0 +1,6 @@
+{
+  "floor": -60,
+  "ticks": 60,
+  "checks": ["vanilla_jump"],
+  "steps": { "5": ["key space tap"] }
+}

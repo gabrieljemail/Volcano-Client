@@ -13,6 +13,7 @@ import Volcano;
 #else
 #include "Application.hpp"
 #endif
+#include "TickSender.hpp"
 
 namespace Volcano {
 
@@ -25,9 +26,9 @@ public:
 
     explicit TickLoop(Application* state);
 
-    // Called once per RenderThread frame, right after input is sampled.
-    // Self-timed (see lastTickTime), runs zero or more fixed FixedStep()s to
-    // catch up. Gravity/collision/teleports run regardless of screen state;
+    // Called once per frame, right after input is sampled. Self-timed (see
+    // lastTickTime), runs zero or more fixed FixedStep()s to catch up, each
+    // followed by that tick's packets. Gravity/collision/teleports run regardless of screen state;
     // only WASD/jump/look are gated behind inputAllowed.
     void Tick();
 
@@ -37,7 +38,7 @@ public:
     void PublishInput(bool inputAllowed, float moveForward, float moveRight,
                        bool sneaking, bool sprinting, bool jumpHeld);
 
-    // Grounded state from the last FixedStep(), for TickThread's movement
+    // Grounded state from the last FixedStep(), for TickSender's movement
     // packets - genuinely cross-thread now, hence atomic.
     bool IsGrounded() const { return grounded.load(std::memory_order_relaxed); }
 
@@ -51,12 +52,12 @@ public:
     // forward, backward, left, right, jump, shift, sprint from bit 0 up;
     // shift is how the server learns we're sneaking. Backed entirely by
     // atomics (the published-input fields below), so safe to call cross-
-    // thread - TickThread reports this whenever it changes.
+    // thread - TickSender reports this whenever it changes.
     uint8_t GetMovementInputFlags() const;
 
     // Cross-thread snapshot of the movement state vanilla's attack logic
     // reads to decide what kind of hit a swing is (see InteractionManager::
-    // ClassifyAttack), and that TickThread reports to the server for
+    // ClassifyAttack), and that TickSender reports to the server for
     // PlayC2S::PlayerCommand start/stop_sprinting (the server's sprint flag
     // is what turns a full-strength hit into a knockback hit): sprinting,
     // on the ground, how far the current fall has gone, and horizontal
@@ -110,10 +111,14 @@ public:
     // Thread-safe counterpart to SyncToPlayerPosition for later teleports -
     // parks the position for the next Tick() to apply instead of writing
     // simulation state across threads directly.
-    void QueueTeleport(glm::vec3 position);
+    // The velocity is the teleport's: each axis replaces the player's, or is
+    // added to it when its bit (x 1, y 2, z 4) is set in `relativeVelocity`.
+    void QueueTeleport(glm::dvec3 position, glm::dvec3 newVelocity = glm::dvec3(0.0),
+            uint8_t relativeVelocity = 0);
 
 private:
     Application* state;
+    TickSender sender;
     float accumulator = 0.0f;
 
     // Wall-clock source for Tick()'s self-timed dt. Re-armed by
@@ -125,6 +130,7 @@ private:
     // comment for how it's set (the one-shot PRESS edge) and Tick() for how
     // it's consumed alongside jumpHeld (the HOLD repeat).
     bool jumpQueued = false;
+    int noJumpDelay = 0; // Vanilla: ticks before a held jump repeats.
     std::atomic<bool> jumpRequested{false};
 
     // Published by PublishInput() - level-triggered last-write-wins.
@@ -151,11 +157,16 @@ private:
     void StepViewBob();
 
     std::mutex teleportMutex;
-    std::optional<glm::vec3> pendingTeleport;
+    struct Teleport {
+        glm::dvec3 position;
+        glm::dvec3 velocity;
+        uint8_t relativeVelocity;
+    };
+    std::optional<Teleport> pendingTeleport;
 
-    glm::vec3 previousPosition;
-    glm::vec3 currentPosition;
-    glm::vec3 velocity{0.0f};
+    glm::dvec3 previousPosition;
+    glm::dvec3 currentPosition;
+    glm::dvec3 velocity{0.0};
 
     // Read cross-thread via IsGrounded()/HasHorizontalCollision(), hence
     // atomic - unlike previousPosition/currentPosition/velocity above.
@@ -172,7 +183,7 @@ private:
     // Whether the last wall hit blocked a meaningful part of the intended
     // movement, as opposed to grazing a wall at a shallow angle
     bool majorHorizontalCollision = false;
-    glm::vec3 lastHorizontalDir{0.0f};
+    glm::dvec3 lastHorizontalDir{0.0};
 
     // Water state (RenderThread-only, published via MovementSnapshot). The
     // *Last flags are the previous tick's, for edge-triggered sounds.
@@ -199,6 +210,8 @@ private:
     // head-on into a wall.
     void UpdateSprinting(bool inputAllowedNow, float forwardInput, bool sneaking);
 
+    void PublishMovementSnapshot();
+
     // One fixed 1/20s simulation step
     void FixedStep(bool inputAllowedNow);
 
@@ -213,7 +226,7 @@ private:
 
     // Splash, underwater enter/exit, ambience loop and swim strokes, from
     // this tick's water edges. `enterVelocity` is the velocity before the move.
-    void UpdateWaterSounds(bool inWater, glm::vec3 enterVelocity);
+    void UpdateWaterSounds(bool inWater, glm::dvec3 enterVelocity);
 
     // Falls dropped items one tick under vanilla's item physics. The server
     // only updates them about once a second; this fills the gap, and its
@@ -227,22 +240,19 @@ private:
     // attack indicator when the held item changes.
     int32_t lastMainhandItemId = 0;
     int ticksSinceStepSound = 0;
-    void MoveAxis(glm::vec3& position, glm::vec3& vel, int axis, float delta);
+    void MoveAxis(glm::dvec3& position, glm::dvec3& vel, int axis, double delta);
 
     // How far a move of `delta` along `axis` (0/1/2) can go before the
     // player's AABB hits a collision box
-    double SweepAxis(glm::vec3 position, int axis, double delta) const;
+    double SweepAxis(glm::dvec3 position, int axis, double delta) const;
 
     // Whether a player-width box `height` tall at `position` overlaps any
     // collision box (strictly, like SweepAxis).
-    bool IntersectsCollision(glm::vec3 position, float height) const;
+    bool IntersectsCollision(glm::dvec3 position, float height) const;
 
     // Sneaking on the ground keeps the player from walking off an edge: cuts the horizontal velocity back.
-    void BackOffFromEdge(glm::vec3 position, glm::vec3& velocity) const;
+    void BackOffFromEdge(glm::dvec3 position, glm::dvec3& velocity) const;
 
-    // Float rounding of a double contact coordinate that never ends up past
-    // the contact surface. See the definition.
-    static float RoundTowardOrigin(double target, bool movingPositive);
 };
 
 } // namespace Volcano

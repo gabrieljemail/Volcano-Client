@@ -107,7 +107,9 @@ struct NetworkInbox {
     // Carries the initial spawn AND every later teleport the server sends
     // (Player Position, 0x48). Latest wins if two land before MeshingThread
     // drains it
-    std::optional<glm::vec3> spawnPosition;
+    std::optional<glm::dvec3> spawnPosition;
+    glm::dvec3 spawnVelocity{0.0};
+    uint8_t spawnRelativeVelocity = 0; // Bits x 1, y 2, z 4.
 
     // Sections needing a remesh after a local block edit (see World::
     // SetBlock/BreakBlockEvent) - checked by MeshingThread ahead of `chunks`
@@ -459,7 +461,7 @@ struct Application {
 
     // Network id of the vehicle or mount we are riding, -1 when on foot.
     // Written by NetworkThread (Set Passengers, Remove Entities, world reset),
-    // read by RenderThread (TickLoop, RideController) and TickThread.
+    // read by RenderThread (TickLoop, RideController) and TickSender.
     std::atomic<int32_t> ridingEntityId{-1};
 
     // Steers the ridden vehicle; owned by main, see RideController.hpp.
@@ -567,9 +569,9 @@ struct Application {
     // moment the app starts, before any chunk has loaded. Must be set only
     // after all of MeshingThread's other writes for this transition, since
     // RenderThread treats seeing it become true as permission to start
-    // reading/writing TickLoop's position state, and TickThread treats it as
+    // reading/writing TickLoop's position state, and TickSender treats it as
     // permission to send PlayC2S::PlayerLoaded and start queueing position
-    // reports (see TickThread's own comment).
+    // reports (see TickSender's own comment).
     std::atomic<bool> worldReady{false};
 
     // See ConnectionPhase. connectionDetail is the human-readable specifics

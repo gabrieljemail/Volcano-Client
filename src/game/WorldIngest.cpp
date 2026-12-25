@@ -15,7 +15,9 @@ WorldIngest::Result WorldIngest::Run(WorldListener& listener, size_t maxChunks)
 {
     std::vector<std::unique_ptr<Chunk>> chunks;
     std::vector<SectionKey> dirtySections;
-    std::optional<glm::vec3> spawnPosition;
+    std::optional<glm::dvec3> spawnPosition;
+    glm::dvec3 spawnVelocity{0.0};
+    uint8_t spawnRelativeVelocity = 0;
     size_t waiting = 0;
     std::vector<std::pair<int, int>> pendingUnloads;
     // For BLOCK_CHANGED, fired once the inbox lock is dropped.
@@ -107,6 +109,8 @@ WorldIngest::Result WorldIngest::Run(WorldListener& listener, size_t maxChunks)
         if (inbox.spawnPosition.has_value())
         {
             spawnPosition = inbox.spawnPosition;
+            spawnVelocity = inbox.spawnVelocity;
+            spawnRelativeVelocity = inbox.spawnRelativeVelocity;
             inbox.spawnPosition.reset();
         }
     }
@@ -128,7 +132,10 @@ WorldIngest::Result WorldIngest::Run(WorldListener& listener, size_t maxChunks)
     }
     if (writesPending) listener.ReleaseReads();
 
-    if (spawnPosition.has_value()) MoveToSpawn(*spawnPosition);
+    if (spawnPosition.has_value())
+    {
+        MoveToSpawn(*spawnPosition, spawnVelocity, spawnRelativeVelocity);
+    }
 
     // Edits go ahead of new chunks, so one near the player isn't stuck behind
     // a backlog.
@@ -171,12 +178,13 @@ WorldIngest::Result WorldIngest::Run(WorldListener& listener, size_t maxChunks)
     return { didWork, waiting };
 }
 
-void WorldIngest::MoveToSpawn(glm::vec3 position)
+void WorldIngest::MoveToSpawn(glm::dvec3 position, glm::dvec3 velocity,
+        uint8_t relativeVelocity)
 {
     if (state->worldReady.load())
     {
         // Every later teleport: the tick owns the simulation state by now.
-        state->tickLoop->QueueTeleport(position);
+        state->tickLoop->QueueTeleport(position, velocity, relativeVelocity);
         return;
     }
 
@@ -186,9 +194,9 @@ void WorldIngest::MoveToSpawn(glm::vec3 position)
     state->tickLoop->SyncToPlayerPosition();
     spawnChunk = std::make_pair(
             static_cast<int>(std::floor(position.x
-                    / static_cast<float>(CHUNK_SIZE_X))),
+                    / static_cast<double>(CHUNK_SIZE_X))),
             static_cast<int>(std::floor(position.z
-                    / static_cast<float>(CHUNK_SIZE_Z))));
+                    / static_cast<double>(CHUNK_SIZE_Z))));
     seenSpawn = true;
 }
 

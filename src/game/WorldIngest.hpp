@@ -55,7 +55,8 @@ private:
     bool seenSpawn = false;
     std::optional<std::pair<int, int>> spawnChunk;
 
-    void MoveToSpawn(glm::vec3 position);
+    void MoveToSpawn(glm::dvec3 position, glm::dvec3 velocity,
+            uint8_t relativeVelocity);
 };
 
 } // namespace Volcano

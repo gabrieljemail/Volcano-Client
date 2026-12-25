@@ -37,11 +37,11 @@ public:
 
     // Fraction (0-1) of a box `height` tall standing at `feet` that is under
     // `kind`, sampled down the box's centre column.
-    float SubmergedFraction(glm::vec3 feet, float height, uint8_t kind = WATER) const
+    float SubmergedFraction(glm::dvec3 feet, float height, uint8_t kind = WATER) const
     {
         constexpr float SHRINK = 0.001f; // Vanilla's box deflation, so touching a surface is not "in" it.
-        float bottom = feet.y + SHRINK;
-        float top = feet.y + height - SHRINK;
+        float bottom = static_cast<float>(feet.y) + SHRINK;
+        float top = static_cast<float>(feet.y) + height - SHRINK;
         int x = static_cast<int>(std::floor(feet.x));
         int z = static_cast<int>(std::floor(feet.z));
 
@@ -58,11 +58,11 @@ public:
     }
 
     // Whether a point (an eye position) is inside `kind`.
-    bool Contains(glm::vec3 point, uint8_t kind = WATER) const
+    bool Contains(glm::dvec3 point, uint8_t kind = WATER) const
     {
         int y = static_cast<int>(std::floor(point.y));
         Cell cell = At(static_cast<int>(std::floor(point.x)), y, static_cast<int>(std::floor(point.z)));
-        return cell.kind == kind && point.y < static_cast<float>(y) + cell.height;
+        return cell.kind == kind && point.y < static_cast<double>(y) + cell.height;
     }
 
 private:

@@ -94,8 +94,29 @@ def jump_delay(packets, scenario):
     return []
 
 
+def vanilla_jump(packets, scenario):
+    """One standing jump follows vanilla's arc to the last decimal."""
+    expected, height, speed = [], 0.0, 0.41999998688697815
+    while height + speed > 0:
+        height += speed
+        expected.append(height)
+        speed = (speed - 0.08) * 0.9800000190734863
+        if abs(speed) < 0.003:
+            speed = 0.0
+    floor = scenario["floor"]
+    seen = [p["y"] - floor for tick in by_tick(packets) for p in tick
+            if "y" in p and p["y"] != floor]
+    if len(seen) != len(expected):
+        return [f"{len(seen)} ticks in the air, vanilla has {len(expected)}"]
+    worst = max(abs(a - b) for a, b in zip(seen, expected))
+    if worst > 1e-9:
+        return [f"off vanilla's arc by up to {worst:.2e} blocks"]
+    return []
+
+
 ALWAYS = [pacing, one_movement_per_tick, input_before_movement]
-NAMED = {"steady_speed": steady_speed, "jump_delay": jump_delay}
+NAMED = {"steady_speed": steady_speed, "jump_delay": jump_delay,
+         "vanilla_jump": vanilla_jump}
 
 
 def run(packets, scenario):
