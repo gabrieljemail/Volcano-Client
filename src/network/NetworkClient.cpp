@@ -150,6 +150,13 @@ void HandleAddResourcePack(PacketReader& reader, Application* state, bool config
             respond(ServerPacks::Result::Declined);
             return;
         }
+        // With nothing to draw or play them (-Headless) there's no reload to wait for.
+        if (state->renderEngine == nullptr) {
+            respond(ServerPacks::Result::Accepted);
+            respond(ServerPacks::Result::Downloaded);
+            respond(ServerPacks::Result::Loaded);
+            return;
+        }
         ServerPacks::Add(state->config->ResolvePath("serverpacks"), offer, respond);
     } catch (const std::exception& e) {
         Log::Warn(std::string("[PACK] Couldn't read Add Resource Pack: ") + e.what());

@@ -134,7 +134,7 @@ void Reload(Application* state)
     });
     progress(0.75f);
 
-    Step("ItemRegistry", [&] { ItemRegistry::Init(textures); });
+    Step("ItemRegistry", [&] { ItemRegistry::Init(&textures); });
 
     // Point everything at the new atlas.
     if (textures.array.layerCount > 0) engine->AttachTextures(textures);

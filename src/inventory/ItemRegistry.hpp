@@ -33,7 +33,7 @@ struct ItemTypeInfo {
 // texture array's name->layer table already built; not thread-safe with
 // itself, but read-only (and thread-safe to call from any thread) after it
 // returns - same contract as BlockRegistry::Init()/EntityRegistry::Init().
-void Init(const TextureManager& textureManager);
+void Init(const TextureManager* textureManager); // Null: no icons.
 
 // Returns the static metadata for a protocol item id, or nullptr if Init()
 // hasn't run, the id is 0 ("air" - ItemStack's own "empty slot" convention,

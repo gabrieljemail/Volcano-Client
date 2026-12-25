@@ -15,11 +15,13 @@ namespace Volcano {
 //   -s,  -SettingsFile path                  Uses this settings file instead of the one next to the executable.
 //   -j,  -AutoJoin     "server:host[:port]"  Connects to a server as soon as the main menu is up.
 //   -r,  -Renderer     Vulkan | Direct3D 11  Picks the graphics backend (same as Graphics.PreferredRenderer).
+//   -h,  -Headless                           No window, GPU or sound; played through volcano-ctl.
 // --stdout and the crash reporter's own flag are handled elsewhere and are skipped here.
 struct LaunchOptions {
     std::vector<std::pair<std::string, std::string>> overrides; // Setting key and its raw text, in order given.
     std::string settingsFile;   // Absolute, or empty for the default.
     std::string autoJoinServer; // "host[:port]", or empty.
+    bool headless = false;
     std::vector<std::string> problems; // Arguments that couldn't be used, for the log.
 
     // `workingDirectory` is where a relative settings file is looked for: the directory the client was launched

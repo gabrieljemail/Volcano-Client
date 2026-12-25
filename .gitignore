@@ -60,6 +60,9 @@ worlds.json
 servers.json
 accounts.json
 crash-report.txt
+volcano-control.txt
+/volcano-ctl
+/volcano-ctl.exe
 
 # Scripts and temporary files.
 /*.sh

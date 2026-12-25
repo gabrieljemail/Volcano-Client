@@ -36,6 +36,7 @@ No launcher is necessary, and you'll be happy to know that your resource packs w
   - `-s` / `-SettingsFile "settings.json"`: use another settings file.
   - `-j` / `-AutoJoin "server:host[:port]"`: connect to a server as soon as the main menu is up.
   - `-r` / `-Renderer Vulkan`: pick the graphics backend (`Vulkan` or `Direct3D 11`).
+  - `-h` / `-Headless` (or `--headless`): no window, GPU or sound. Drive it with `volcano-ctl`, built beside the client: `volcano-ctl connect example.com Name`, `volcano-ctl wait-for loaded`, `volcano-ctl key w down`, `volcano-ctl state`. Run `volcano-ctl` alone for the command list. The game assets must already be downloaded.
 
     `VolcanoClient -o "Graphics.TargetFPS=360" -s "settings.json" -j "server:example.com" -r Vulkan`
 
