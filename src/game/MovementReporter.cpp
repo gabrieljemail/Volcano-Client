@@ -23,15 +23,6 @@ uint8_t MovementFlags(const MovementSample& sample)
 
 } // namespace
 
-void MovementReporter::Reset(const MovementSample& sample)
-{
-    lastSentPosition = sample.position;
-    continuousYaw = std::remainder(-sample.cameraYaw, 360.0f);
-    lastSentYaw = static_cast<float>(continuousYaw);
-    lastSentPitch = -sample.cameraPitch;
-    positionReminder = 0;
-}
-
 void MovementReporter::ReportInput(const MovementSample& sample,
         PacketSink& sink)
 {

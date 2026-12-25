@@ -362,6 +362,13 @@ void TickLoop::QueueTeleport(glm::dvec3 position, glm::dvec3 newVelocity,
     pendingTeleport = Teleport{ position, newVelocity, relativeVelocity };
 }
 
+std::optional<glm::dvec3> TickLoop::QueuedTeleport()
+{
+    std::lock_guard<std::mutex> lock(teleportMutex);
+    if (!pendingTeleport.has_value()) return std::nullopt;
+    return pendingTeleport->position;
+}
+
 void TickLoop::PlayStepSound()
 {
     if (state->blockSounds == nullptr) return;

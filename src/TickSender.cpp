@@ -43,6 +43,20 @@ MovementSample TickSender::Sample() const
     return sample;
 }
 
+// A slot the server chose is echoed back, as vanilla does.
+void TickSender::ReportHeldSlot(Connection& connection)
+{
+    uint8_t slot = 0;
+    {
+        std::lock_guard<std::mutex> lock(state->inventory.mutex);
+        slot = state->inventory.selectedHotbarSlot;
+    }
+    if (state->inventory.reportedHotbarSlot.exchange(slot) == slot) return;
+    PacketWriter writer;
+    writer.WriteShort(static_cast<int16_t>(slot));
+    connection.QueuePacket(PlayC2S::SetHeldItem, writer.Data());
+}
+
 void TickSender::Send()
 {
     std::shared_ptr<Connection> connection = PlayConnection(*state);
@@ -53,14 +67,12 @@ void TickSender::Send()
         SendEmpty(*connection, PlayC2S::PlayerLoaded);
         playerLoadedSent = true;
         Log::Info("Sent Player Loaded.");
-
-        // Compare the first tick against this spawn, not (0,0,0).
-        reporter.Reset(Sample());
     }
 
     // Input and sprint go first, as in vanilla; an anti-cheat would otherwise
     // apply them a tick late. Queued, so they stay after any Attack queued
     // this tick.
+    ReportHeldSlot(*connection);
     MovementSample sample = Sample();
     reporter.ReportInput(sample, *connection);
 
@@ -76,7 +88,10 @@ void TickSender::Send()
 void TickSender::Idle()
 {
     playerLoadedSent = false;
-    reporter.ResetPositionReminder();
+    // Vanilla makes a new player per world, so the first tick in it reports
+    // the spawn position.
+    reporter = MovementReporter{};
+    state->inventory.reportedHotbarSlot.store(0);
 
     constexpr auto INTERVAL = std::chrono::milliseconds(50);
     auto now = std::chrono::steady_clock::now();

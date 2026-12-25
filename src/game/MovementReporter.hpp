@@ -24,11 +24,6 @@ struct MovementSample {
 // told (vanilla's LocalPlayer::sendPosition and friends).
 class MovementReporter {
 public:
-    // The server placed us here: compare later ticks against this.
-    void Reset(const MovementSample& sample);
-
-    void ResetPositionReminder() { positionReminder = 0; }
-
     // Held keys and sprint state. They go before the tick's movement.
     void ReportInput(const MovementSample& sample, PacketSink& sink);
 

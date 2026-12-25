@@ -564,4 +564,7 @@ Idle, walk and sprint pass; that does not clear the two-clock bug, which needs f
 [~] `TickThread` is now `TickSender`, called by `TickLoop` after each step on the same thread, as vanilla does. The two clocks had ticks reporting zero or two steps.
 [~] Positions, velocity, teleports, spawn, movement packets and the ridden vehicle are doubles. GLM converts `dvec3` to `vec3` silently, so check new code on that path by eye. Entity positions are still float.
 [x] Vanilla's jump delay (10 ticks), 0.003 vertical cut-off (was 1.8's 0.005), float-narrowed jump and boat gravity constants; a teleport now replaces velocity.
-[ ] Teleport yaw/pitch from the server are still ignored (vanilla applies them).
+[x] Teleports turn the camera to the server's yaw/pitch; the first tick in a world reports the position.
+[x] Block changes queue behind chunks and wait for theirs, so an update can't be lost.
+[x] A hotbar slot chosen by the server is echoed on the next tick.
+[~] `tools/harness/sonar.py` runs Sonar's anti-bot check (Velocity 4.1.0, Sonar 2.1.55). Gravity and landing pass; no verdict yet, the check stalls before the boat stage.

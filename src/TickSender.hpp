@@ -34,6 +34,7 @@ private:
     std::chrono::steady_clock::time_point nextIdleTick;
 
     MovementSample Sample() const;
+    void ReportHeldSlot(Connection& connection);
 };
 
 } // namespace Volcano

@@ -1404,9 +1404,9 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         ~PlayTapScope() { PacketEvents::SetPlayActive(false); }
     } playTapScope;
 
-    // Chunk, light and unload packets are parsed on their own thread. Decoding a chunk's palettes is real work, and
+    // Chunk, light, block change and unload packets are parsed on their own thread. Decoding a chunk's palettes is real work, and
     // done here it held up every packet behind it: damage, entity movement and keep-alives arrived in bursts after
-    // each chunk. One thread and one queue keep these three in the order they came, so an unload can't pass the chunk
+    // each chunk. One thread and one queue keep them in the order they came, so an unload can't pass the chunk
     // it unloads.
     struct BulkPacket
     {
@@ -1449,6 +1449,47 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     state->networkInbox.chunks.push(std::move(chunk));
                 } catch (const std::exception& e) {
                     Log::Error(std::string("[NET] Failed to parse chunk data packet: ") + e.what());
+                }
+            } else if (packet.packetId == PlayS2C::BlockUpdate) {
+                try {
+                    int32_t worldX, worldY, worldZ;
+                    reader.ReadPosition(worldX, worldY, worldZ);
+                    int32_t stateId = reader.ReadVarInt();
+
+                    PendingBlockEdit edit;
+                    edit.position = glm::ivec3(worldX, worldY, worldZ);
+                    edit.block = BlockRegistry::ResolveStateId(stateId);
+
+                    std::lock_guard lock(state->networkInbox.mutex);
+                    state->networkInbox.pendingBlockEdits.push_back(edit);
+                } catch (const std::exception& e) {
+                    Log::Error(std::string("[NET] Failed to parse block update packet: ") + e.what());
+                }
+            } else if (packet.packetId == PlayS2C::MultiBlockChange) {
+                try {
+                    int64_t packed = reader.ReadLong();
+                    int32_t sectionX = static_cast<int32_t>(packed >> 42);
+                    int32_t sectionZ = static_cast<int32_t>((packed << 22) >> 42);
+                    int32_t sectionY = static_cast<int32_t>((packed << 44) >> 44);
+
+                    int32_t count = reader.ReadVarInt();
+                    std::vector<PendingBlockEdit> edits;
+                    edits.reserve(static_cast<size_t>(std::max(count, 0)));
+                    for (int32_t i = 0; i < count; i++) {
+                        int64_t record = static_cast<int64_t>(reader.ReadVarLong());
+                        PendingBlockEdit edit;
+                        edit.position = glm::ivec3(
+                            sectionX * 16 + static_cast<int32_t>((record >> 8) & 15),
+                            sectionY * 16 + static_cast<int32_t>(record & 15),
+                            sectionZ * 16 + static_cast<int32_t>((record >> 4) & 15));
+                        edit.block = BlockRegistry::ResolveStateId(static_cast<int32_t>(record >> 12));
+                        edits.push_back(edit);
+                    }
+
+                    std::lock_guard lock(state->networkInbox.mutex);
+                    for (const PendingBlockEdit& edit : edits) state->networkInbox.pendingBlockEdits.push_back(edit);
+                } catch (const std::exception& e) {
+                    Log::Error(std::string("[NET] Failed to parse multi block change packet: ") + e.what());
                 }
             } else if (packet.packetId == PlayS2C::UnloadChunk) {
                 try {
@@ -2164,6 +2205,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             double deltaX = 0.0, deltaY = 0.0, deltaZ = 0.0;
             float syncYaw = 0.0f, syncPitch = 0.0f;
             int32_t relativeFlags = 0;
+            bool hasRotation = false;
             try {
                 deltaX = reader.ReadDouble();
                 deltaY = reader.ReadDouble();
@@ -2171,16 +2213,45 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 syncYaw = reader.ReadFloat();
                 syncPitch = reader.ReadFloat();
                 relativeFlags = reader.ReadInt();
+                hasRotation = true;
             } catch (const std::exception&) {
                 // Shorter packet than expected: treat everything as absolute.
             }
 
+            // Relative to the newest position, which may still be waiting to be
+            // applied (two teleports in a row, or during loading).
             glm::dvec3 clientPosition = state->player ? state->player->GetPosition() : glm::dvec3(0.0);
+            if (state->worldReady.load())
+            {
+                clientPosition = state->tickLoop->QueuedTeleport().value_or(clientPosition);
+            }
+            else
+            {
+                std::lock_guard lock(state->networkInbox.mutex);
+                clientPosition = state->networkInbox.spawnPosition.value_or(clientPosition);
+            }
             double serverX = x, serverY = y, serverZ = z;
             if (relativeFlags & 0x1) x += clientPosition.x;
             if (relativeFlags & 0x2) y += clientPosition.y;
             if (relativeFlags & 0x4) z += clientPosition.z;
             double offX = x - clientPosition.x, offY = y - clientPosition.y, offZ = z - clientPosition.z;
+
+            // Server angles are vanilla's; the camera's run the other way.
+            float yaw = 0.0f, pitch = 0.0f;
+            if (state->player)
+            {
+                Camera& camera = state->player->camera;
+                yaw = std::remainder(-camera.GetYaw(), 360.0f);
+                pitch = -camera.GetPitch();
+                if (hasRotation)
+                {
+                    yaw = relativeFlags & 0x8 ? yaw + syncYaw : syncYaw;
+                    pitch = relativeFlags & 0x10 ? pitch + syncPitch
+                            : syncPitch;
+                    pitch = std::clamp(pitch, -90.0f, 90.0f);
+                    camera.SetRotation(-yaw, -pitch);
+                }
+            }
 
             // In a world, the tick takes the teleport before the reply goes
             // out, so no tick can report the old position after it.
@@ -2209,8 +2280,6 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             // onGround=false: right after a teleport, TickLoop hasn't run a
             // fixed step from the new position yet, so there's no real
             // grounded state to report
-            float yaw = state->player ? std::remainder(-state->player->camera.GetYaw(), 360.0f) : 0.0f;
-            float pitch = state->player ? -state->player->camera.GetPitch() : 0.0f;
             SendPlayerPosition(glm::dvec3(x, y, z), yaw, pitch, false);
 
             {
@@ -2222,8 +2291,6 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     << " velocity (" << deltaX << ", " << deltaY << ", " << deltaZ << ")"
                     << " relative flags 0x" << std::hex << relativeFlags;
                 Log::Info(oss.str());
-                (void)syncYaw;
-                (void)syncPitch;
             }
             continue;
         }
@@ -2239,31 +2306,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         }
 
         if (packetId == PlayS2C::MultiBlockChange) {
-            try {
-                int64_t packed = reader.ReadLong();
-                int32_t sectionX = static_cast<int32_t>(packed >> 42);
-                int32_t sectionZ = static_cast<int32_t>((packed << 22) >> 42);
-                int32_t sectionY = static_cast<int32_t>((packed << 44) >> 44);
-
-                int32_t count = reader.ReadVarInt();
-                std::vector<PendingBlockEdit> edits;
-                edits.reserve(static_cast<size_t>(std::max(count, 0)));
-                for (int32_t i = 0; i < count; i++) {
-                    int64_t record = static_cast<int64_t>(reader.ReadVarLong());
-                    PendingBlockEdit edit;
-                    edit.position = glm::ivec3(
-                        sectionX * 16 + static_cast<int32_t>((record >> 8) & 15),
-                        sectionY * 16 + static_cast<int32_t>(record & 15),
-                        sectionZ * 16 + static_cast<int32_t>((record >> 4) & 15));
-                    edit.block = BlockRegistry::ResolveStateId(static_cast<int32_t>(record >> 12));
-                    edits.push_back(edit);
-                }
-
-                std::lock_guard lock(state->networkInbox.mutex);
-                for (const PendingBlockEdit& edit : edits) state->networkInbox.pendingBlockEdits.push_back(edit);
-            } catch (const std::exception& e) {
-                Log::Error(std::string("[NET] Failed to parse multi block change packet: ") + e.what());
-            }
+            queueBulk(packetId, payload); // Can't pass the chunk it edits.
             continue;
         }
 
@@ -2355,20 +2398,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         }
 
         if (packetId == PlayS2C::BlockUpdate) {
-            try {
-                int32_t worldX, worldY, worldZ;
-                reader.ReadPosition(worldX, worldY, worldZ);
-                int32_t stateId = reader.ReadVarInt();
-
-                PendingBlockEdit edit;
-                edit.position = glm::ivec3(worldX, worldY, worldZ);
-                edit.block = BlockRegistry::ResolveStateId(stateId);
-
-                std::lock_guard lock(state->networkInbox.mutex);
-                state->networkInbox.pendingBlockEdits.push_back(edit);
-            } catch (const std::exception& e) {
-                Log::Error(std::string("[NET] Failed to parse block update packet: ") + e.what());
-            }
+            queueBulk(packetId, payload); // Can't pass the chunk it edits.
             continue;
         }
 
@@ -3366,6 +3396,7 @@ void SendHeldItemSlot(Application* state, uint8_t slot)
         PacketWriter writer;
         writer.WriteShort(static_cast<int16_t>(slot));
         connection->QueuePacket(PlayC2S::SetHeldItem, writer.Data());
+        state->inventory.reportedHotbarSlot.store(slot);
     } catch (const std::exception& e) {
         Log::Error(std::string("[NET] Failed to send held item slot: ") + e.what());
     }

@@ -13,3 +13,8 @@ are left in `harness-out/`. A scenario is a JSON file in `scenarios/`: server
 commands to set it up, a tick-indexed input script and the extra checks to run.
 The checks only cover things a vanilla client never does; comparing against a
 recorded vanilla run is not done yet.
+
+## Anti-bot check
+
+`sonar.py` takes the same jars plus `--velocity-jar` and `--sonar-jar`, and
+puts the client through Sonar's verification. It does not pass yet.

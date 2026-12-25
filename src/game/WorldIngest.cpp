@@ -5,8 +5,10 @@
 #include "renderer/terrain/models/World.hpp"
 #include <chrono>
 #include <cmath>
+#include <deque>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <vector>
 
 namespace Volcano {
@@ -38,11 +40,31 @@ WorldIngest::Result WorldIngest::Run(WorldListener& listener, size_t maxChunks)
         std::lock_guard<std::mutex> lock(state->networkInbox.mutex);
         NetworkInbox& inbox = state->networkInbox;
 
+        // An edit for a chunk that is still queued waits for it.
+        std::set<std::pair<int, int>> queuedChunks;
+        if (writesPending && !inbox.pendingBlockEdits.empty())
+        {
+            for (size_t i = 0, n = inbox.chunks.size(); i < n; i++)
+            {
+                std::unique_ptr<Chunk> chunk = std::move(inbox.chunks.front());
+                inbox.chunks.pop();
+                queuedChunks.emplace(chunk->getX(), chunk->getZ());
+                inbox.chunks.push(std::move(chunk));
+            }
+        }
+        std::deque<PendingBlockEdit> waitingEdits;
+
         // Each edit turns into more dirty sections, like a local edit does.
         while (writesPending && !inbox.pendingBlockEdits.empty())
         {
             PendingBlockEdit edit = inbox.pendingBlockEdits.front();
             inbox.pendingBlockEdits.pop_front();
+            if (queuedChunks.contains({ edit.position.x >> 4,
+                    edit.position.z >> 4 }))
+            {
+                waitingEdits.push_back(edit);
+                continue;
+            }
             Block oldBlock = state->world->GetBlock(edit.position.x,
                     edit.position.y, edit.position.z);
             if (state->modLoader != nullptr
@@ -63,6 +85,11 @@ WorldIngest::Result WorldIngest::Run(WorldListener& listener, size_t maxChunks)
                     inbox.dirtySections.push_back(key);
                 }
             }
+        }
+
+        for (const PendingBlockEdit& edit : waitingEdits)
+        {
+            inbox.pendingBlockEdits.push_back(edit);
         }
 
         size_t lightUpdates = writesPending

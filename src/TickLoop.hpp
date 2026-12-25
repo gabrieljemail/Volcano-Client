@@ -116,6 +116,9 @@ public:
     void QueueTeleport(glm::dvec3 position, glm::dvec3 newVelocity = glm::dvec3(0.0),
             uint8_t relativeVelocity = 0);
 
+    // Where a queued teleport will put the player, if one is waiting.
+    std::optional<glm::dvec3> QueuedTeleport();
+
 private:
     Application* state;
     TickSender sender;
