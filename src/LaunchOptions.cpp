@@ -14,7 +14,7 @@ std::string Lower(std::string text)
     return text;
 }
 
-enum class Option { None, Override, SettingsFile, AutoJoin, Renderer };
+enum class Option { None, Override, SettingsFile, AutoJoin, Renderer, Headless };
 
 Option Identify(const std::string& name)
 {
@@ -22,6 +22,7 @@ Option Identify(const std::string& name)
     if (name == "s" || name == "settingsfile" || name == "settings") return Option::SettingsFile;
     if (name == "j" || name == "autojoin" || name == "join") return Option::AutoJoin;
     if (name == "r" || name == "renderer") return Option::Renderer;
+    if (name == "h" || name == "headless") return Option::Headless;
     return Option::None;
 }
 
@@ -59,6 +60,12 @@ LaunchOptions LaunchOptions::Parse(int argc, char** argv, const std::string& wor
         if (option == Option::None)
         {
             if (name != "stdout") options.problems.push_back("Ignored unknown option \"" + argument + "\".");
+            continue;
+        }
+
+        if (option == Option::Headless) // Takes no value.
+        {
+            options.headless = true;
             continue;
         }
 
@@ -123,6 +130,7 @@ LaunchOptions LaunchOptions::Parse(int argc, char** argv, const std::string& wor
             options.overrides.emplace_back("Graphics.PreferredRenderer", renderer);
             break;
         }
+        case Option::Headless:
         case Option::None:
             break;
         }

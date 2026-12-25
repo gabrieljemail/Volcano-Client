@@ -21,7 +21,7 @@ std::unordered_map<int32_t, ItemTypeInfo> g_itemsById;
 
 // Split out so the public Init() below can wrap it in a catch-all - a
 // single malformed item entry must never be able to crash the whole app.
-void InitImpl(const TextureManager& textureManager) {
+void InitImpl(const TextureManager* textureManager) {
     g_itemsById.clear();
 
     Log::Info("ItemRegistry: reading " + ITEMS_JSON_PATH);
@@ -68,9 +68,9 @@ void InitImpl(const TextureManager& textureManager) {
             // texture file, ...) - GetLayerIndex() already logs that case,
             // hasTexture just lets a caller skip drawing an icon instead of
             // drawing whatever GetLayerIndex()'s own fallback layer 0 is.
-            info.hasTexture = textureManager.HasLayer(info.name);
+            info.hasTexture = textureManager != nullptr && textureManager->HasLayer(info.name);
             if (info.hasTexture) {
-                info.textureLayer = textureManager.GetLayerIndex(info.name);
+                info.textureLayer = textureManager->GetLayerIndex(info.name);
                 resolvedIcons++;
             }
 
@@ -105,7 +105,7 @@ void InitImpl(const TextureManager& textureManager) {
 
 } // namespace
 
-void Init(const TextureManager& textureManager) {
+void Init(const TextureManager* textureManager) {
     try {
         InitImpl(textureManager);
     } catch (const std::exception& e) {

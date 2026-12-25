@@ -23,6 +23,7 @@ import Volcano;
 #include "renderer/gui/screens/ServerSwitchScreen.hpp"
 #include "ModLoader.hpp"
 #include "InputHandler.hpp"
+#include "headless/HeadlessClient.hpp"
 #include "Logger.hpp"
 #include "resources/BaseAssets.hpp"
 #include "resources/ResourceManager.hpp"
@@ -116,6 +117,12 @@ int main(int argc, char** argv)
     Volcano::LaunchOptions launchOptions = Volcano::LaunchOptions::Parse(argc, argv, launchDirectory);
     for (const std::string& problem : launchOptions.problems) Volcano::Log::Error("[ARGS] " + problem);
 
+    if (launchOptions.headless && !standardOut)
+    {
+        Volcano::Platform::OS::AttachParentConsole();
+        Volcano::Log::EnableStandardOut();
+    }
+
     if (standardOut)
     {
         // Cool terminal effects.
@@ -136,6 +143,13 @@ int main(int argc, char** argv)
     Volcano::MSAccountManager accountManager(state.config);
     accountManager.Load();
     state.accountManager = &accountManager;
+
+    if (launchOptions.headless)
+    {
+        int code = Volcano::RunHeadless(state, launchOptions.autoJoinServer);
+        Volcano::Log::Shutdown();
+        return code;
+    }
     Volcano::SkinFetcher skinFetcher(state.config);
     state.skinFetcher = &skinFetcher;
 
@@ -346,7 +360,7 @@ int main(int argc, char** argv)
 
     // Resolves item icon texture layers against the array textureManager
     // just built
-    Volcano::ItemRegistry::Init(textureManager);
+    Volcano::ItemRegistry::Init(&textureManager);
     Volcano::SplashScreen::SetProgress(0.88f);
 
     // Point the world passes at the texture array, and start the ImGui

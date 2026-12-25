@@ -536,6 +536,16 @@ if(WIN32 AND NOT VOLCANO_DEBUG_CHECKS)
     endif()
 endif()
 
+# volcano-ctl drives a client started with -Headless.
+add_executable(volcano-ctl tools/volcano_ctl.cpp)
+target_include_directories(volcano-ctl SYSTEM PRIVATE ${VOLCANO_DEP_INCLUDES})
+if(WIN32)
+    target_link_libraries(volcano-ctl PRIVATE Ws2_32)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(volcano-ctl PRIVATE Threads::Threads)
+endif()
+
 # =============================================================================
 # 4b. volcano_core - the engine as a library, for programs other than the client (VC Editor)
 # =============================================================================
