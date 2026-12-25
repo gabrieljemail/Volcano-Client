@@ -17,4 +17,5 @@ recorded vanilla run is not done yet.
 ## Anti-bot check
 
 `sonar.py` takes the same jars plus `--velocity-jar` and `--sonar-jar`, and
-puts the client through Sonar's verification. It does not pass yet.
+puts the client through Sonar's verification (gravity, landing, boat and
+minecart).

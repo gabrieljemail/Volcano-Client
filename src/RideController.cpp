@@ -67,7 +67,7 @@ bool RideController::HoldsSteeringItem() const
 
 void RideController::Begin(const Entity& vehicle)
 {
-    activeId = static_cast<int32_t>(vehicle.id);
+    activeId = static_cast<int64_t>(vehicle.id);
     kind = EntitySeat::KindOf(vehicle);
     position = vehicle.position;
     velocity = glm::vec3(0.0f);
@@ -100,7 +100,7 @@ void RideController::Release()
 RideController::Result RideController::Step(const Input& input)
 {
     Result result;
-    int32_t id = state->ridingEntityId.load();
+    int64_t id = state->ridingEntityId.load();
     if (id < 0)
     {
         if (activeId >= 0) Release();
@@ -121,7 +121,11 @@ RideController::Result RideController::Step(const Input& input)
         Entity* vehicle = state->FindEntity(static_cast<uint32_t>(id));
         if (vehicle == nullptr) return result;
 
-        if (id != activeId) Begin(*vehicle);
+        // A server may give a new vehicle the id of one it just removed.
+        if (id != activeId || kind != EntitySeat::KindOf(*vehicle))
+        {
+            Begin(*vehicle);
+        }
         halfWidth = vehicle->boundingBox.x * 0.5f;
         height = vehicle->boundingBox.y;
         movementSpeed = vehicle->movementSpeed;

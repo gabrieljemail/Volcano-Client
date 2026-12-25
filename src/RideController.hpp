@@ -66,7 +66,7 @@ private:
 
     // RenderThread-only simulation state. yawDeg is Minecraft's yaw (the
     // camera's, negated); Entity::yaw radians equals -radians(yawDeg).
-    int32_t activeId = -1;
+    int64_t activeId = -1;
     EntitySeat::Kind kind = EntitySeat::Kind::None;
     bool controlled = false;
     glm::dvec3 position{0.0};

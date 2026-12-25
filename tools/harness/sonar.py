@@ -81,11 +81,11 @@ def main():
             "".join(f"{p}\n" for p in recorder.take()))
         text = log.read_text(errors="replace")
         verdict = [line for line in text.splitlines()
-                   if re.search(r"has (passed|failed)|failed the|passed the",
+                   if re.search(r"has been verified|has failed|failed the",
                                 line)]
         print("\n".join(verdict) or "Sonar gave no verdict")
         print(f"client saw: {reason or 'still connected'}")
-        passed = any("passed" in line for line in verdict)
+        passed = any("verified successfully" in line for line in verdict)
         print("ok" if passed else "FAIL")
         return 0 if passed else 1
     finally:

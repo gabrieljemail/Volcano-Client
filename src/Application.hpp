@@ -462,7 +462,8 @@ struct Application {
     // Network id of the vehicle or mount we are riding, -1 when on foot.
     // Written by NetworkThread (Set Passengers, Remove Entities, world reset),
     // read by RenderThread (TickLoop, RideController) and TickSender.
-    std::atomic<int32_t> ridingEntityId{-1};
+    std::atomic<int64_t> ridingEntityId{-1}; // An entity id is any 32 bits.
+    static_assert(std::atomic<int64_t>::is_always_lock_free);
 
     // Steers the ridden vehicle; owned by main, see RideController.hpp.
     RideController* rideController = nullptr;

@@ -270,7 +270,20 @@ bool Connection::WaitForReadable(std::chrono::milliseconds timeout)
         ctx.run_one();
     }
 
-    return dataReady;
+    return dataReady && HasIncoming();
+}
+
+// A readiness wake can be stale. Reading then would block this thread, and
+// with it every queued packet, until the server next spoke.
+bool Connection::HasIncoming()
+{
+    uint8_t byte = 0;
+    asio::error_code ec;
+    socket.non_blocking(true);
+    socket.receive(asio::buffer(&byte, 1), asio::socket_base::message_peek, ec);
+    socket.non_blocking(false);
+    // A closed or broken socket counts: the read reports it.
+    return ec != asio::error::would_block && ec != asio::error::try_again;
 }
 
 int32_t Connection::ReadPacketRaw(std::vector<uint8_t>& outPayload)

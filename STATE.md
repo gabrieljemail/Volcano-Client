@@ -567,4 +567,6 @@ Idle, walk and sprint pass; that does not clear the two-clock bug, which needs f
 [x] Teleports turn the camera to the server's yaw/pitch; the first tick in a world reports the position.
 [x] Block changes queue behind chunks and wait for theirs, so an update can't be lost.
 [x] A hotbar slot chosen by the server is echoed on the next tick.
-[~] `tools/harness/sonar.py` runs Sonar's anti-bot check (Velocity 4.1.0, Sonar 2.1.55). Gravity and landing pass; no verdict yet, the check stalls before the boat stage.
+[x] `tools/harness/sonar.py`: the headless client passes Sonar 2.1.55 (Velocity 4.1.0), 8 runs of 8.
+[x] `WaitForReadable` could return on a stale wake, leaving the network thread blocked in a read with every queued packet unsent until the server spoke. It now peeks first. Possible cause of the Grim Timer flags; not confirmed on a live server.
+[x] Vehicle ids with the top bit set counted as "not riding"; a reused vehicle id kept the old vehicle's kind.

@@ -570,7 +570,7 @@ bool EntityTraceNearEnabled(Application* state)
 // Caller holds entitiesMutex.
 void UnlinkRider(Application* state, uint32_t id)
 {
-    if (state->ridingEntityId.load() == static_cast<int32_t>(id)) state->ridingEntityId.store(-1);
+    if (state->ridingEntityId.load() == static_cast<int64_t>(id)) state->ridingEntityId.store(-1);
 
     Entity* entity = state->FindEntity(id);
     if (entity == nullptr) return;
@@ -2650,11 +2650,11 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         if (Entity* passenger = state->FindEntity(oldId)) passenger->vehicleId = -1;
                     }
                 }
-                if (state->ridingEntityId.load() == static_cast<int32_t>(vehicleId)) state->ridingEntityId.store(-1);
+                if (state->ridingEntityId.load() == static_cast<int64_t>(vehicleId)) state->ridingEntityId.store(-1);
 
                 for (uint32_t riderId : riders) {
                     if (riderId == localId) {
-                        state->ridingEntityId.store(static_cast<int32_t>(vehicleId));
+                        state->ridingEntityId.store(static_cast<int64_t>(vehicleId));
                     } else if (Entity* passenger = state->FindEntity(riderId)) {
                         passenger->vehicleId = static_cast<int32_t>(vehicleId);
                     }
@@ -2785,6 +2785,14 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 uint8_t animation = reader.ReadByte();
 
                 constexpr uint8_t SWING_MAIN_HAND = 0, SWING_OFF_HAND = 3, CRITICAL_HIT = 4, MAGIC_CRITICAL_HIT = 5;
+                // A swing the server plays on us is swung back, as vanilla does.
+                if (static_cast<int32_t>(entityId) == state->localEntityId.load()
+                        && (animation == SWING_MAIN_HAND || animation == SWING_OFF_HAND))
+                {
+                    SendSwing(state, animation == SWING_OFF_HAND ? 1 : 0);
+                    continue;
+                }
+
                 std::lock_guard lock(state->entitiesMutex);
                 if (Entity* entity = state->FindEntity(entityId)) {
                     auto now = std::chrono::steady_clock::now();
