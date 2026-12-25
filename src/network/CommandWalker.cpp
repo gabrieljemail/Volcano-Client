@@ -247,11 +247,11 @@ std::vector<CommandUsagePart> MatchedUsage(const CommandAnalysis& analysis)
 
 } // namespace
 
-// A multi-word argument (a position) takes all its words; a greedy string takes the rest.
+// A multi-word argument (a position) takes all its words; a greedy string or a message takes the rest.
 CommandWalker::Match CommandWalker::TryArgument(const CommandNode& node, int32_t index, const std::string& input, size_t start) const
 {
     Match match;
-    if (node.parser == CommandParser::String && node.stringMode == 2)
+    if (node.parser == CommandParser::Message || (node.parser == CommandParser::String && node.stringMode == 2))
     {
         match.node = index;
         match.end = input.size();
@@ -304,6 +304,58 @@ CommandWalker::Match CommandWalker::Choose(const std::vector<int32_t>& options, 
         if (match.node >= 0 || match.incomplete) return match;
     }
     return Match{};
+}
+
+std::vector<SignableArgument> CommandWalker::SignableArguments(const std::string& input) const
+{
+    std::vector<SignableArgument> found;
+    if (tree) FindSignable(tree->Root(), input, 0, true, found);
+    return found;
+}
+
+// Follows the first way through the tree that takes the whole input, with one space between words, as Brigadier does.
+bool CommandWalker::FindSignable(const CommandNode& from, const std::string& input, size_t start, bool signable,
+    std::vector<SignableArgument>& found) const
+{
+    const size_t wordEnd = std::min(input.find(' ', start), input.size());
+    std::vector<int32_t> options;
+    for (int32_t index : tree->Next(from))
+    {
+        const CommandNode& node = *tree->Node(index);
+        if (node.type == CommandNode::Type::Argument) options.push_back(index);
+        else if (input.compare(start, wordEnd - start, node.name) == 0)
+        {
+            options = { index }; // A literal that is the word hides the arguments.
+            break;
+        }
+    }
+
+    for (int32_t index : options)
+    {
+        const CommandNode& node = *tree->Node(index);
+        const bool argument = node.type == CommandNode::Type::Argument;
+        size_t end = wordEnd;
+        if (argument)
+        {
+            Match match = TryArgument(node, index, input, start);
+            if (match.node < 0) continue;
+            end = match.end;
+        }
+
+        const size_t before = found.size();
+        if (signable && argument && node.parser == CommandParser::Message)
+        {
+            found.push_back({ node.name, input.substr(start, end - start) });
+        }
+        if (end >= input.size()) return true;
+        if (input[end] == ' ' && input.size() - end >= 2)
+        {
+            const bool toRoot = node.redirect >= 0 && tree->Node(node.redirect) == &tree->Root();
+            if (FindSignable(node, input, end + 1, signable && !toRoot, found)) return true;
+        }
+        found.resize(before);
+    }
+    return false;
 }
 
 bool CommandWalker::CouldFit(const std::vector<int32_t>& options, const std::string& word) const

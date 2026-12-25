@@ -8,6 +8,7 @@
 #include "../inventory/ItemRegistry.hpp"
 #include "../renderer/entity/models/EntityRegistry.hpp"
 #include "../TickLoop.hpp"
+#include "../renderer/gui/hud/PvpTracker.hpp"
 #include "../audio/BlockSounds.hpp"
 #include "CombatSounds.hpp"
 #include "events/AttackEvent.hpp"
@@ -585,6 +586,7 @@ void InteractionManager::AttackEntity(uint32_t entityId)
     lastAttackType = ClassifyAttack(GetAttackStrengthScale(0.5f), movement, targetIsLiving);
 
     SendAttack(state, entityId);
+    if (state->pvpTracker != nullptr) state->pvpTracker->OnAttack(static_cast<int32_t>(entityId), targetedEntityDistance);
 
     // The part of a hit vanilla applies to the attacker on the client
     // (Player.causeExtraKnockback): any knockback
@@ -970,6 +972,7 @@ void InteractionManager::RaycastSelection()
     if (entityHit && (!blockHit || entityHit->distance < blockHit->distance))
     {
         targetedEntityId = entityHit->entityId;
+        targetedEntityDistance = entityHit->distance;
     }
     else if (blockHit)
     {

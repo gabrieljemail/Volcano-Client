@@ -118,7 +118,7 @@ bool CloudScene::Plan(const Engine::SceneView& scene, Config* config, Draw& out)
 
     out.push.mvp = scene.proj * glm::mat4(glm::mat3(scene.view)) * glm::translate(glm::mat4(1.0f), offset);
     out.push.color = glm::vec4(color, 0.8f);
-    out.push.offset = glm::vec4(offset, RADIUS_CELLS * CELL_SIZE);
+    out.push.offset = glm::vec4(offset, std::min(RADIUS_CELLS * CELL_SIZE, scene.cloudFogEnd));
     return true;
 }
 

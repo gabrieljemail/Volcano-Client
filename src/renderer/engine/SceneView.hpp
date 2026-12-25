@@ -2,8 +2,12 @@
 #ifndef VOLCANO_ENGINE_SCENE_VIEW_H
 #define VOLCANO_ENGINE_SCENE_VIEW_H
 
+#include <algorithm>
+#include <cmath>
 #include <glm/glm.hpp>
+#include "../misc/DynamicLight.hpp"
 #include "../models/Mesh.hpp"
+#include "ScreenOverlays.hpp"
 
 namespace Volcano::Engine {
 
@@ -48,6 +52,22 @@ struct SceneView {
     float fogStart = 0.0f;
     float fogEnd = 0.0f;
 
+    // Fog of what the camera is in and of status effects (see SceneFog), linear over the straight distance; it adds
+    // to the render distance's fog above. skyColor is already its color. skyHidden leaves only that color behind.
+    float mediumFogStart = 1.0e6f;
+    float mediumFogEnd = 1.0e6f + 1.0f;
+    float cloudFogEnd = 1.0e6f;
+    bool skyHidden = false;
+
+    // Night vision (0-1) and the light the Darkness effect takes away (0-1).
+    float nightVision = 0.0f;
+    float darknessPulse = 0.0f;
+
+    // Held, dropped and burning light sources near the camera (see DynamicLightScene).
+    DynamicLightSet dynamicLights;
+
+    ScreenOverlays overlays;
+
     // Vanilla's per-face diffuse shading (Graphics.Shading.*), forwarded
     // into CameraUBO
     float shadeTop = 1.0f;
@@ -81,6 +101,25 @@ struct SceneView {
     // call per list instead of a draw per section. Ignored (per-section draws)
     // where the device or shader pack can't do it
     bool indirectDraw = true;
+
+    // How much of the fog's color covers a point, 0-1: the shaders' FogFactor for passes that fog on the CPU.
+    float FogAt(const glm::vec3& cameraRelative) const
+    {
+        // The parentheses keep windows.h's max macro out.
+        float cylinder = (std::max)(glm::length(glm::vec2(cameraRelative.x, cameraRelative.z)), std::abs(cameraRelative.y));
+        float distance = (cylinder - fogStart) / (std::max)(fogEnd - fogStart, 0.001f);
+        float medium = (glm::length(cameraRelative) - mediumFogStart) / (std::max)(mediumFogEnd - mediumFogStart, 0.001f);
+        return std::clamp((std::max)(distance, medium), 0.0f, 1.0f);
+    }
+
+    // Night vision and darkness on a light level, before the brightness setting: the shaders' EffectLight.
+    float EffectLight(float light) const
+    {
+        return std::clamp(light + (std::max)(nightVision * NIGHT_VISION_LIGHT - AMBIENT_LIGHT, 0.0f) - darknessPulse, 0.0f, 1.0f);
+    }
+
+    static constexpr float NIGHT_VISION_LIGHT = 0.6f; // Vanilla's night vision color, 0x999999.
+    static constexpr float AMBIENT_LIGHT = 0.05f;     // The floor the light curve already has.
 };
 
 } // namespace Volcano::Engine

@@ -18,6 +18,8 @@ namespace Volcano {
 struct Application;
 struct ItemStack;
 struct Entity;
+class TextureManager;
+namespace Engine { struct SceneView; }
 
 // The backend-independent half of entity rendering: which entities are drawn
 // this frame, where, in what pose and with which model, skin and armor -
@@ -83,6 +85,7 @@ struct MobModel {
     // Armor meshes fitted to this body (same parts, same pivots), or null for a mob that wears none.
     const MeshBase* armorOuter = nullptr; // Helmet, chestplate, boots.
     const MeshBase* armorInner = nullptr; // Leggings.
+    const MeshBase* wings = nullptr; // Worn elytra; null for a mob that shows none.
     int pitchMode = 0; // 1: the entity's look pitch tilts the body (nose down positive); -1: a projectile, pitch up positive.
 };
 
@@ -105,6 +108,7 @@ struct HumanoidDraw {
     bool hideHead = false; // First-person body view: the camera sits inside the head.
     float deathRoll = 0.0f; // Radians the body has tipped over; 0 while alive.
     float pitch = 0.0f;     // Radians the whole body tilts nose down.
+    bool onFire = false;    // Lit by its own flames.
     const SkinBase* skin = nullptr; // A player's own skin, for every layer; null uses the model's.
 };
 
@@ -178,13 +182,16 @@ void CollectHeldItems(const Frame& frame, std::vector<HeldItemDraw>& out);
 struct WorldItemDraw {
     std::string item; // Registry name.
     glm::mat4 placement;
+    float darkness = 0.0f; // Light to take away, 0 to 1.
+    bool glint = false;
 };
 
-// The item entities within range (and, with Graphics.EntityOcclusionCulling,
-// not hidden behind terrain), each placed in the world. `time` is the scene
-// time driving the spin and bob. Call once per rendered frame.
-void CollectWorldItems(Application* state, const glm::mat4& view, const glm::vec3& cameraPosition,
-    float time, std::vector<WorldItemDraw>& out);
+// The item entities in view and range (and, with Graphics.EntityOcclusionCulling,
+// not hidden behind terrain), each placed in the world: one draw per copy a stack
+// shows, and the items flying to whoever picked them up. See DroppedItems.cpp.
+// Call once per rendered frame.
+void CollectWorldItems(Application* state, const Engine::SceneView& scene, const TextureManager* textures,
+    std::vector<WorldItemDraw>& out);
 
 // ---- Shared helpers (also used by backend-specific code) -----------------
 
@@ -196,8 +203,9 @@ bool SphereInFrustum(const std::array<glm::vec4, 4>& planes, const glm::vec3& ce
 // Call under entitiesMutex.
 glm::vec3 RenderPositionOf(Application* state, const Entity& entity, std::chrono::steady_clock::time_point now);
 
-// The chunk light at a point on an entity, packed sky * 16 + block for TexturedInstance.
-float EntityLight(Application* state, const glm::vec3& feet);
+// The chunk light at a point on an entity, packed sky * 16 + block for TexturedInstance. A burning entity has full
+// block light, as in vanilla.
+float EntityLight(Application* state, const glm::vec3& feet, bool onFire = false);
 
 // Vanilla's (rotation, offset) in model space -> this renderer's world-local space.
 glm::vec3 ToWorldRotation(glm::vec3 vanilla);

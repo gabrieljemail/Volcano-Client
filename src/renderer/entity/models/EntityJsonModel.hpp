@@ -42,6 +42,7 @@ struct ModelDef {
     float textureWidth = 64.0f;
     float textureHeight = 64.0f;
     float feetY = 24.0f; // Model-space Y of the ground; vanilla is 24 for nearly everything.
+    bool doubleSided = false; // Faces show from behind too (vanilla's no-cull render types).
     std::vector<BoxDef> boxes;
 };
 
@@ -65,6 +66,7 @@ inline ModelDef Load(const std::string& path)
     model.textureWidth = j.value("textureWidth", 64.0f);
     model.textureHeight = j.value("textureHeight", 64.0f);
     model.feetY = j.value("feetY", 24.0f);
+    model.doubleSided = j.value("doubleSided", false);
 
     for (const auto& b : j.at("boxes"))
     {
@@ -260,8 +262,8 @@ inline MeshInfo BuildMesh(const ModelDef& model, std::vector<Vertex>& vertices, 
             // the "inside-out" look this was added to fix. AppendBox itself
             // doesn't need this: its callers author boxes directly in
             // world-local space with no reflecting conversion step.
-            if (vanillaHanded) indices.insert(indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
-            else indices.insert(indices.end(), { base, base + 2, base + 1, base, base + 3, base + 2 });
+            if (vanillaHanded || model.doubleSided) indices.insert(indices.end(), { base, base + 1, base + 2, base, base + 2, base + 3 });
+            if (!vanillaHanded || model.doubleSided) indices.insert(indices.end(), { base, base + 2, base + 1, base, base + 3, base + 2 });
         }
     };
 

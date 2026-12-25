@@ -25,6 +25,8 @@ public:
         std::function<void(Pincel::Element, const HudMetrics&)> build;
         std::function<bool(const HudMetrics&)> update; // Optional.
         std::function<std::pair<int, int>(const HudMetrics&)> preferredSize; // Optional.
+        std::function<bool()> enabled; // Optional.
+        std::function<Bounds()> hostedBounds; // Set for an element on another canvas; see Widget::HostedBounds().
     };
 
     explicit HostedWidget(Description description) : described(std::move(description)) {}
@@ -40,6 +42,11 @@ public:
     std::pair<int, int> PreferredSize(const HudMetrics& metrics) const override
     {
         return described.preferredSize ? described.preferredSize(metrics) : std::pair<int, int>{ 0, 0 };
+    }
+    bool Enabled() const override { return described.enabled ? described.enabled() : true; }
+    std::optional<Bounds> HostedBounds() const override
+    {
+        return described.hostedBounds ? std::optional<Bounds>(described.hostedBounds()) : std::nullopt;
     }
 
 private:
@@ -63,6 +70,7 @@ public:
         std::string name;
         WidgetLayout layout;
         WidgetLayout defaultLayout;
+        bool enabled = true; // Turned on, and not hidden by its layout.
         bool shown = false;
         int x = 0, y = 0, width = 0, height = 0; // Screen pixels, as of the last frame.
     };
@@ -78,6 +86,7 @@ public:
 
     // hud.json: { "widgets": { "<id>": { "anchor", "pivot", "x", "y", "scale", "visible" } } }. Loading keeps what is
     // there for widgets registered later, so call it before or after registering. Saving writes every widget.
+    static constexpr const char* LAYOUT_FILE = "hud.json";
     bool LoadLayouts(const std::string& path);
     bool SaveLayouts(const std::string& path) const;
 

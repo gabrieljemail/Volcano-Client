@@ -20,7 +20,7 @@ import Volcano;
 
 // The network side, declared here rather than including NetworkClient.hpp (see GUIController.cpp for why).
 namespace Volcano {
-void SendChatMessage(Application* state, const std::string& message);
+bool SendUnattendedCommand(Application* state, const std::string& command);
 void SendCustomClickAction(Application* state, const std::string& id, const std::string& payloadJson);
 }
 
@@ -162,8 +162,13 @@ void RunAction(const std::shared_ptr<Session>& session, const Action& action)
     {
         std::string command = action.kind == ActionKind::DynamicRunCommand ? FillTemplate(*session, action.value) : action.value;
         if (!command.empty() && command.front() == '/') command.erase(0, 1);
-        if (!command.empty()) SendChatMessage(state, "/" + command);
-        break;
+        if (command.empty() || SendUnattendedCommand(state, command)) break;
+
+        // It has a message to sign: into the chat box, for the player to read and send.
+        GUIController::CloseScreen();
+        active.reset();
+        GUIController::OpenChatInput(("/" + command).c_str());
+        return;
     }
     case ActionKind::SuggestCommand:
         GUIController::CloseScreen();

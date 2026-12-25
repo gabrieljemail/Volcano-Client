@@ -22,6 +22,7 @@ cbuffer CameraUBO : register(b0)
     float4 camera_shadowSplits : packoffset(c27);
     float4 camera_shadowTexels : packoffset(c28);
     float4 camera_shadowRanges : packoffset(c29);
+    float4 camera_vision : packoffset(c30);
 };
 
 Texture2DArray<float4> shadowMap : register(t0);
@@ -59,17 +60,25 @@ float ShadowFactor(float3 viewOffset, float3 normal, float facing)
     float texel = camera_shadowParams.y;
     float lit = 0.0f;
     float2 spread = 0.25f.xx * texel;
-    float4 _150 = float4(uv + float2(-spread.x, -spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _150.xyz, _150.w);
-    float4 _169 = float4(uv + float2(spread.x, -spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _169.xyz, _169.w);
-    float4 _188 = float4(uv + float2(-spread.x, spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _188.xyz, _188.w);
-    float4 _206 = float4(uv + float2(spread.x, spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _206.xyz, _206.w);
+    float4 _154 = float4(uv + float2(-spread.x, -spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _154.xyz, _154.w);
+    float4 _173 = float4(uv + float2(spread.x, -spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _173.xyz, _173.w);
+    float4 _192 = float4(uv + float2(-spread.x, spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _192.xyz, _192.w);
+    float4 _210 = float4(uv + float2(spread.x, spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _210.xyz, _210.w);
     lit *= 0.25f;
     float inside = ((((step(0.0f, uv.x) * step(uv.x, 1.0f)) * step(0.0f, uv.y)) * step(uv.y, 1.0f)) * step(clip.z, 1.0f)) * (1.0f - step(camera_shadowSplits.z, _distance));
     return lerp(1.0f, lit, inside);
+}
+
+float FogFactor(float3 offset)
+{
+    float cylinder = max(length(offset.xz), abs(offset.y));
+    float _distance = (cylinder - camera_fogStart) / max(camera_fogEnd - camera_fogStart, 0.001000000047497451305389404296875f);
+    float medium = (length(offset) - camera_vision.x) / max(camera_vision.y - camera_vision.x, 0.001000000047497451305389404296875f);
+    return clamp(max(_distance, medium), 0.0f, 1.0f);
 }
 
 void frag_main()
@@ -83,7 +92,8 @@ void frag_main()
     float brightness = 0.4000000059604644775390625f + (0.60000002384185791015625f * diffuse);
     float3 shaded = fragColor.xyz * brightness;
     float3 finalColor = lerp(shaded, fragHurt.xyz, fragHurt.w.xxx);
-    outColor = float4(finalColor, fragColor.w);
+    float3 param_3 = fragViewOffset;
+    outColor = float4(lerp(finalColor, camera_fogColor.xyz, FogFactor(param_3).xxx), fragColor.w);
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)

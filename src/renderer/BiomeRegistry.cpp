@@ -91,6 +91,27 @@ bool IsDryBiome(const std::string& name)
     return false;
 }
 
+// The vanilla biomes whose JSON sets the fog under water.
+WaterFog VanillaWaterFog(const std::string& name)
+{
+    struct Entry { const char* name; WaterFog fog; };
+    static const Entry table[] = {
+        { "cherry_grove", { 0x5DB7EF, 1.0f } },
+        { "deep_lukewarm_ocean", { 0x041633, 1.0f } },
+        { "lukewarm_ocean", { 0x041633, 1.0f } },
+        { "mangrove_swamp", { 0x4D7A60, 0.85f } },
+        { "pale_garden", { 0x556980, 1.0f } },
+        { "sulfur_caves", { 0x17543C, 1.0f } },
+        { "swamp", { 0x232317, 0.85f } },
+        { "warm_ocean", { 0x041F33, 1.0f } },
+    };
+    for (const Entry& entry : table)
+    {
+        if (name == entry.name) return entry.fog;
+    }
+    return {};
+}
+
 } // namespace
 
 bool FillVanillaBiome(BiomeInfo& info)
@@ -176,6 +197,7 @@ bool FillVanillaBiome(BiomeInfo& info)
     static const std::string prefix = "minecraft:";
     std::string shortName = info.name.rfind(prefix, 0) == 0 ? info.name.substr(prefix.size()) : info.name;
     if (shortName.find(':') != std::string::npos) return false; // Another namespace: its data comes from the server.
+    info.waterFog = VanillaWaterFog(shortName);
     for (const Vanilla& biome : table)
     {
         if (shortName != biome.name) continue;
@@ -207,6 +229,7 @@ void BiomeRegistry::Set(const std::vector<BiomeInfo>& biomes)
     {
         snapshot->biomes.push_back(ColorsFor(info, grassMap, foliageMap, dryMap));
         snapshot->climates.push_back({ info.temperature, info.hasPrecipitation });
+        snapshot->waterFogs.push_back(info.waterFog);
     }
 
     {

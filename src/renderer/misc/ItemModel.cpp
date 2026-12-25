@@ -326,6 +326,21 @@ const ItemModel* ItemModel::ForItem(const std::string& itemName, const TextureMa
     return result;
 }
 
+const ItemModel::GroundBox& ItemModel::GetGroundBox() const
+{
+    if (groundBox) return *groundBox;
+    GroundBox box;
+    const glm::mat4 ground = DisplayMatrix("ground");
+    for (size_t i = 0; i < vertices.size(); i++)
+    {
+        const glm::vec3 corner(ground * glm::vec4(vertices[i].position, 1.0f));
+        box.low = i == 0 ? corner : glm::min(box.low, corner);
+        box.high = i == 0 ? corner : glm::max(box.high, corner);
+    }
+    groundBox = box;
+    return *groundBox;
+}
+
 glm::mat4 ItemModel::DisplayMatrix(const std::string& context) const
 {
     // Left-hand contexts fall back to the right hand's entry, and either way

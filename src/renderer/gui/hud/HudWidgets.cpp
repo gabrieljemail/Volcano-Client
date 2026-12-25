@@ -246,6 +246,7 @@ public:
 
         const char* label = "Idle";
         if (flying) label = "Flying";
+        else if (movement.gliding) label = "Gliding";
         else if (swimming) label = "Swimming";
         else if (sneaking) label = "Sneaking";
         else if (movement.sprinting) label = "Sprinting";
@@ -432,6 +433,7 @@ public:
 
     const char* Id() const override { return "volcano:status_effects"; }
     const char* Name() const override { return "Status Effects"; }
+    bool Enabled() const override { return !ExpandedEffects(state); }
     WidgetLayout DefaultLayout() const override
     {
         // Gui.extractEffects: the top right corner, beneficial effects in one row and the rest in the row under it.
@@ -596,6 +598,7 @@ public:
 
     const char* Id() const override { return "volcano:status_effects_list"; }
     const char* Name() const override { return "Status Effects (Expanded)"; }
+    bool Enabled() const override { return ExpandedEffects(state); }
     WidgetLayout DefaultLayout() const override
     {
         // The bottom left corner, clear of the chat box in the top left; the column grows upward.

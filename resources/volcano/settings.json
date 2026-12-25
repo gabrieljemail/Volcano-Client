@@ -9,7 +9,43 @@
 	},
 	"Graphics.FOVEffects": {
 		"label": "FOV Effects",
-		"tooltip": "How much your FOV is affected by your movement, like sprinting."
+		"tooltip": "How much your FOV is affected by your speed, flying, drawing a bow, and being in water or lava. 10 is the same as vanilla's 100%, and 0 turns it off."
+	},
+	"Graphics.DistortionEffects": {
+		"label": "Distortion Effects",
+		"tooltip": "How much nausea makes the world spin and wobble. Lower values show a green overlay instead."
+	},
+	"Graphics.DarknessPulsing": {
+		"label": "Darkness Pulsing",
+		"tooltip": "How much the Darkness effect pulses when a Warden or Sculk Shrieker gives it to you."
+	},
+	"Graphics.Vignette": {
+		"label": "Vignette",
+		"tooltip": "Darkens the corners of your screen, more so in dark places."
+	},
+	"Graphics.Zoom.Level": {
+		"label": "Zoom Level",
+		"tooltip": "How far the zoom key zooms in. Scroll while holding the key to change it until you let go.\n\nThe zoom key isn't set by default. You can set it in Controls."
+	},
+	"Graphics.Zoom.Smooth": {
+		"label": "Smooth Zoom",
+		"tooltip": "Eases the zoom in and out.\n\nON - The zoom moves smoothly.\nOFF - The zoom is instant."
+	},
+	"Graphics.Zoom.LowerSensitivity": {
+		"label": "Slower Mouse While Zooming",
+		"tooltip": "Slows your mouse down by as much as you are zoomed in, so aiming feels the same."
+	},
+	"Graphics.LowerFire": {
+		"label": "Lower Fire",
+		"tooltip": "Moves the flames on your screen down when you are on fire. 0% is the same as vanilla."
+	},
+	"Graphics.ClearWater": {
+		"label": "Clear Water",
+		"tooltip": "Shows water as clearly as if you had been in it for 30 seconds, right away.\n\nSome servers may not allow this. Check their rules before you turn it on."
+	},
+	"Graphics.ClearLava": {
+		"label": "Clear Lava",
+		"tooltip": "Shows lava as clearly as if you had Fire Resistance.\n\nSome servers may not allow this. Check their rules before you turn it on."
 	},
 	"Graphics.ViewBobbing": {
 		"label": "View Bobbing",
@@ -122,6 +158,10 @@
 	"Graphics.Lighting": {
 		"label": "Lighting",
 		"tooltip": "Turns the lighting system on or off. Off makes everything fully bright, so caves look like daytime. This is mostly useful for building or debugging.\n\nON - Light levels, the day and night cycle, and torches all work like normal.\nOFF - Everything is fully lit and ignores light levels.\n\nThe G key flips this in-game. It also turns off the specular term, since that needs light to reflect."
+	},
+	"Graphics.DynamicLights": {
+		"label": "Dynamic Lights",
+		"tooltip": "Torches, lanterns and other glowing items held by you or mobs, or dropped on the ground, light up what is around them. So do burning entities. Not in vanilla. It only changes what you see, so mobs still spawn in the dark.\n\nON - The 16 nearest light sources within 96 blocks light nearby blocks, mobs and your hand.\nOFF - Lighting works like vanilla."
 	},
 	"Graphics.Shadows.Enabled": {
 		"label": "Shadows (Experimental)",
@@ -255,9 +295,153 @@
 		"label": "Chat Background",
 		"tooltip": "How dark the box behind the chat text is. A darker box makes the text easy to read over a bright sky, and a see-through one lets you see the world behind it.\n\n100% is solid and 0% is invisible. This is the alpha of the log's fill color (straight alpha, not premultiplied), and it changes right away, with no restart."
 	},
+	"Chat.Timestamps": {
+		"label": "Timestamps",
+		"tooltip": "Puts the time each message arrived in front of it, like [14:05].\n\nON - Every message shows its time, including the ones already in the chat.\nOFF - Messages look like they do in vanilla.\n\nThis is your computer's local time. Only the way messages are drawn changes, so turning it off brings back the chat as it was."
+	},
+	"Chat.Compact": {
+		"label": "Combine Repeats",
+		"tooltip": "When the same message arrives several times in a row, shows it once with a count, like (x3).\n\nON - Repeats are combined.\nOFF - Every message gets its own line.\n\nMessages are only combined if their text and style are the same, and signed player messages never are. All of them are still kept, so turning this off shows each one again."
+	},
+	"Chat.CopyOnClick": {
+		"label": "Click to Copy",
+		"tooltip": "Copies a chat message when you click it while the chat box is open.\n\nON - Clicking a message copies its text, without the time or the repeat count.\nOFF - Clicking a message does nothing, unless it is a link.\n\nLinks, commands and other clickable text keep doing what they always do."
+	},
+	"Chat.Search": {
+		"label": "Chat Search",
+		"tooltip": "Lets you search the chat with Ctrl+F while the chat box is open. Only the messages that contain what you type are shown.\n\nPress Enter, Esc or Ctrl+F again to stop. The message you were typing comes back."
+	},
+	"Network.AutoReconnect": {
+		"label": "Auto Reconnect",
+		"tooltip": "Tries to join the server again when your connection drops or the server restarts. A countdown shows when the next try is, and you can cancel it or reconnect right away.\n\nON - Tries again after 5, 10, 20, 40 and 60 seconds, then stops.\nOFF - Stays on the disconnected screen.\n\nIt never reconnects after a kick, a ban, a whitelist or version refusal, a login from another location, or a refused sign-in. The count starts over once you have stayed connected for a minute."
+	},
 	"Chat.Suggestions": {
 		"label": "Command Suggestions",
 		"tooltip": "Shows a little list of ideas while you type a command, like which player names or options can come next. It's very helpful if you can't remember how a command works.\n\nON - Suggestions appear under the box as you type after a /.\nOFF - No suggestion list. The command's colors still show as you type.\n\nThe suggestions come from the server's own command tree, so they're only as good as what the server sends."
+	},
+	"Hud.Preset": {
+		"label": "PvP Preset",
+		"tooltip": "Turns on the things most people like in a fight, all in one click: the custom crosshair, keystrokes, FPS, toggle sprint, lower fire, and the armor and status effect displays.\n\nIt only turns things on. Your other settings, colors and widget positions stay the way they are, and you can turn each one off again below (Toggle Sprint is in the Controls tab, and Lower Fire is in Video)."
+	},
+	"Hud.Edit": {
+		"label": "Edit HUD",
+		"tooltip": "Move the things on your screen wherever you want them! Drag a box to move it, scroll over it to make it bigger or smaller, and right-click it to put it back.\n\nBoxes snap to the screen's edges and middle, and to each other. Sizes go from 50% to 200%. Positions are saved in hud.json when you leave the editor. You can also give it a key: Edit HUD in Key Binds."
+	},
+	"Hud.Edit.NoWorld": {
+		"label": "Edit HUD (join a world first)",
+		"tooltip": "The HUD is only there while you're playing."
+	},
+	"Hud.Keystrokes": {
+		"label": "Keystrokes",
+		"tooltip": "Shows your movement keys, mouse buttons and jump key on screen, and lights up the ones you're holding.\n\nThe letters follow your key binds, and the mouse buttons also show your clicks per second."
+	},
+	"Hud.Clicks": {
+		"label": "Clicks per Second",
+		"tooltip": "Shows how fast you're clicking: attack on the left, use on the right.\n\nIt counts the presses of the last second. Clicks in menus and chat don't count."
+	},
+	"Hud.Reach": {
+		"label": "Reach",
+		"tooltip": "Shows how far away you were when you last hit something. It goes away after 3 seconds.\n\nIt's the distance in blocks from your eyes to where your crosshair met the target's hitbox. It doesn't make you reach any farther."
+	},
+	"Hud.Combo": {
+		"label": "Combo Counter",
+		"tooltip": "Counts how many hits you land in a row. Getting hurt, or 3 seconds without a hit, starts it over.\n\nA hit counts once the server says the target was hurt, so a blocked or missed swing doesn't."
+	},
+	"Hud.Speed": {
+		"label": "Speed",
+		"tooltip": "Shows how fast you're moving, in blocks per second.\n\nOnly sideways movement counts, not falling or jumping. It updates 4 times a second."
+	},
+	"Hud.Ping": {
+		"label": "Ping",
+		"tooltip": "Shows how long messages take between you and the server, in milliseconds. Lower is better!\n\nThis is the number the server measured and sent for the player list, so it can take a little while to appear. It's hidden in singleplayer."
+	},
+	"Hud.Coordinates": {
+		"label": "Coordinates",
+		"tooltip": "Shows where you are and which way you're facing, without opening the F3 screen.\n\nIt's hidden on servers that hide coordinates (the reducedDebugInfo game rule)."
+	},
+	"Hud.Server": {
+		"label": "Server Address",
+		"tooltip": "Shows the address of the server you're on. It's hidden in singleplayer."
+	},
+	"Hud.FPS": {
+		"label": "FPS",
+		"tooltip": "Shows how many frames your computer draws each second. Higher is smoother.\n\nIt updates once a second."
+	},
+	"Hud.Clock": {
+		"label": "Clock",
+		"tooltip": "Shows the time in the real world, so you don't stay up too late.\n\nIt uses your computer's clock, in 24-hour time."
+	},
+	"Hud.HeldCount": {
+		"label": "Held Item Count",
+		"tooltip": "Shows how many of the item in your hand you have in total, in your whole inventory. With a bow or crossbow, it counts your arrows instead.\n\nIt's hidden when you only have one of the item."
+	},
+	"Hud.Style.Background": {
+		"label": "Widget Background",
+		"tooltip": "Puts a dark box behind each widget above, so it's easy to read over a bright sky."
+	},
+	"Hud.Style.Opacity": {
+		"label": "Background Opacity",
+		"tooltip": "How dark the box behind the widgets is.\n\n0% is invisible and 100% is solid black. It does nothing while Widget Background is off."
+	},
+	"Hud.Style.TextColor": {
+		"label": "Text Color",
+		"tooltip": "The color of the text in the widgets above."
+	},
+	"Hud.Style.TextShadow": {
+		"label": "Text Shadow",
+		"tooltip": "Draws a small shadow behind the widgets' text, like the rest of the game's text has."
+	},
+	"Crosshair.Custom": {
+		"label": "Custom Crosshair",
+		"tooltip": "Swaps the normal crosshair for one you design below.\n\nOFF - The normal crosshair, from your resource packs.\nON - The settings below decide how it looks. The attack indicator stays either way."
+	},
+	"Crosshair.Shape": {
+		"label": "Shape",
+		"tooltip": "What the crosshair looks like."
+	},
+	"Crosshair.Size": {
+		"label": "Size",
+		"tooltip": "How far the crosshair reaches from its middle, in game pixels."
+	},
+	"Crosshair.Gap": {
+		"label": "Gap",
+		"tooltip": "How much empty space there is around the middle, in game pixels."
+	},
+	"Crosshair.Thickness": {
+		"label": "Thickness",
+		"tooltip": "How thick the crosshair's lines are, in game pixels."
+	},
+	"Crosshair.Dot": {
+		"label": "Center Dot",
+		"tooltip": "Adds a dot in the exact middle."
+	},
+	"Crosshair.Outline": {
+		"label": "Outline",
+		"tooltip": "Draws a thin black line around the crosshair, so you can see it on any background."
+	},
+	"Crosshair.Color": {
+		"label": "Color",
+		"tooltip": "The crosshair's color.\n\nInverted flips the colors behind it, like the normal crosshair, so it shows up on everything."
+	},
+	"Crosshair.EntityColor": {
+		"label": "Color on a Target",
+		"tooltip": "The crosshair can change color while it's on a player, mob or other living thing you could hit.\n\nIt only reacts to what is under your crosshair and in reach, just like the normal attack indicator."
+	},
+	"Graphics.EntityHurt.Color.Red": {
+		"label": "Red",
+		"tooltip": "How much red is in the flash on something that gets hurt, from 0 to 255. Normally 255."
+	},
+	"Graphics.EntityHurt.Color.Green": {
+		"label": "Green",
+		"tooltip": "How much green is in the flash on something that gets hurt, from 0 to 255. Normally 0."
+	},
+	"Graphics.EntityHurt.Color.Blue": {
+		"label": "Blue",
+		"tooltip": "How much blue is in the flash on something that gets hurt, from 0 to 255. Normally 0."
+	},
+	"Graphics.EntityHurt.Color.Alpha": {
+		"label": "Strength",
+		"tooltip": "How strong the flash is, from 0 (no flash) to 255 (solid color). Normally 64."
 	},
 	"Graphics.ResourcePacks": {
 		"label": "Resource Packs",

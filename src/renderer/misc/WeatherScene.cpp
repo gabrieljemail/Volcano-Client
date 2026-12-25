@@ -209,6 +209,7 @@ uint32_t WeatherScene::Build(const Engine::SceneView& scene, Config* config, con
                 alpha = (fade * 0.3f + 0.5f) * scene.rainLevel;
                 layer = 1.0f;
             }
+            alpha *= 1.0f - scene.FogAt(glm::vec3(centerDx, 0.0f, centerDz));
 
             float xa = centerDx - edgeX * 0.5f, za = centerDz - edgeZ * 0.5f;
             float xb = centerDx + edgeX * 0.5f, zb = centerDz + edgeZ * 0.5f;

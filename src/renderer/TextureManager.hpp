@@ -83,14 +83,16 @@ public:
     // the size of the biggest of them. Kept apart from the block array so a 64px orb doesn't make every block texture
     // 64px. Looked up by file stem ("experience_orb"). CPU data only: BillboardPass uploads it.
     const TextureArray& Billboards() const { return billboards; }
-    std::optional<uint16_t> GetBillboardLayer(const std::string& stem) const;
+
+    // The layer to draw at `ticks` (Application::clientTicks): an animated texture's current frame.
+    std::optional<uint16_t> GetBillboardLayer(const std::string& stem, uint64_t ticks = 0) const;
 
     TextureArray array;
 private:
     std::unordered_map<std::string, uint16_t> layerLookup;
     std::unordered_map<std::string, TextureAnimation> animations;
     TextureArray billboards;
-    std::unordered_map<std::string, uint16_t> billboardLookup;
+    std::unordered_map<std::string, TextureAnimation> billboardLookup;
     uint32_t layerSize = 0;
     uint32_t mipLevels = 0;
 

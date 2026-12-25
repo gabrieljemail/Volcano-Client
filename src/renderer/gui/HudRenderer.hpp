@@ -18,6 +18,7 @@
 #include "../../network/TextComponent.hpp"
 #include "PincelRasterizer.hpp"
 #include "hud/WidgetManager.hpp"
+#include "models/ChatView.hpp"
 
 namespace Volcano {
 struct Application;
@@ -54,6 +55,12 @@ public:
 
     // The click_event of the chat text that was clicked since the last call, if any. The caller does what it says.
     std::optional<ChatClick> TakeChatClick();
+
+    // Chat.Search: while it is on, the chat box holds a query and the log shows only the messages holding it. Stopping
+    // brings back what was being typed, and returns whether it was on.
+    void StartChatSearch();
+    bool StopChatSearch();
+    bool IsSearchingChat() const { return chatSearching; }
 
     // Rebuilds from the art again (after a resource reload).
     void ReloadResources();
@@ -109,6 +116,9 @@ private:
     int builtHealthHearts = 0; // Of those, the ones for health.
     int HeartSlots(int& healthHearts) const;
     uint64_t chatRevision = ~0ull;
+    ChatViewOptions chatView;               // What the log's rows were built with.
+    bool chatSearching = false;
+    std::string chatSearchDraft;            // What was being typed when the search started.
     std::vector<std::string> chatHistory;   // What was sent from the box, oldest first.
     size_t historyPosition = 0;             // Into chatHistory; its size means the draft.
     std::string historyDraft;
@@ -148,13 +158,14 @@ private:
     Pincel::Element chatBox;
     Pincel::Element chatTyping;
     Pincel::Element chatInput;
+    Pincel::Element chatSearchLabel;
     Pincel::Element chatBadge;
     Pincel::Element chatColumn;             // The box and the queued lines under it.
     Pincel::Element chatQueueBox;
     Pincel::Element chatPopup;              // The usage tooltip and suggestions, anchored under the word being typed.
     Pincel::Element chatHover;              // The tooltip of a hover_event, next to the mouse.
     std::vector<Pincel::Element> chatRows;                      // One per line of the log, as built.
-    std::vector<std::vector<ChatSegment>> chatRowSegments;      // What each row was built from, span for segment.
+    std::vector<ChatRow> chatRowContents;                       // What each row was built from, span for segment.
     double chatActivityTime = 0.0;                              // ImGui time of the last message, input or hover.
     std::shared_ptr<const ChatHover> shownHover;
 
@@ -182,6 +193,10 @@ private:
         float width = 480.0f;      // Chat.Width
         float height = 220.0f;     // Chat.Height
         float fillAlpha = 0.9f;    // Chat.Opacity, 1 = 100%
+        bool timestamps = false;   // Chat.Timestamps
+        bool compact = false;      // Chat.Compact
+        bool copyOnClick = false;  // Chat.CopyOnClick
+        bool search = false;       // Chat.Search
     };
     ChatStyle chatStyle;
     uint64_t chatStyleVersion = 0;

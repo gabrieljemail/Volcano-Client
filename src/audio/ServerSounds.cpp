@@ -236,6 +236,17 @@ bool PlayAt(Application* state, const std::string& event, const glm::dvec3& posi
     return played;
 }
 
+bool PlayUi(Application* state, const std::string& event, float volume, float pitch)
+{
+    if (state == nullptr || state->soundRegistry == nullptr || state->audioManager == nullptr) return false;
+
+    static thread_local std::mt19937 gen{std::random_device{}()};
+    std::string file;
+    if (!Choose(*Get(), event, 0, gen, file, volume, pitch)) return false;
+    return state->soundRegistry->Play(state->audioManager, file,
+        volume * SoundCategories::Volume(state->config, SoundCategory::Master), std::clamp(pitch, 0.5f, 2.0f));
+}
+
 void Reload()
 {
     std::lock_guard<std::mutex> lock(tablesMutex);

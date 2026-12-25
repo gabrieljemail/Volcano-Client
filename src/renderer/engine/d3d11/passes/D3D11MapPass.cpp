@@ -145,6 +145,7 @@ void D3D11MapPass::DrawQuads(MapManager* maps, const std::vector<MapQuad>& quads
         push.center[0] = quad.center.x; push.center[1] = quad.center.y; push.center[2] = quad.center.z; push.center[3] = 1.0f;
         push.right[0] = quad.right.x; push.right[1] = quad.right.y; push.right[2] = quad.right.z;
         push.up[0] = quad.up.x; push.up[1] = quad.up.y; push.up[2] = quad.up.z;
+        std::memcpy(push.fog, &quad.fog, sizeof(push.fog));
         D3D11_MAPPED_SUBRESOURCE mapped{};
         if (FAILED(context->Map(constants.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) continue;
         std::memcpy(mapped.pData, &push, sizeof(push));

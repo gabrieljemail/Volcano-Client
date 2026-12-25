@@ -13,6 +13,7 @@ import Volcano;
 #else
 #include "../../Application.hpp"
 #endif
+#include "../engine/SceneView.hpp"
 #include "../engine/ShaderLibrary.hpp"
 #include "../blockentity/SignText.hpp"
 
@@ -132,8 +133,10 @@ public:
     // block entities are grouped by mesh and skin and drawn instanced, through
     // indirect draws when `indirect` is set and the device supports it. Must be
     // called inside an active render pass with viewport/scissor already set
+    // `fogScene` (optional) is the scene whose fog covers the held items.
     static void RecordDraw(VkCommandBuffer cmd, uint32_t frameIndex, Application* state,
-        const glm::mat4& view, const glm::mat4& proj, const glm::vec3& cameraPosition, bool indirect = true);
+        const glm::mat4& view, const glm::mat4& proj, const glm::vec3& cameraPosition, bool indirect = true,
+        const Engine::SceneView* fogScene = nullptr);
 };
 
 } // namespace Volcano

@@ -12,6 +12,8 @@
 #include <glm/gtc/constants.hpp>
 #include "EntityJsonModel.hpp"
 #include "BodyRotation.hpp"
+#include "ElytraWings.hpp"
+#include "GlidePose.hpp"
 
 namespace Volcano::EntityAnimation {
 
@@ -81,7 +83,7 @@ inline Roles FindRoles(const std::vector<EntityJsonModel::PartInfo>& parts)
 }
 
 // Whole-body posture. Treading is slow swimming: upright, kicking and paddling.
-enum class Posture : uint8_t { Standing, Crouching, Swimming, Treading, Riding };
+enum class Posture : uint8_t { Standing, Crouching, Swimming, Treading, Riding, Gliding };
 
 // Vanilla's WalkAnimationState: position advances by speed each tick, and
 // speed eases toward 4x the distance moved (capped at 1).
@@ -128,6 +130,8 @@ struct WalkState {
     float moveYaw = 0.0f;       // Degrees, the last direction moved in.
     bool riding = false;
     bool ridingBoat = false;
+    ElytraWings wings;          // Wing angles and how long the glide has lasted.
+    GlidePose glide;            // As last drawn, for the shadow pass.
 
     float EaseSwim(bool swimming, std::chrono::steady_clock::time_point now)
     {
@@ -143,6 +147,8 @@ struct WalkState {
 struct Inputs {
     Posture posture = Posture::Standing;
     float swimAmount = 0.0f;   // 0..1; tilts the body flat for Posture::Swimming.
+    GlidePose glide;           // Tilts the body for Posture::Gliding.
+    ElytraWings::Angles wings = ElytraWings::RESTING;
     bool riding = false;       // Seated; the walk cycle is off.
     bool ridingBoat = false;   // Seated in a boat rather than on a mount.
     float walkPosition = 0.0f;
@@ -155,6 +161,18 @@ struct Inputs {
     bool holdingMainhand = false;
     bool holdingOffhand = false;
 };
+
+// Steps an entity's wings and, for a glider, how it lies in the air. Once a
+// frame, after the posture and head are known; `lookYaw` in radians.
+inline void UpdateWings(WalkState& walk, Inputs& in, const glm::vec3& velocity, float lookYaw,
+    std::chrono::steady_clock::time_point now)
+{
+    const bool gliding = in.posture == Posture::Gliding;
+    walk.wings.Advance(gliding, in.posture == Posture::Crouching, velocity, now);
+    in.wings = walk.wings.DrawnAngles();
+    if (gliding) in.glide = GlidePose::From(walk.wings.GlideTicks(), velocity, in.headXRot, lookYaw);
+    walk.glide = in.glide;
+}
 
 inline Pose ComputePose(const Roles& roles, const Inputs& in)
 {
@@ -169,10 +187,12 @@ inline Pose ComputePose(const Roles& roles, const Inputs& in)
     float swim = in.posture == Posture::Swimming && !seated ? in.swimAmount : 0.0f;
     bool treading = in.posture == Posture::Treading && !seated;
     bool crouching = in.posture == Posture::Crouching && !seated;
+    bool gliding = in.posture == Posture::Gliding && !seated;
+    if (gliding) walkSpeed /= in.glide.limbDivisor;
 
     if (glm::vec3* head = rot(roles.head))
     {
-        head->x = in.headXRot + (-PI / 4.0f - in.headXRot) * swim;
+        head->x = gliding ? -PI / 4.0f : in.headXRot + (-PI / 4.0f - in.headXRot) * swim;
         head->y = in.headYRot;
     }
 
@@ -363,19 +383,16 @@ inline Pose ComputePose(const Roles& roles, const Inputs& in)
     return pose;
 }
 
-// Lays the whole posed body flat along the look direction when swimming:
-// vanilla's setupRotations (turn about the feet, then slide back and up).
-// Each part's rotation is composed with the tilt and its offset carries the
-// pivot to where the tilt puts it. Works in the model frame (X axis shared
-// with the world-local frame, so the angle is the same in both).
-inline void TiltForSwim(Pose& pose, const std::vector<EntityJsonModel::PartInfo>& parts, const Inputs& in)
+// Turns the whole posed body about its feet by `tilt`, then slides it by
+// `shift` (both world-local, blocks). Each part's rotation is composed with
+// the tilt and its offset carries the pivot to where the tilt puts it.
+inline void TiltParts(Pose& pose, const std::vector<EntityJsonModel::PartInfo>& parts, const glm::mat3& tilt,
+    const glm::vec3& shift)
 {
-    if (in.posture != Posture::Swimming || in.riding || in.swimAmount <= 0.0f) return;
-
     constexpr float FEET_Y = 24.0f;
-    float angle = in.swimAmount * (glm::half_pi<float>() + in.headXRot);
-    glm::mat3 tilt(glm::rotate(glm::mat4(1.0f), angle, glm::vec3(1.0f, 0.0f, 0.0f)));
-    glm::vec3 shift = tilt * glm::vec3(0.0f, -1.0f, -0.3f) * in.swimAmount;
+    // The same turn in the model frame, which is the world-local one half a turn about X.
+    const glm::mat3 flip(1.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 0.0f, 0.0f, -1.0f);
+    const glm::mat3 modelTilt = flip * tilt * flip;
 
     for (size_t i = 0; i < parts.size() && i < MAX_PARTS; i++)
     {
@@ -389,7 +406,7 @@ inline void TiltForSwim(Pose& pose, const std::vector<EntityJsonModel::PartInfo>
         glm::mat4 own = glm::rotate(glm::mat4(1.0f), part.rotation.z, glm::vec3(0, 0, 1));
         own = glm::rotate(own, part.rotation.y, glm::vec3(0, 1, 0));
         own = glm::rotate(own, part.rotation.x, glm::vec3(1, 0, 0));
-        glm::mat3 m = tilt * glm::mat3(own);
+        glm::mat3 m = modelTilt * glm::mat3(own);
         float sinY = std::max(-1.0f, std::min(1.0f, -m[0][2]));
         part.rotation.y = std::asin(sinY);
         if (std::abs(sinY) > 0.9999f)
@@ -405,11 +422,43 @@ inline void TiltForSwim(Pose& pose, const std::vector<EntityJsonModel::PartInfo>
     }
 }
 
-// The full pose: limbs, then the swim tilt over the mesh's parts.
+// Vanilla's setupRotations: a glider lies along its flight, a swimmer flat
+// along the look direction (slid back and up into the low box).
+inline void TiltBody(Pose& pose, const std::vector<EntityJsonModel::PartInfo>& parts, const Inputs& in)
+{
+    if (in.riding) return;
+    if (in.posture == Posture::Gliding)
+    {
+        TiltParts(pose, parts, in.glide.Tilt(in.headXRot), glm::vec3(0.0f));
+    }
+    else if (in.posture == Posture::Swimming && in.swimAmount > 0.0f)
+    {
+        float angle = in.swimAmount * (glm::half_pi<float>() + in.headXRot);
+        glm::mat3 tilt(glm::rotate(glm::mat4(1.0f), angle, glm::vec3(1.0f, 0.0f, 0.0f)));
+        TiltParts(pose, parts, tilt, tilt * glm::vec3(0.0f, -1.0f, -0.3f) * in.swimAmount);
+    }
+}
+
+// The wings of an elytra (elytra.json) on a body in this pose. They hang off
+// the whole body, not off its torso.
+inline Pose ComputeWingPose(const std::vector<EntityJsonModel::PartInfo>& parts, const Inputs& in)
+{
+    Pose pose{};
+    const bool crouching = in.posture == Posture::Crouching && !in.riding;
+    for (size_t i = 0; i < parts.size() && i < MAX_PARTS; i++)
+    {
+        pose[i].offset = glm::vec3(0.0f, crouching ? ElytraWings::CROUCH_DROP : 0.0f, ElytraWings::BACK_OFFSET);
+        pose[i].rotation = ElytraWings::WingRotation(parts[i].name, in.wings);
+    }
+    TiltBody(pose, parts, in);
+    return pose;
+}
+
+// The full pose: limbs, then the swim or glide tilt over the mesh's parts.
 inline Pose ComputePose(const Roles& roles, const std::vector<EntityJsonModel::PartInfo>& parts, const Inputs& in)
 {
     Pose pose = ComputePose(roles, in);
-    TiltForSwim(pose, parts, in);
+    TiltBody(pose, parts, in);
     return pose;
 }
 

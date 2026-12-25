@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Drawn over the HUD and over screens by LayoutOverlay. A unit is one of vanilla's GUI pixels.
+     Each part has a file in overlay/ and an OverlayPart that fills it in. -->
+<Canvas foreground="#ffffff" fontSize="8">
+	<Include src="overlay/PvpHud.xml"/>
+	<Include src="overlay/Toasts.xml"/>
+</Canvas>

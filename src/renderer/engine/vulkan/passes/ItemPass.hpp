@@ -8,6 +8,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "../../RenderPass.hpp"
 #include "../../RenderEngine.hpp"
+#include "../../../misc/ItemDraw.hpp"
 #include "../../../misc/ItemRenderer.hpp"
 #include "../../../terrain/OcclusionSnapshot.hpp"
 #include "../../../../ApplicationDeps.hpp"
@@ -43,11 +44,12 @@ public:
         if (renderer == nullptr) return;
         renderer->EnsureWorldPipeline(frame.engine->GetShaderLibrary());
 
-        EntityScene::CollectWorldItems(state, frame.scene->view, frame.scene->cameraPosition, frame.scene->time, items);
+        EntityScene::CollectWorldItems(state, *frame.scene, frame.engine->GetTextures(), items);
         for (const EntityScene::WorldItemDraw& item : items)
         {
             if (!renderer->HasModel(item.item)) continue;
-            renderer->RecordItem(frame.commandBuffer, item.item, "ground", item.placement, frame.viewProj);
+            renderer->RecordItem(frame.commandBuffer, item.item, "ground", item.placement, frame.viewProj,
+                glm::mat4(1.0f), item.darkness, item.glint, ItemDraw::FogAt(*frame.scene, item.placement));
         }
     }
 

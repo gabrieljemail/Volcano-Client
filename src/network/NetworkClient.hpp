@@ -3,6 +3,8 @@
 #define VOLCANO_NETWORK_CLIENT_H
 
 #include <asio.hpp>
+#include <array>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -74,15 +76,27 @@ public:
     // so the main thread can show it on the connect screen.
     const std::string& GetLastError() const { return lastError; }
 
+    // The same with what the reconnect policy needs to judge it.
+    DisconnectReason GetDisconnectReason() const
+    {
+        DisconnectReason reason = disconnectReason;
+        reason.text = lastError;
+        return reason;
+    }
+
 private:
     Connection connection;
     std::string lastError;
+    DisconnectReason disconnectReason; // Set beside lastError where there is more to say than its text.
     std::string loginUsername; // From Login Success; published to Application by RunSession.
+    std::array<uint8_t, 16> loginUuid{}; // Likewise from Login Success: our own entry in the player list.
     std::string loginTextures; // The "textures" profile property from Login Success, if the server sent one.
     std::string fallbackSkinUrl; // The signed-in account's own skin, used when the server sent no textures property.
     bool fallbackSkinSlim = false;
     CookieStore cookies;
     std::optional<TransferTarget> pendingTransfer;
+    std::optional<LoginSession> chatAccount; // Set by an encrypted login under the account's own profile: its keys sign chat.
+    std::chrono::steady_clock::time_point nextKeyCheck{};
     bool reconfigure = false; // The Play loop ended on Start Configuration: run Configuration again on this connection.
 
     // Cookie Request and Store Cookie, the same in Login, Configuration and Play except for the packet ids.
@@ -95,6 +109,9 @@ private:
     bool RunConfiguration(Application* state);
     void RunPlayLoop(Application* state, std::stop_token stopToken);
 
+    // Once per pass of the Play loop: chat keys, queued chat and commands, and deleted messages due to go.
+    void UpdateChat(Application* state);
+
     // Reports the player's current position+rotation via
     // PlayC2S::SetPlayerPositionAndRotation. Called once, right after the
     // server's initial teleport, to kick off chunk streaming on a server
@@ -102,18 +119,20 @@ private:
     void SendPlayerPosition(glm::vec3 position, float yaw, float pitch, bool onGround);
 };
 
-// Sends a plain (unsigned) chat message via state->activeConnection - a
+// Queues a chat message on SecureChat, which signs it when it can - a
 // no-op (logged, not thrown) if there's no live session, e.g. chat was
 // opened before connecting or the connection just dropped. Callable from
-// any thread; see PlayC2S::ChatMessage and Connection::QueuePacket's own
-// comments for why this is safe to call from outside the network thread
-// (it queues rather than writing the socket directly).
+// any thread: the network thread does the signing and the writing.
 void SendChatMessage(Application* state, const std::string& message);
 
-// Same as SendChatMessage but for a command (no leading "/") - sent via
-// PlayC2S::ChatCommand so the server actually executes it through its
-// command dispatcher instead of broadcasting it as a literal chat line.
+// Same as SendChatMessage but for a command (no leading "/"), so the server
+// executes it instead of broadcasting it as a literal chat line.
 void SendChatCommand(Application* state, const std::string& command);
+
+// Sends a command the player didn't type (a clicked chat line, a dialog
+// button). False, with nothing sent, when it has a message argument: a
+// server must not get the player to sign a message they never read.
+bool SendUnattendedCommand(Application* state, const std::string& command);
 
 // Requests respawn after death (PlayC2S::ClientCommand, action 0)
 void SendRespawnRequest(Application* state);

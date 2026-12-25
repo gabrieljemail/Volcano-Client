@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The PvP widgets, included by layouts/Overlay.xml. src/renderer/gui/hud/PvpHud.cpp puts each box where its widget
+     layout (hud.json) says, writes the values and paints the boxes and texts with the Hud.Style settings. -->
+<Canvas>
+	<Theme>
+		<Class name="pvpBox" background="#00000078" padding="2" gap="3" alignItems="center"/>
+		<Class name="pvpKey" background="#00000078" width="22" height="22" alignItems="center"/>
+		<Class name="pvpMouseKey" background="#00000078" width="34" height="22" alignItems="center" gap="1"/>
+		<Class name="pvpText" textShadow="1 1 #000000bf"/>
+		<Class name="pvpSmallText" textShadow="0 0 #000000bf" fontSize="5"/>
+	</Theme>
+
+	<!-- Held keys light up. The letters follow the key bindings. -->
+	<Column id="pvpKeystrokes" width="70" gap="2" alignItems="center">
+		<Column id="pvpKeyForward" classes="pvpKey"><Text id="pvpKeyForwardLabel" classes="pvpText">W</Text></Column>
+		<Row gap="2">
+			<Column id="pvpKeyLeft" classes="pvpKey"><Text id="pvpKeyLeftLabel" classes="pvpText">A</Text></Column>
+			<Column id="pvpKeyBack" classes="pvpKey"><Text id="pvpKeyBackLabel" classes="pvpText">S</Text></Column>
+			<Column id="pvpKeyRight" classes="pvpKey"><Text id="pvpKeyRightLabel" classes="pvpText">D</Text></Column>
+		</Row>
+		<Row gap="2">
+			<Column id="pvpKeyAttack" classes="pvpMouseKey">
+				<Text id="pvpKeyAttackLabel" classes="pvpText">LMB</Text>
+				<Text id="pvpKeyAttackClicks" classes="pvpSmallText">0 CPS</Text>
+			</Column>
+			<Column id="pvpKeyUse" classes="pvpMouseKey">
+				<Text id="pvpKeyUseLabel" classes="pvpText">RMB</Text>
+				<Text id="pvpKeyUseClicks" classes="pvpSmallText">0 CPS</Text>
+			</Column>
+		</Row>
+		<Column id="pvpKeyJump" classes="pvpKey" width="70" height="12">
+			<Text id="pvpKeyJumpLabel" classes="pvpText">Space</Text>
+		</Column>
+	</Column>
+
+	<Row id="pvpClicks" classes="pvpBox">
+		<Text id="pvpClicksTitle" classes="pvpText">CPS:</Text>
+		<Text id="pvpClicksAttack" classes="pvpText">0</Text>
+		<Text id="pvpClicksDivider" classes="pvpText">|</Text>
+		<Text id="pvpClicksUse" classes="pvpText">0</Text>
+	</Row>
+	<Row id="pvpReach" classes="pvpBox">
+		<Text id="pvpReachTitle" classes="pvpText">Reach:</Text>
+		<Text id="pvpReachValue" classes="pvpText">3.00</Text>
+	</Row>
+	<Row id="pvpCombo" classes="pvpBox">
+		<Text id="pvpComboTitle" classes="pvpText">Combo:</Text>
+		<Text id="pvpComboValue" classes="pvpText">0</Text>
+	</Row>
+	<Row id="pvpSpeed" classes="pvpBox">
+		<Text id="pvpSpeedValue" classes="pvpText">0.0</Text>
+		<Text id="pvpSpeedTitle" classes="pvpText">b/s</Text>
+	</Row>
+	<Row id="pvpPing" classes="pvpBox">
+		<Text id="pvpPingValue" classes="pvpText">0</Text>
+		<Text id="pvpPingTitle" classes="pvpText">ms</Text>
+	</Row>
+	<Column id="pvpCoordinates" classes="pvpBox" alignItems="start" gap="1">
+		<Row gap="3">
+			<Text id="pvpCoordinatesTitle" classes="pvpText">XYZ:</Text>
+			<Text id="pvpCoordinatesValue" classes="pvpText">0 64 0</Text>
+		</Row>
+		<Row gap="3">
+			<Text id="pvpFacingTitle" classes="pvpText">Facing:</Text>
+			<Text id="pvpFacingValue" classes="pvpText">North</Text>
+		</Row>
+	</Column>
+	<Row id="pvpServer" classes="pvpBox">
+		<Text id="pvpServerValue" classes="pvpText">play.example.com</Text>
+	</Row>
+	<Row id="pvpFps" classes="pvpBox">
+		<Text id="pvpFpsValue" classes="pvpText">60</Text>
+		<Text id="pvpFpsTitle" classes="pvpText">FPS</Text>
+	</Row>
+	<Row id="pvpClock" classes="pvpBox">
+		<Text id="pvpClockValue" classes="pvpText">12:00</Text>
+	</Row>
+	<!-- The held item, or a bow's arrows, and how many of it the player carries. -->
+	<Row id="pvpHeldCount" classes="pvpBox" gap="2">
+		<Image id="pvpHeldCountIcon" width="16" height="16"/>
+		<Text id="pvpHeldCountValue" classes="pvpText">64</Text>
+	</Row>
+</Canvas>

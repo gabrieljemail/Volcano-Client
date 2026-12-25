@@ -14,6 +14,7 @@
 #include "../../../../ApplicationDeps.hpp"
 import Volcano;
 #include "../../../../Logger.hpp"
+#include "../../../misc/ItemDraw.hpp"
 #include "../../../entity/EntityScene.hpp"
 #include "../../../entity/models/EntityJsonModel.hpp"
 #include "../../../entity/models/Entity.hpp"
@@ -456,7 +457,8 @@ void D3D11EntityPass::Record(FrameContext& frame)
         EntityScene::CollectHeldItems(scene, heldItems);
         for (const EntityScene::HeldItemDraw& held : heldItems)
         {
-            items->DrawItem(*held.item, held.context, held.placement, frame.viewProj, glm::mat4(1.0f), 0.0f, held.glint);
+            items->DrawItem(*held.item, held.context, held.placement, frame.viewProj, glm::mat4(1.0f), 0.0f, held.glint,
+                ItemDraw::FogAt(*frame.scene, held.placement));
         }
     }
 }

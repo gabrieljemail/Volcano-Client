@@ -43,6 +43,7 @@ using Volcano::RideController;
 using Volcano::PistonSimulator;
 using Volcano::ServerSwitchTransition;
 using Volcano::MapManager;
+using Volcano::ItemPickups;
 using Volcano::LightEngine;
 using Volcano::ItemRenderer;
 using Volcano::ParticleSystem;
@@ -50,6 +51,14 @@ using Volcano::WeatherState;
 using Volcano::ResourceManager;
 using Volcano::MSAccountManager;
 using Volcano::SkinFetcher;
+using Volcano::ProfileKeys;
+using Volcano::SecureChat;
+using Volcano::AdvancementTracker;
+
+namespace GUI {
+using Volcano::GUI::PvpTracker;
+using Volcano::GUI::ToastQueue;
+}
 
 namespace Engine {
 using Volcano::Engine::RenderEngine;

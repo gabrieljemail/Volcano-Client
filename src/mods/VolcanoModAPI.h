@@ -33,7 +33,7 @@
 
 // Bumped on a breaking change (the major) or an addition (the minor).
 // Changing Application's layout is breaking: C++ mods read its fields directly.
-#define VC_API_VERSION_MAJOR 4
+#define VC_API_VERSION_MAJOR 5
 #define VC_API_VERSION_MINOR 0
 
 namespace Volcano {

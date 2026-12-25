@@ -43,6 +43,7 @@ void MapScene::CollectFrames(Application* state, const Engine::SceneView& scene,
         quad.center = entity.position - scene.cameraPosition + normal * FRONT_OFFSET;
         quad.right = glm::normalize(glm::cross(up, normal)); // Looking at the front, the picture's right hand side.
         quad.up = up;
+        quad.fog = glm::vec4(scene.skyColor, scene.FogAt(quad.center));
         out.push_back(quad);
     }
 }

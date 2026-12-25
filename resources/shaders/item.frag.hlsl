@@ -5,12 +5,14 @@ static float2 fragUV;
 static float fragLayer;
 static float4 outColor;
 static float fragLight;
+static float4 fragFog;
 
 struct SPIRV_Cross_Input
 {
     float2 fragUV : TEXCOORD0;
     float fragLayer : TEXCOORD1;
     float fragLight : TEXCOORD2;
+    float4 fragFog : TEXCOORD3;
 };
 
 struct SPIRV_Cross_Output
@@ -25,7 +27,7 @@ void frag_main()
     {
         discard;
     }
-    outColor = float4(texColor.xyz * fragLight, 1.0f);
+    outColor = float4(lerp(texColor.xyz * fragLight, fragFog.xyz, fragFog.w.xxx), 1.0f);
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
@@ -33,6 +35,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     fragUV = stage_input.fragUV;
     fragLayer = stage_input.fragLayer;
     fragLight = stage_input.fragLight;
+    fragFog = stage_input.fragFog;
     frag_main();
     SPIRV_Cross_Output stage_output;
     stage_output.outColor = outColor;

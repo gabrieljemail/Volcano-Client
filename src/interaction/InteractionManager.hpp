@@ -100,6 +100,8 @@ public:
 
     // Current block selection target, if any
     std::optional<TargetedBlock> GetTargetedBlock() const { return targetedBlock; }
+    // The entity under the crosshair, if any
+    std::optional<uint32_t> GetTargetedEntity() const { return targetedEntityId; }
     Color4i GetSelectionOutlineColor() const { return selectionOutline; }
     Color4i GetSelectionFillColor() const { return selectionFill; }
 
@@ -136,6 +138,7 @@ private:
     // anything
     std::optional<TargetedBlock> targetedBlock;
     std::optional<uint32_t> targetedEntityId;
+    float targetedEntityDistance = 0.0f; // From the eyes to where the ray met it.
 
     // Reads Graphics.BlockSelection.* again; run when the config changes.
     void RefreshSelectionStyle();

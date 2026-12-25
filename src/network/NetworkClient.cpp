@@ -10,7 +10,10 @@
 #include <thread>
 #include "TextComponent.hpp"
 #include "ChatTypes.hpp"
+#include "CommandWalker.hpp"
+#include "SecureChat.hpp"
 #include "SkinFetcher.hpp"
+#include "microsoft/ProfileKeys.hpp"
 #include "Uuid.hpp"
 #include "models/ChatEvent.hpp"
 #include "models/PacketEvent.hpp"
@@ -20,6 +23,9 @@
 #include "../RideController.hpp"
 #include "../PistonSimulator.hpp"
 #include "../MapManager.hpp"
+#include "AdvancementTracker.hpp"
+#include "RecipeUnlocks.hpp"
+#include "ReconnectPolicy.hpp"
 #include "../ServerSwitchTransition.hpp"
 #include "../audio/EntitySounds.hpp"
 #include "../interaction/CombatSounds.hpp"
@@ -33,8 +39,10 @@
 #include "../renderer/terrain/models/BlockRegistry.hpp"
 #include "../renderer/gui/models/Chat.hpp"
 #include "../renderer/gui/models/HudState.hpp"
+#include "../renderer/gui/hud/PvpTracker.hpp"
 #include "../renderer/entity/models/Entity.hpp"
 #include "../renderer/entity/models/EntityRegistry.hpp"
+#include "../renderer/entity/ItemPickups.hpp"
 #include "../audio/ServerSounds.hpp"
 #include "../renderer/particle/ParticleSystem.hpp"
 #include <glm/gtc/constants.hpp>
@@ -171,6 +179,43 @@ void HandleRemoveResourcePack(PacketReader& reader)
     }
 }
 
+const NBT::TagCompound* NbtCompound(const NBT::TagCompound& compound, const char* key)
+{
+    auto it = compound.find(key);
+    if (it == compound.end()) return nullptr;
+    auto* inner = std::get_if<std::unique_ptr<NBT::TagCompound>>(&it->second.value);
+    return inner != nullptr ? inner->get() : nullptr;
+}
+
+// A biome's environment attributes for the fog under water. Colors are "#rrggbb"; a distance is a number, or a
+// multiplier of the default.
+WaterFog ReadWaterFog(const NBT::TagCompound& biome)
+{
+    WaterFog fog;
+    const NBT::TagCompound* attributes = NbtCompound(biome, "attributes");
+    if (attributes == nullptr) return fog;
+
+    auto color = attributes->find("minecraft:visual/water_fog_color");
+    if (color != attributes->end()) {
+        auto* text = std::get_if<std::string>(&color->second.value);
+        if (text != nullptr && text->size() == 7 && text->front() == '#') {
+            fog.color = static_cast<uint32_t>(std::strtoul(text->c_str() + 1, nullptr, 16)) & 0xFFFFFFu;
+        } else if (auto number = NbtNumber(*attributes, "minecraft:visual/water_fog_color")) {
+            fog.color = static_cast<uint32_t>(static_cast<int64_t>(*number)) & 0xFFFFFFu;
+        }
+    }
+    constexpr const char* DISTANCE = "minecraft:visual/water_fog_end_distance";
+    if (auto blocks = NbtNumber(*attributes, DISTANCE)) {
+        fog.distanceScale = static_cast<float>(*blocks) / 96.0f;
+    } else if (const NBT::TagCompound* change = NbtCompound(*attributes, DISTANCE)) {
+        auto argument = NbtNumber(*change, "argument");
+        auto modifier = change->find("modifier");
+        auto* name = modifier != change->end() ? std::get_if<std::string>(&modifier->second.value) : nullptr;
+        if (argument && name != nullptr && *name == "multiply") fog.distanceScale = static_cast<float>(*argument);
+    }
+    return fog;
+}
+
 // Reads the body of a minecraft:worldgen/biome registry packet (after its identifier): the entries in id order,
 // which is the order chunks refer to biomes by. Only the fields that decide the biome's colors are kept.
 void ReadBiomeRegistry(PacketReader& reader)
@@ -215,6 +260,7 @@ void ReadBiomeRegistry(PacketReader& reader)
                     }
                 }
             }
+            info.waterFog = ReadWaterFog(**compound);
             biomes.push_back(std::move(info));
         }
         BiomeRegistry::Set(biomes);
@@ -311,6 +357,40 @@ void ReadSoundEventRegistry(PacketReader& reader)
         Log::Warn(std::string("Couldn't read the sound event registry: ") + e.what());
     }
 }
+
+// A chat message's type: the registry id plus one. A type sent inline reads as 0, which no line layout is known for.
+int32_t ReadChatType(PacketReader& reader)
+{
+    constexpr int32_t MAX_PARAMETERS = 64;
+    int32_t id = reader.ReadVarInt();
+    if (id != 0) return id;
+    for (int i = 0; i < 2; i++) { // The chat layout, then the narrator's.
+        reader.ReadString(); // Translation key.
+        int32_t count = reader.ReadVarInt();
+        if (count < 0 || count > MAX_PARAMETERS) throw std::runtime_error("implausible chat type parameter count");
+        for (int32_t p = 0; p < count; p++) reader.ReadVarInt();
+        ReadAnonymousNbtJson(reader); // Style.
+    }
+    return id;
+}
+
+// SecureChat's packets, written straight to the socket. NETWORK THREAD ONLY.
+class ChatWire : public ChatOutput
+{
+public:
+    explicit ChatWire(Connection& connection) : connection(connection) {}
+
+    bool Filter(int32_t packetId, std::vector<uint8_t>& payload) override
+    {
+        PacketEvent event{ PacketEvent::Direction::SERVERBOUND, packetId, payload };
+        return PacketEvents::Dispatch(event);
+    }
+
+    void Write(int32_t packetId, const std::vector<uint8_t>& payload) override { connection.SendPacket(packetId, payload); }
+
+private:
+    Connection& connection;
+};
 
 // A chat line's event: the sender and text, and the line as the server's chat type lays it out when it is known.
 ChatEvent MakeChatEvent(int32_t chatType, std::vector<ChatSegment> sender, std::vector<ChatSegment> message,
@@ -659,8 +739,13 @@ ParsedSlot ReadItemStack(PacketReader& reader)
 struct PlayerDataUpdate {
     std::optional<uint8_t> sharedFlags; // Index 0 (Entity.DATA_SHARED_FLAGS_ID).
     std::optional<int32_t> pose;        // Index 6 (Entity.DATA_POSE), Pose ordinal.
+    std::optional<int32_t> ticksFrozen; // Index 7 (Entity.DATA_TICKS_FROZEN).
     std::optional<float> health;        // Index 9 (LivingEntity.DATA_HEALTH_ID).
+    std::optional<int32_t> attachedEntity; // Index 9 of a firework rocket: the entity it boosts, -1 for none.
     std::optional<float> absorption;    // Index 17 in 26.1 (Player's additional hearts).
+    std::optional<uint8_t> blazeFlags;  // Index 16 (Blaze.DATA_FLAGS_ID); 0x01 is charged.
+    std::optional<int32_t> orbValue;    // Index 8, int (ExperienceOrb.DATA_VALUE).
+    std::optional<ItemStack> itemStack; // Index 8, the whole stack itemId is from.
     std::optional<int32_t> itemId;      // Index 8, item stack (ItemEntity.DATA_ITEM).
     std::optional<int32_t> mapId;       // Index 8's stack, when it is a filled map (an item frame's DATA_ITEM): -1 for other items.
 };
@@ -721,21 +806,26 @@ bool SkipParticle(PacketReader& reader)
     return false;
 }
 
-PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
+// The last metadata index worth reading for a mob or object: its orb value, a rocket's rider or a blaze's flags.
+constexpr uint8_t LAST_OBJECT_INDEX = 8, ATTACHED_INDEX = 9, BLAZE_FLAGS_INDEX = 16;
+
+// Stops after `lastIndex`: the entries come in index order.
+PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader, uint8_t lastIndex = 0xFF)
 {
-    constexpr uint8_t SHARED_FLAGS_INDEX = 0, POSE_INDEX = 6, ITEM_INDEX = 8, HEALTH_INDEX = 9, ABSORPTION_INDEX = 17,
+    constexpr uint8_t SHARED_FLAGS_INDEX = 0, POSE_INDEX = 6, FROZEN_INDEX = 7, ITEM_INDEX = 8, HEALTH_INDEX = 9, ABSORPTION_INDEX = 17,
         END_OF_DATA = 0xFF;
     PlayerDataUpdate update;
 
     for (;;) {
         uint8_t index = reader.ReadByte();
-        if (index == END_OF_DATA) break;
+        if (index == END_OF_DATA || index > lastIndex) break;
         int32_t type = reader.ReadVarInt();
 
         switch (type) {
         case 0: { // byte
             uint8_t value = reader.ReadByte();
             if (index == SHARED_FLAGS_INDEX) update.sharedFlags = value;
+            else if (index == BLAZE_FLAGS_INDEX) update.blazeFlags = value;
             break;
         }
         case 3: { // float
@@ -750,7 +840,20 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
             if (index == POSE_INDEX) update.pose = value;
             break;
         }
-        case 1: case 12: case 14: case 15: case 19: case 42: // varint-encoded (int, direction, block state(s), optvarint, humanoid_arm)
+        case 1: // int
+        {
+            int32_t value = reader.ReadVarInt();
+            if (index == FROZEN_INDEX) update.ticksFrozen = value;
+            else if (index == ITEM_INDEX) update.orbValue = value;
+            break;
+        }
+        case 19: // optional unsigned int: the value plus one, 0 for none
+        {
+            int32_t value = reader.ReadVarInt();
+            if (index == ATTACHED_INDEX) update.attachedEntity = value - 1;
+            break;
+        }
+        case 12: case 14: case 15: case 42: // varint-encoded (direction, block state(s), humanoid_arm)
         case 21: case 22: case 23: case 24: case 25: case 26: case 27: case 28: case 29: case 30: case 31: case 32: // registry variants
         case 35: case 36: case 37: case 38: // sniffer/armadillo/copper golem states
             reader.ReadVarInt();
@@ -766,6 +869,7 @@ PlayerDataUpdate ReadPlayerEntityData(PacketReader& reader)
             {
                 update.itemId = slot.item.IsEmpty() ? 0 : slot.item.itemId;
                 update.mapId = slot.item.IsEmpty() ? -1 : slot.item.mapId;
+                update.itemStack = slot.item;
             }
             if (!slot.complete) return update;
             break;
@@ -1002,6 +1106,8 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
         Log::Info("Sent Handshake + Login Start as '" + loginName + "' ("
                   + (session != nullptr ? "account" : "offline") + " UUID " + FormatUuid(uuid) + "). Waiting for response...");
 
+        bool encrypted = false;
+
         // Set Compression (0x03) can arrive before Login Success once the
         // server has compression enabled (the common case)
         for (;;) {
@@ -1019,6 +1125,7 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
                 bool shouldAuthenticate = reader.Remaining() == 0 || reader.ReadBool();
 
                 if (shouldAuthenticate && (session == nullptr || accounts == nullptr)) {
+                    disconnectReason.key = ReconnectPolicy::KEY_NOT_SIGNED_IN;
                     lastError = "This server is in online mode. Sign in with a Microsoft account first (top right), then join again.";
                     Log::Error("[NET] " + lastError);
                     return false;
@@ -1032,6 +1139,7 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
                 if (shouldAuthenticate) {
                     std::string joinError;
                     if (!accounts->JoinServer(*session, MinecraftServerHash(serverId, sharedSecret, publicKey), joinError)) {
+                        disconnectReason = DisconnectReason::FromAccountError(joinError);
                         lastError = joinError;
                         Log::Error("[NET] " + joinError);
                         return false;
@@ -1047,6 +1155,7 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
                 response.WriteBytes(encryptedToken.data(), encryptedToken.size());
                 connection.SendPacket(0x01, response.Data());
                 connection.EnableEncryption(sharedSecret);
+                encrypted = true;
                 Log::Info(shouldAuthenticate ? "Login encryption on (authenticated)." : "Login encryption on.");
                 continue;
             }
@@ -1065,6 +1174,8 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
                 Log::Info("Login Success: " + serverUsername
                           + " (" + FormatUuid(serverUuid) + ")");
                 loginUsername = serverUsername;
+                loginUuid = serverUuid;
+                if (encrypted && session != nullptr && serverUuid == session->uuid) chatAccount = *session;
 
                 // The profile's properties follow; the textures one is this player's skin.
                 int32_t propertyCount = reader.Remaining() > 0 ? reader.ReadVarInt() : 0;
@@ -1106,9 +1217,9 @@ bool NetworkClient::ConnectAndLogin(const std::string& host, uint16_t port, cons
             }
 
             if (packetId == 0x00) {
-                std::string reason = reader.ReadString();
-                Log::Error("Server disconnected during login: " + reason);
-                lastError = reason;
+                disconnectReason = DisconnectReason::FromLoginJson(reader.ReadString());
+                lastError = disconnectReason.text;
+                Log::Error("Server disconnected during login: " + lastError);
                 return false;
             }
 
@@ -1324,9 +1435,9 @@ bool NetworkClient::RunConfiguration(Application* state)
         if (packetId == ConfigS2C::Disconnect) {
             // reason is `anonymousNbt` per this client's own bundled
             // protocol.json, not a plain string
-            std::string reason = PlainText(ReadTextComponent(reader));
-            Log::Error("Server disconnected during configuration: " + reason);
-            lastError = reason;
+            disconnectReason = DisconnectReason::FromNetwork(reader);
+            lastError = disconnectReason.text;
+            Log::Error("Server disconnected during configuration: " + lastError);
             return false;
         }
 
@@ -1362,8 +1473,33 @@ void NetworkClient::SendPlayerPosition(glm::vec3 position, float yaw, float pitc
     connection.SendPacket(PlayC2S::SetPlayerPositionAndRotation, writer.Data());
 }
 
+void NetworkClient::UpdateChat(Application* state)
+{
+    GUI::Chat::ApplyDeletions();
+    SecureChat* chat = state->secureChat;
+    if (chat == nullptr || !chat->IsActive()) return;
+
+    ChatWire wire(connection);
+    auto now = std::chrono::steady_clock::now();
+    if (chatAccount.has_value() && state->profileKeys != nullptr && now >= nextKeyCheck) {
+        nextKeyCheck = now + std::chrono::milliseconds(50);
+        if (chat->IsSigned()) state->profileKeys->Prepare(*chatAccount, false); // Refreshes them when they are due.
+        chat->SetKeys(chatAccount->uuid, state->profileKeys->Get(chatAccount->uuid), wire);
+    }
+    if (chat->HasQueued()) {
+        std::shared_ptr<const CommandTree> tree;
+        {
+            std::lock_guard<std::mutex> lock(state->commandsMutex);
+            tree = state->commands;
+        }
+        chat->Flush(tree, wire);
+    }
+}
+
 void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
 {
+    if (state->secureChat != nullptr) state->secureChat->End(); // Until this server's Login Play.
+
     // Bounds how long WaitForReadable() below can block with nothing to
     // read, so this loop can drive TickLoop::Tick() on its own steady
     // cadence even when the server goes quiet between packets (idle time
@@ -1477,6 +1613,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         // WaitForReadable below, since that call cancels socket operations
         // and a write racing it can be left half-written
         connection.FlushOutbound();
+        UpdateChat(state);
 
         networkStats.SetLoopPhase(2);
         if (!connection.WaitForReadable(kReadPollInterval)) {
@@ -1488,27 +1625,49 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         int32_t packetId = connection.ReadPacket(payload);
         networkStats.SetLoopPhase(4, packetId);
 
+        // Read before a listener can touch it: the server counts every signed message it sent, dropped here or not.
+        std::optional<ChatSignature> chatSignature;
+        if (packetId == PlayS2C::PlayerChatMessage && state->secureChat != nullptr) {
+            chatSignature = state->secureChat->ReceivePlayerChat(payload);
+        }
+
         // Clientbound tap: listeners may edit the packet or drop it unhandled.
         PacketEvent packetEvent{ PacketEvent::Direction::CLIENTBOUND, packetId, payload };
-        if (!PacketEvents::Dispatch(packetEvent)) continue;
+        const bool delivered = PacketEvents::Dispatch(packetEvent);
+        if (chatSignature.has_value()) {
+            ChatWire wire(connection);
+            state->secureChat->MarkProcessed(*chatSignature, delivered, wire);
+        }
+        if (!delivered) continue;
 
         PacketReader reader(payload.data(), payload.size());
 
         if (packetId == PlayS2C::LoginPlay) {
+            {
+                std::lock_guard<std::mutex> lock(state->commandsMutex);
+                state->commands.reset(); // The last server's: it must not decide what gets signed here.
+            }
+            if (state->secureChat != nullptr) state->secureChat->Begin();
+            if (chatAccount.has_value() && state->profileKeys != nullptr) state->profileKeys->Prepare(*chatAccount, true);
             try {
                 int32_t entityId = reader.ReadInt();
                 state->localEntityId.store(entityId); // PlayC2S::PlayerCommand has to name this.
                 state->hasteAmplifier.store(-1); // A new world starts without effects; the server resends any that apply.
                 state->conduitPowerAmplifier.store(-1);
                 state->miningFatigueAmplifier.store(-1);
+                state->levitationAmplifier.store(-1);
+                state->slowFallingAmplifier.store(-1);
+                if (state->tickLoop != nullptr) state->tickLoop->SetGliding(false);
                 GUI::HudState::Get().Reset(); // Titles, action bar, scoreboard and effects belong to the world we left.
+                if (state->pvpTracker != nullptr) state->pvpTracker->Reset();
                 reader.ReadBool(); // isHardcore
                 int32_t worldCount = reader.ReadVarInt();
                 for (int32_t i = 0; i < worldCount; i++) reader.ReadString(); // worldNames
                 reader.ReadVarInt(); // maxPlayers
                 reader.ReadVarInt(); // viewDistance
                 reader.ReadVarInt(); // simulationDistance
-                reader.ReadBool();   // reducedDebugInfo
+                bool reducedDebugInfo = reader.ReadBool();
+                if (state->pvpTracker != nullptr) state->pvpTracker->SetReducedDebugInfo(reducedDebugInfo);
                 reader.ReadBool();   // enableRespawnScreen
                 reader.ReadBool();   // doLimitedCrafting
                 int32_t dimensionTypeId = reader.ReadVarInt(); // worldState.dimension: index into the dimension_type registry
@@ -1521,7 +1680,10 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 reader.ReadLong();   // worldState.hashedSeed
                 uint8_t gameMode = reader.ReadByte(); // worldState.gamemode
                 state->localGameMode.store(gameMode, std::memory_order_relaxed);
-                // Rest of SpawnInfo (previousGamemode, isDebug, isFlat, death,
+                reader.ReadByte(); // worldState.previousGamemode
+                reader.ReadBool(); // worldState.isDebug
+                state->flatWorld.store(reader.ReadBool(), std::memory_order_relaxed);
+                // Rest of SpawnInfo (death,
                 // portalCooldown, seaLevel) and enforcesSecureChat aren't
                 // needed - nothing else in this packet is read.
             } catch (const std::exception& e) {
@@ -1558,7 +1720,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 // 0x04 mayFly, 0x08 instabuild.
                 uint8_t flags = reader.ReadByte();
                 reader.ReadFloat();
-                reader.ReadFloat();
+                state->abilityWalkingSpeed.store(reader.ReadFloat(), std::memory_order_relaxed);
                 state->canInstabuild.store((flags & 0x08) != 0, std::memory_order_relaxed);
                 state->mayFly.store((flags & 0x04) != 0, std::memory_order_relaxed);
                 // The server is authoritative for the flying state too - it
@@ -1573,6 +1735,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         }
 
         if (packetId == PlayS2C::Respawn) {
+            bool keepsEntityData = false; // A dimension change: a glide goes on through it.
             try {
                 DimensionTypes::Select(reader.ReadVarInt()); // dimension type id; chunks of the new dimension follow
                 std::string dimensionName = reader.ReadString();
@@ -1581,12 +1744,25 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     state->currentDimension = dimensionName;
                 }
                 Log::Info("Respawn: switching to dimension " + dimensionName);
+                reader.ReadLong(); // hashedSeed
+                reader.Skip(3);    // gamemode, previousGamemode, isDebug
+                state->flatWorld.store(reader.ReadBool(), std::memory_order_relaxed);
+                if (reader.ReadBool()) { // Last death: dimension and packed position.
+                    reader.ReadString();
+                    reader.Skip(8);
+                }
+                reader.ReadVarInt(); // portalCooldown
+                reader.ReadVarInt(); // seaLevel
+                keepsEntityData = (reader.ReadByte() & 0x02) != 0;
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Respawn (resetting world state anyway): ") + e.what());
             }
 
             // Sent on every dimension change, not just death
             state->ResetWorldState();
+            state->levitationAmplifier.store(-1); // The server sends the effects that last again.
+            state->slowFallingAmplifier.store(-1);
+            if (!keepsEntityData && state->tickLoop != nullptr) state->tickLoop->SetGliding(false);
 
             // A respawn is a fresh player entity server-side: not sprinting,
             // no keys held. TickLoop resets its own side the same way once
@@ -1739,8 +1915,10 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     } else {
                         GUI::HudState::Get().RemoveEffect(effectId);
                     }
-                    // Registry ids: Haste 2, Mining Fatigue 3, Conduit Power 28 (minecraft-data effects.json).
-                    if (effectId == 2) state->hasteAmplifier.store(amplifier);
+                    // Registry ids: Haste 2, Mining Fatigue 3, Levitation 24, Slow Falling 27, Conduit Power 28 (minecraft-data effects.json).
+                    if (effectId == 24) state->levitationAmplifier.store(amplifier);
+                    else if (effectId == 27) state->slowFallingAmplifier.store(amplifier);
+                    else if (effectId == 2) state->hasteAmplifier.store(amplifier);
                     else if (effectId == 3) state->miningFatigueAmplifier.store(amplifier);
                     else if (effectId == 28) state->conduitPowerAmplifier.store(amplifier);
                 }
@@ -2050,6 +2228,22 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         if (packetId == PlayS2C::DamageEvent) {
             uint32_t entityId = static_cast<uint32_t>(reader.ReadVarInt());
 
+            if (state->pvpTracker != nullptr)
+            {
+                std::optional<int32_t> direct; // The entity that dealt the damage itself; 0 on the wire is none.
+                try
+                {
+                    PacketReader source = reader;
+                    source.ReadVarInt(); // Source type.
+                    source.ReadVarInt(); // Cause entity + 1.
+                    if (int32_t id = source.ReadVarInt(); id > 0) direct = id - 1;
+                }
+                catch (const std::exception&)
+                {
+                }
+                state->pvpTracker->OnHurt(static_cast<int32_t>(entityId), direct, state->localEntityId.load());
+            }
+
             // Copy what the sound needs and play it outside the lock.
             uint16_t type = 0;
             glm::vec3 hurtPosition{0.0f};
@@ -2265,6 +2459,11 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             // on this connection. Leaving the Play phase first stops the tick thread queueing play packets.
             if (state->serverSwitch != nullptr) state->serverSwitch->Begin(); // Blur the old world before it is cleared.
             state->SetConnectionPhase(ConnectionPhase::Configuring, "Switching servers");
+            if (state->secureChat != nullptr) {
+                ChatWire wire(connection);
+                state->secureChat->SendAcknowledgement(wire);
+                state->secureChat->End();
+            }
             PacketWriter ack;
             connection.SendPacket(PlayC2S::ConfigurationAcknowledged, ack.Data());
             Log::Info("[NET] Server asked for reconfiguration; acknowledged.");
@@ -2301,6 +2500,26 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     state->maps->OnMapData(mapId, scale, locked, columns, rows, patchX, patchY, colors.data(), colors.size());
             } catch (const std::exception& e) {
                 Log::Error(std::string("[NET] Failed to parse Map Item Data: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::UpdateAdvancements) {
+            try {
+                if (state->advancements != nullptr) state->advancements->OnPacket(reader, state->toasts);
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse Update Advancements: ") + e.what());
+            }
+            continue;
+        }
+
+        if (packetId == PlayS2C::RecipeBookAdd) {
+            try {
+                for (RecipeUnlocks::Recipe& recipe : RecipeUnlocks::Read(reader)) {
+                    if (state->toasts != nullptr) state->toasts->PushRecipe(std::move(recipe.station), std::move(recipe.result));
+                }
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse Recipe Book Add: ") + e.what());
             }
             continue;
         }
@@ -2390,6 +2609,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 entity.pitch = entity.previousPitch = PitchByteToRadians(spawnPitchByte);
                 entity.velocity = spawnVelocity;
                 entity.lastUpdateTime = entity.lastRotationTime = entity.lastHeadTime = std::chrono::steady_clock::now();
+                entity.spawnTick = state->clientTicks.load(std::memory_order_relaxed);
 
                 const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entityType);
 
@@ -2411,6 +2631,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         entity.display = display;
                     }
                     if (info->name == "falling_block") entity.blockStateId = objectData;
+                    if (info->name == "experience_orb") entity.experienceValue = 0; // The value follows in its metadata.
                     if (info->name == "item_frame" || info->name == "glow_item_frame") entity.frameFacing = static_cast<int8_t>(objectData);
                     else if (info->name == "tnt") entity.blockStateId = BlockRegistry::DefaultStateIdForName("tnt");
                 }
@@ -2632,6 +2853,18 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             continue;
         }
 
+        if (packetId == PlayS2C::TakeItemEntity) {
+            try {
+                uint32_t takenId = static_cast<uint32_t>(reader.ReadVarInt());
+                uint32_t collectorId = static_cast<uint32_t>(reader.ReadVarInt());
+                int32_t amount = reader.ReadVarInt();
+                if (state->itemPickups != nullptr) state->itemPickups->Take(takenId, collectorId, amount);
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse Take Item Entity: ") + e.what());
+            }
+            continue;
+        }
+
         if (packetId == PlayS2C::EntityDestroy) {
             try {
                 int32_t count = reader.ReadVarInt();
@@ -2712,6 +2945,12 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 int8_t status = static_cast<int8_t>(reader.ReadByte());
 
                 constexpr int8_t LEGACY_HURT = 2, DEATH = 3, TOTEM_OF_UNDYING = 35;
+                constexpr int8_t REDUCED_DEBUG_INFO = 22, FULL_DEBUG_INFO = 23; // The gamerule changed.
+                if ((status == REDUCED_DEBUG_INFO || status == FULL_DEBUG_INFO) && state->pvpTracker != nullptr
+                    && static_cast<int32_t>(entityId) == state->localEntityId.load())
+                {
+                    state->pvpTracker->SetReducedDebugInfo(status == REDUCED_DEBUG_INFO);
+                }
                 std::lock_guard lock(state->entitiesMutex);
                 if (Entity* entity = state->FindEntity(entityId)) {
                     if (status == LEGACY_HURT) entity->lastHurtTime = std::chrono::steady_clock::now();
@@ -2795,8 +3034,8 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             continue;
         }
 
-        // Only players' metadata is read (health, sneaking/sprinting/
-        // invisible flags) - nothing else tracked here has a use for it yet.
+        // Players' metadata (health, pose and shared flags), what items, frames and
+        // displays show, and for every other entity its fire and an orb's value.
         if (packetId == PlayS2C::SetEntityData) {
             try {
                 uint32_t entityId = static_cast<uint32_t>(reader.ReadVarInt());
@@ -2804,6 +3043,9 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 bool isItem = false;
                 bool isFrame = false;
                 bool isDisplay = false;
+                bool isRocket = false;
+                bool isObject = false; // Any other entity: only its fire and an orb's value are read.
+                bool isBlaze = false;
                 {
                     std::lock_guard lock(state->entitiesMutex);
                     isPlayer = state->FindPlayerEntity(entityId) != nullptr;
@@ -2815,6 +3057,9 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                             isItem = info != nullptr && info->name == "item";
                             isFrame = info != nullptr && (info->name == "item_frame" || info->name == "glow_item_frame");
                             isDisplay = entity->display.has_value();
+                            isObject = !isItem && !isFrame;
+                            isBlaze = info != nullptr && info->name == "blaze";
+                            isRocket = info != nullptr && info->name == "firework_rocket";
                         }
                     }
                 }
@@ -2829,9 +3074,15 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     }
                     continue;
                 }
-                if (!isPlayer && !isItem && !isFrame && !isLocal) continue;
+                if (!isPlayer && !isItem && !isFrame && !isLocal && !isObject) continue;
 
-                PlayerDataUpdate update = ReadPlayerEntityData(reader);
+                PlayerDataUpdate update = ReadPlayerEntityData(reader,
+                    isBlaze ? BLAZE_FLAGS_INDEX : isRocket ? ATTACHED_INDEX : isObject ? LAST_OBJECT_INDEX : uint8_t{0xFF});
+                if (isLocal && update.sharedFlags) state->localOnFire.store((*update.sharedFlags & 0x01u) != 0);
+                if (isLocal && update.sharedFlags && state->tickLoop != nullptr) {
+                    state->tickLoop->SetGliding((*update.sharedFlags & 0x80u) != 0); // The server's word ends or starts a glide.
+                }
+                if (isLocal && update.ticksFrozen) state->localTicksFrozen.store(*update.ticksFrozen);
                 if (isLocal && update.absorption)
                 {
                     std::lock_guard<std::mutex> lock(state->healthMutex);
@@ -2839,6 +3090,14 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 }
 
                 std::lock_guard lock(state->entitiesMutex);
+                if (Entity* entity = state->FindEntity(entityId))
+                {
+                    // A blaze burns while it is charged, whatever its fire flag says (Blaze.isOnFire).
+                    if (isBlaze) { if (update.blazeFlags) entity->onFire = (*update.blazeFlags & 0x01u) != 0; }
+                    else if (update.sharedFlags) entity->onFire = (*update.sharedFlags & 0x01u) != 0;
+                    if (update.attachedEntity && isRocket) entity->attachedEntityId = *update.attachedEntity;
+                    if (update.orbValue && entity->IsExperienceOrb()) entity->experienceValue = std::max(0, *update.orbValue);
+                }
                 if (isFrame)
                 {
                     if (Entity* entity = state->FindEntity(entityId))
@@ -2850,9 +3109,10 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                 }
                 if (isItem)
                 {
-                    if (update.itemId)
+                    if (Entity* entity = state->FindEntity(entityId); entity != nullptr && update.itemStack)
                     {
-                        if (Entity* entity = state->FindEntity(entityId)) entity->itemId = *update.itemId;
+                        entity->itemStack = *update.itemStack;
+                        entity->itemId = entity->itemStack.IsEmpty() ? 0 : entity->itemStack.DisplayItemId();
                     }
                     continue;
                 }
@@ -2862,6 +3122,7 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                         player->sprinting = (*update.sharedFlags & 0x08u) != 0;
                         player->swimming = (*update.sharedFlags & 0x10u) != 0;
                         player->invisible = (*update.sharedFlags & 0x20u) != 0;
+                        player->fallFlying = (*update.sharedFlags & 0x80u) != 0;
                     }
                     if (update.pose) player->pose = *update.pose;
                     if (update.health) {
@@ -3018,7 +3279,10 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
                     }
                     if (actions & UPDATE_GAME_MODE) gameMode = static_cast<GameMode>(reader.ReadVarInt());
                     if (actions & UPDATE_LISTED) reader.ReadVarInt();
-                    if (actions & UPDATE_LATENCY) reader.ReadVarInt();
+                    if (actions & UPDATE_LATENCY) {
+                        int32_t latency = reader.ReadVarInt();
+                        if (state->pvpTracker != nullptr && uuid == loginUuid) state->pvpTracker->SetPing(latency);
+                    }
                     if (actions & UPDATE_DISPLAY_NAME) {
                         if (reader.ReadBool()) ReadTextComponent(reader); // display name NBT, unused
                     }
@@ -3154,41 +3418,28 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             // Logged unconditionally, before parsing even starts
             Log::Info("[NET] Received PlayerChatMessage, " + std::to_string(payload.size()) + " bytes");
 
-            // Best-effort
             try {
-                reader.ReadVarInt(); // global index
-                std::array<uint8_t, 16> senderUuid{};
-                reader.ReadBytes(senderUuid.data(), senderUuid.size());
-                reader.ReadVarInt(); // index
-
-                if (reader.ReadBool()) reader.Skip(256); // message signature, fixed-length when present
-
-                std::string plainBody = reader.ReadString();
-                reader.ReadLong(); // timestamp
-                reader.ReadLong(); // salt
-
-                int32_t previousCount = reader.ReadVarInt();
-                for (int32_t i = 0; i < previousCount; i++) {
-                    int32_t id = reader.ReadVarInt();
-                    if (id == 0) reader.Skip(256); // full signature, when this entry isn't a cache reference
-                }
+                PlayerChatHeader header = PlayerChatHeader::Read(reader);
 
                 std::vector<ChatSegment> message;
                 if (reader.ReadBool()) message = ReadTextComponent(reader); // Unsigned Content: preferred display form
-                if (message.empty()) message = { ChatSegment{ plainBody, 0xFFFFFFu } };
+                if (message.empty()) message = { ChatSegment{ header.content, 0xFFFFFFu } };
 
+                // The filter mask is only read past: Client Information asks for no filtering, so it changes nothing.
                 int32_t filterType = reader.ReadVarInt();
                 if (filterType == 2) { // PARTIALLY_FILTERED
                     int32_t longCount = reader.ReadVarInt();
+                    if (longCount < 0) throw std::runtime_error("negative filter mask length");
                     reader.Skip(static_cast<size_t>(longCount) * 8);
                 }
 
-                int32_t chatType = reader.ReadVarInt();
+                int32_t chatType = ReadChatType(reader);
                 std::vector<ChatSegment> sender = ReadTextComponent(reader);
                 std::vector<ChatSegment> target;
                 bool hasTarget = reader.ReadBool();
                 if (hasTarget) target = ReadTextComponent(reader); // Whisper or team message recipient.
                 ChatEvent event = MakeChatEvent(chatType, std::move(sender), std::move(message), hasTarget ? &target : nullptr);
+                event.signature = header.signature;
 
                 GUI::Chat::AddMessage(event);
                 FireChatReceived(state, event);
@@ -3198,11 +3449,22 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
             continue;
         }
 
+        if (packetId == PlayS2C::DeleteChat) {
+            try {
+                if (state->secureChat != nullptr) {
+                    if (auto deleted = state->secureChat->ReceiveDeleteChat(reader)) GUI::Chat::DeleteMessage(*deleted);
+                }
+            } catch (const std::exception& e) {
+                Log::Error(std::string("[NET] Failed to parse Delete Chat: ") + e.what());
+            }
+            continue;
+        }
+
         if (packetId == PlayS2C::DisguisedChatMessage) {
             // The server's own text under a chat type: /say, /me, /msg and plugin broadcasts.
             try {
                 std::vector<ChatSegment> message = ReadTextComponent(reader);
-                int32_t chatType = reader.ReadVarInt();
+                int32_t chatType = ReadChatType(reader);
                 std::vector<ChatSegment> sender = ReadTextComponent(reader);
                 std::vector<ChatSegment> target;
                 bool hasTarget = reader.ReadBool();
@@ -3219,9 +3481,9 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
         if (packetId == PlayS2C::Disconnect) {
             // Same anonymousNbt reason field as the Configuration-state
             // Disconnect above
-            std::string reason = PlainText(ReadTextComponent(reader));
-            Log::Error("Server disconnected: " + reason);
-            lastError = reason;
+            disconnectReason = DisconnectReason::FromNetwork(reader);
+            lastError = disconnectReason.text;
+            Log::Error("Server disconnected: " + lastError);
             return;
         }
 
@@ -3240,51 +3502,34 @@ void NetworkClient::RunPlayLoop(Application* state, std::stop_token stopToken)
 
 void SendChatMessage(Application* state, const std::string& message)
 {
-    // The loaded copy keeps the connection alive for the rest of this
-    // function even if the session ends mid-call
-    std::shared_ptr<Connection> connection = state->activeConnection.load();
-    if (connection == nullptr) {
+    if (state->activeConnection.load() == nullptr || state->secureChat == nullptr) {
         Log::Info("Dropped outgoing chat message, no active connection: " + message);
         return;
     }
-
-    try {
-        PacketWriter writer;
-        writer.WriteString(message);
-        writer.WriteLong(std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::system_clock::now().time_since_epoch()).count());
-        writer.WriteLong(0); // salt - 0 since this message is unsigned.
-        writer.WriteBool(false); // signature present? No (see PacketIds.hpp's own comment).
-        writer.WriteVarInt(0); // offset
-        std::array<uint8_t, 3> acknowledged{}; // All-zero 20-bit "last seen" bitset
-        writer.WriteBytes(acknowledged.data(), acknowledged.size());
-        writer.WriteBytes(reinterpret_cast<const uint8_t*>("\x00"), 1); // checksum
-
-        connection->QueuePacket(PlayC2S::ChatMessage, writer.Data());
-        // Neither this nor SendChatCommand below logged anything on a
-        // successful queue
-        Log::Info("[NET] Queued chat message: " + message);
-    } catch (const std::exception& e) {
-        Log::Error(std::string("[NET] Failed to send chat message: ") + e.what());
-    }
+    state->secureChat->QueueMessage(message);
+    Log::Info("[NET] Queued chat message: " + message);
 }
 
 void SendChatCommand(Application* state, const std::string& command)
 {
-    std::shared_ptr<Connection> connection = state->activeConnection.load();
-    if (connection == nullptr) {
+    if (state->activeConnection.load() == nullptr || state->secureChat == nullptr) {
         Log::Info("Dropped outgoing command, no active connection: /" + command);
         return;
     }
+    state->secureChat->QueueCommand(command);
+    Log::Info("[NET] Queued chat command: /" + command);
+}
 
-    try {
-        PacketWriter writer;
-        writer.WriteString(command); // No leading "/" - the packet field is just the command text.
-        connection->QueuePacket(PlayC2S::ChatCommand, writer.Data());
-        Log::Info("[NET] Queued chat command: /" + command);
-    } catch (const std::exception& e) {
-        Log::Error(std::string("[NET] Failed to send chat command: ") + e.what());
+bool SendUnattendedCommand(Application* state, const std::string& command)
+{
+    std::shared_ptr<const CommandTree> tree;
+    {
+        std::lock_guard<std::mutex> lock(state->commandsMutex);
+        tree = state->commands;
     }
+    if (!CommandWalker(tree).SignableArguments(command).empty()) return false;
+    SendChatCommand(state, command);
+    return true;
 }
 
 void SendRespawnRequest(Application* state)

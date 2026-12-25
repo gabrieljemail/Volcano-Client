@@ -15,6 +15,7 @@ static float2 fragUV;
 static float2 inUV;
 static float fragLayer;
 static float inLayer;
+static float4 fragFog;
 static float fragTime;
 static float fragLight;
 
@@ -31,7 +32,8 @@ struct SPIRV_Cross_Output
     float2 fragUV : TEXCOORD0;
     float fragLayer : TEXCOORD1;
     float fragLight : TEXCOORD2;
-    float fragTime : TEXCOORD3;
+    float4 fragFog : TEXCOORD3;
+    float fragTime : TEXCOORD4;
     float4 gl_Position : SV_Position;
 };
 
@@ -42,17 +44,18 @@ void vert_main()
     float lit = max(dot(normal, float3(0.15690000355243682861328125f, 0.78450000286102294921875f, -0.549199998378753662109375f)), 0.0f) + max(dot(normal, float3(-0.15690000355243682861328125f, 0.78450000286102294921875f, 0.549199998378753662109375f)), 0.0f);
     fragUV = inUV;
     fragLayer = inLayer;
+    fragFog = float4(pc_normalRow0.w, pc_normalRow1.w, pc_normalRow2.w, pc_params.w);
     fragTime = pc_params.z;
-    float _100;
+    float _111;
     if (pc_params.x > 0.5f)
     {
-        _100 = 1.0f;
+        _111 = 1.0f;
     }
     else
     {
-        _100 = min(1.0f, 0.4000000059604644775390625f + (0.60000002384185791015625f * lit));
+        _111 = min(1.0f, 0.4000000059604644775390625f + (0.60000002384185791015625f * lit));
     }
-    fragLight = _100 * (1.0f - pc_params.y);
+    fragLight = _111 * (1.0f - pc_params.y);
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
@@ -66,6 +69,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     stage_output.gl_Position = gl_Position;
     stage_output.fragUV = fragUV;
     stage_output.fragLayer = fragLayer;
+    stage_output.fragFog = fragFog;
     stage_output.fragTime = fragTime;
     stage_output.fragLight = fragLight;
     return stage_output;

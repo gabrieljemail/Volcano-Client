@@ -280,7 +280,7 @@ bool D3D11ItemRenderer::LoadGlintSheet()
 }
 
 void D3D11ItemRenderer::DrawItem(const std::string& itemName, const std::string& context_, const glm::mat4& placement,
-    const glm::mat4& viewProj, const glm::mat4& pivotRotation, float darkness, bool glint)
+    const glm::mat4& viewProj, const glm::mat4& pivotRotation, float darkness, bool glint, const glm::vec4& fog)
 {
     if (!initialized || textures == nullptr) return;
     const ItemModel* model = ItemModel::ForItem(itemName, *textures);
@@ -288,7 +288,10 @@ void D3D11ItemRenderer::DrawItem(const std::string& itemName, const std::string&
     const Mesh* mesh = MeshFor(itemName, *model);
     if (mesh == nullptr) return;
 
-    Upload(ItemDraw::MakeWorld(*model, context_, placement, viewProj, pivotRotation, darkness, ItemDraw::GlintSeconds()));
+    ItemDrawParams draw = ItemDraw::MakeWorld(*model, context_, placement, viewProj, pivotRotation, darkness,
+        ItemDraw::GlintSeconds());
+    ItemDraw::SetFog(draw, fog);
+    Upload(draw);
     BindOpaque();
     DrawMesh(*mesh);
 

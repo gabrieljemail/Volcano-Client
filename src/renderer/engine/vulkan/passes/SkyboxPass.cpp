@@ -498,6 +498,7 @@ void SkyboxPass::Record(FrameContext& frame)
 {
     if (pipeline == VK_NULL_HANDLE) return;
     const SceneView& scene = *frame.scene;
+    if (scene.skyHidden && !scene.menuBackground) return; // The clear color is the fog's.
 
     Push push{};
     if (scene.menuBackground)

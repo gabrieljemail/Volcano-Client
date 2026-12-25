@@ -37,5 +37,6 @@
 #include "interaction/SwingTracker.hpp"
 #include "network/CommandTree.hpp"
 #include "network/TextComponent.hpp"
+#include "network/DisconnectReason.hpp"
 
 #endif

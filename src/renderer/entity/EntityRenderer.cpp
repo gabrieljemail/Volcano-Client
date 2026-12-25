@@ -23,6 +23,7 @@
 #include "models/EntitySeat.hpp"
 #include "models/BodyRotation.hpp"
 #include "models/EntityAnimation.hpp"
+#include "../misc/ItemDraw.hpp"
 #include "../misc/ItemRenderer.hpp"
 #include "../engine/vulkan/VulkanRenderEngine.hpp"
 #include "../../inventory/ItemRegistry.hpp"
@@ -779,6 +780,7 @@ void LoadMobManifest()
                 mob.armorOuter = CachedMesh("armor_outer.json", scale);
                 mob.armorInner = CachedMesh("armor_inner.json", scale);
             }
+            if (mob.armorOuter != nullptr || entry.value("wings", false)) mob.wings = CachedMesh("elytra.json", scale);
             if (entry.contains("layers"))
             {
                 for (const auto& layer : entry.at("layers"))
@@ -1987,7 +1989,8 @@ void EntityRenderer::Shutdown()
 }
 
 void EntityRenderer::RecordDraw(VkCommandBuffer cmd, uint32_t frameIndex, Application* state,
-    const glm::mat4& view, const glm::mat4& proj, const glm::vec3& cameraPosition, bool indirect)
+    const glm::mat4& view, const glm::mat4& proj, const glm::vec3& cameraPosition, bool indirect,
+    const Engine::SceneView* fogScene)
 {
     UploadFinishedSkins(state);
 
@@ -2143,7 +2146,8 @@ void EntityRenderer::RecordDraw(VkCommandBuffer cmd, uint32_t frameIndex, Applic
         {
             if (!state->itemRenderer->HasModel(*hand.item)) continue;
             state->itemRenderer->RecordItem(cmd, *hand.item, hand.context, hand.placement, viewProj,
-                glm::mat4(1.0f), 0.0f, hand.glint);
+                glm::mat4(1.0f), 0.0f, hand.glint,
+                fogScene != nullptr ? ItemDraw::FogAt(*fogScene, hand.placement) : glm::vec4(0.0f));
         }
     }
 }
@@ -2394,6 +2398,7 @@ void EntityRenderer::RecordShadowCasters(VkCommandBuffer cmd, VkPipelineLayout l
             anim.headYRot = it->second.headYRot;
             anim.riding = it->second.riding;
             anim.ridingBoat = it->second.ridingBoat;
+            anim.glide = it->second.glide;
         }
         if (entity != nullptr && entity->lastSwingTime != std::chrono::steady_clock::time_point{})
         {
@@ -2439,6 +2444,7 @@ void EntityRenderer::RecordShadowCasters(VkCommandBuffer cmd, VkPipelineLayout l
     {
         if (!entity.visible || entity.itemId != 0 || id == static_cast<uint32_t>(state->localEntityId.load())) return;
         if (entity.boundingBox.x < 0.25f && entity.boundingBox.y < 0.25f) return; // Arrows, drops and the like.
+        if (entity.IsExperienceOrb()) return;
         if (state->FindPlayerEntity(id) != nullptr) return;
 
         const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entity.type);

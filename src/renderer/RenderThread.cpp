@@ -13,6 +13,7 @@
 #include "RenderThread.hpp"
 #include "VulkanInit.hpp"
 #include "gui/GUIController.hpp"
+#include "misc/DynamicLightScene.hpp"
 #include "../TickLoop.hpp"
 #include "../ModLoader.hpp"
 #include "../DropKey.hpp"
@@ -35,7 +36,8 @@ void SendPlayerAbilities(Application* state, bool flying);
 
 namespace Volcano {
 
-RenderThread::RenderThread(Volcano::Application* application) : state(application), weatherEffects(application)
+RenderThread::RenderThread(Volcano::Application* application)
+    : state(application), weatherEffects(application), cameraEffects(application)
 {
     if (state && state->targetFPS > 0)
     {
@@ -280,6 +282,8 @@ void RenderThread::PollInputs()
         // When false, scrolling down goes to the next slot. When true, this is reversed.
         bool direction = std::get<bool>(state->config->Get("Controls.ScrollDirection", false));
         double scroll = state->input->GetScrollDeltaY() * strength;
+        cameraEffects.SetZoomHeld(state->input->IsActive("Zoom"));
+        if (cameraEffects.zoom.Scroll(static_cast<float>(state->input->GetScrollDeltaY()))) scroll = 0.0; // The zoom took it.
         if (scroll != 0.0)
         {
         	int dir = scroll > 0.0 ? (direction ? 1 : -1) : (direction ? -1 : 1);
@@ -291,6 +295,10 @@ void RenderThread::PollInputs()
            	}
             SendHeldItemSlot(state, slot);
         }
+    }
+    else
+    {
+        cameraEffects.SetZoomHeld(false);
     }
 
     // Drop key: a tap drops one item, holding it (or Ctrl) drops the stack
@@ -331,7 +339,7 @@ void RenderThread::PollInputs()
         float dy = state->input->GetAxis("Camera.Y");
         float sensitivity = static_cast<float>(
             std::get<uint32_t>(state->config->Get("Controls.Mouse.Sensitivity", uint32_t{100}))) / 100.0f;
-        state->player->camera.ApplyMouseDelta(dx, dy, sensitivity);
+        state->player->camera.ApplyMouseDelta(dx, dy, sensitivity * cameraEffects.TurnScale());
     }
 
     // Mainhand/offhand interaction (attack; block breaking/placing once
@@ -350,8 +358,8 @@ void RenderThread::PollInputs()
     // as the flight speed boost; Move.FlyBoost is a separate key for players
     // who'd rather not share it.
     bool effectiveSprint = toggleSprint ? sprintToggled : state->input->IsActive("Sprint");
-    state->tickLoop->SetFlyBoost(inputAllowed
-        && (effectiveSprint || state->input->IsActive("Move.FlyBoost")));
+    cameraEffects.flyBoost = inputAllowed && (effectiveSprint || state->input->IsActive("Move.FlyBoost"));
+    state->tickLoop->SetFlyBoost(cameraEffects.flyBoost);
     state->tickLoop->PublishInput(
         inputAllowed,
         state->input->GetAxis("Move.Forward"),
@@ -536,6 +544,7 @@ Engine::SceneView RenderThread::BuildSceneView()
         cameraBase.y += (BODY_VIEW_EYE - STANDING_EYE) * std::min(eye / STANDING_EYE, 1.0f);
     }
     scene.view = state->player->camera.GetViewMatrix(cameraBase);
+    cameraEffects.Update(frameDeltaTime);
     scene.proj = BuildProjection(state->renderEngine->GetExtent());
     scene.cameraPosition = state->player->camera.GetCameraPosition(cameraBase);
 
@@ -566,6 +575,9 @@ Engine::SceneView RenderThread::BuildSceneView()
     scene.viewBob = CameraTiltMatrix(state) * (bobbing ? ViewBobMatrix(state->tickLoop->GetViewBob()) : glm::mat4(1.0f));
     scene.view = scene.viewBob * scene.view;
     scene.cameraPosition = glm::vec3(glm::inverse(scene.view)[3]);
+    // Nausea spins the world inside the bobbing view. It goes into the projection so the view stays a plain camera, and
+    // the hand, which has a projection of its own, holds still.
+    scene.proj = scene.proj * scene.viewBob * cameraEffects.Spin() * glm::inverse(scene.viewBob);
 
     // Read once and shared between skyColor below and the UBO fields further
     // down (VulkanRenderEngine::SubmitFrame), rather than two separate config
@@ -670,6 +682,8 @@ Engine::SceneView RenderThread::BuildSceneView()
     scene.wireframe = wireframeMode;
     scene.indirectDraw = std::get<bool>(state->config->Get("Graphics.IndirectDraw", true));
     weatherEffects.Update(scene, frameDeltaTime);
+    cameraEffects.Apply(scene);
+    DynamicLightScene::Collect(state, scene);
     return scene;
 }
 
@@ -677,27 +691,9 @@ glm::mat4 RenderThread::BuildProjection(const Engine::RenderExtent& extent)
 {
     // A minimized window can report a zero-height extent for a frame.
     float aspect = static_cast<float>(extent.width) / static_cast<float>(extent.height > 0 ? extent.height : 1);
-    float baseFov = static_cast<float>(std::get<uint32_t>(state->config->Get("Graphics.FOV", uint32_t{80})));
-
-    // Sprinting or flying drives the FOV kick; the snapshot's mode already
-    // reflects whichever movement mode FixedStep is in.
-    bool isFlying = state->tickLoop->GetMovementSnapshot().mode == MoveMode::Fly;
-    bool boosted = isFlying || state->tickLoop->GetMovementSnapshot().sprinting;
-    float targetFovOffset = boosted
-        ? static_cast<float>(std::get<uint32_t>(state->config->Get("Graphics.FOVEffects", uint32_t{10})))
-        : 0.0f;
-
-    // Framerate-independent exponential ease toward the target offset every
-    // frame instead of snapping the instant a sprint starts/stops - see
-    // currentFovOffset's own comment. Also where a future FOV *decrease*
-    // (aiming down sights, etc.) would plug in: just another signed target
-    // fed into the same easing.
-    constexpr float FOV_EASE_RATE = 8.0f; // higher = snappier
-    currentFovOffset = glm::mix(currentFovOffset, targetFovOffset,
-        1.0f - std::exp(-FOV_EASE_RATE * frameDeltaTime));
 
     // Vulkan's clip space has Y pointing down
-    glm::mat4 p = glm::perspective(glm::radians(baseFov + currentFovOffset), aspect, 0.05f, 1000.0f);
+    glm::mat4 p = glm::perspective(glm::radians(cameraEffects.FieldOfView()), aspect, 0.05f, 1000.0f);
     p[1][1] *= -1.0f;
     return p;
 }

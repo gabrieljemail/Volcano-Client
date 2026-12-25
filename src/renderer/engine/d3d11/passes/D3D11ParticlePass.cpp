@@ -159,8 +159,7 @@ void D3D11ParticlePass::Record(FrameContext& frame)
 
     system->Update(frame.state, scene.deltaTime);
 
-    size_t count = system->BuildInstances(scene.cameraPosition, scene.dayBrightness, scratch.data(),
-        ParticleSystem::MAX_PARTICLES);
+    size_t count = system->BuildInstances(scene, scratch.data(), ParticleSystem::MAX_PARTICLES);
     if (count == 0) return;
 
     D3D11_MAPPED_SUBRESOURCE mapped{};

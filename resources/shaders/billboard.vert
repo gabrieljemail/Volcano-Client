@@ -1,10 +1,11 @@
 #version 450
 
 // One instance per billboard: a quad turned by its constraint, drawn as six vertices.
-layout(location = 0) in vec4 inPositionSize; // Camera-relative centre, then edge length.
+layout(location = 0) in vec4 inPositionSize; // Camera-relative centre, then width.
 layout(location = 1) in vec4 inColor;
 layout(location = 2) in vec4 inUv;           // u0, v0, u1, v1
-layout(location = 3) in vec4 inParams;       // Layer, roll, constraint, unused.
+layout(location = 3) in vec4 inParams;       // Layer, roll, constraint, height over width (0: square).
+layout(location = 4) in vec4 inFog;          // Fog color, amount.
 
 layout(push_constant) uniform Push {
     mat4 viewProj;                           // Projection * the view's rotation: positions are camera-relative.
@@ -15,6 +16,7 @@ layout(push_constant) uniform Push {
 layout(location = 0) out vec2 outUv;
 layout(location = 1) out vec4 outColor;
 layout(location = 2) flat out float outLayer;
+layout(location = 3) flat out vec4 outFog;
 
 const vec2 CORNERS[6] = vec2[](
     vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0),
@@ -26,9 +28,10 @@ const int CONSTRAINT_HORIZONTAL = 2;
 void main()
 {
     vec2 corner = CORNERS[gl_VertexIndex];
+    vec2 shaped = vec2(corner.x, corner.y * (inParams.w > 0.0 ? inParams.w : 1.0));
     float s = sin(inParams.y);
     float c = cos(inParams.y);
-    vec2 rolled = vec2(c * corner.x - s * corner.y, s * corner.x + c * corner.y);
+    vec2 rolled = vec2(c * shaped.x - s * shaped.y, s * shaped.x + c * shaped.y);
 
     vec3 right = push.right.xyz;
     vec3 up = push.up.xyz;
@@ -54,4 +57,5 @@ void main()
     outUv = vec2(mix(inUv.x, inUv.z, t.x), mix(inUv.w, inUv.y, t.y)); // Up is the top row of the texture.
     outColor = inColor;
     outLayer = inParams.x;
+    outFog = inFog;
 }

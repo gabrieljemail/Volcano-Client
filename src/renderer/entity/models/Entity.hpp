@@ -128,6 +128,25 @@ struct Entity {
     // 0 until the metadata arrives, and for every non-item entity.
     int32_t itemId = 0;
 
+    // The dropped item's whole stack, and an experience orb's value (-1 for every other entity).
+    ItemStack itemStack;
+    int32_t experienceValue = -1;
+    bool IsExperienceOrb() const { return experienceValue >= 0; }
+
+    // Firework rockets only: the entity it is boosting (its attached_to_target metadata), -1 for none.
+    int32_t attachedEntityId = -1;
+
+    // Shared flags bit 0x01: vanilla's flames are drawn over it.
+    bool onFire = false;
+
+    // Application::clientTicks when it appeared; an entity in a pickup flight keeps the age it was taken at.
+    uint64_t spawnTick = 0;
+    float frozenAge = -1.0f;
+    float AgeTicks(uint64_t clientTicks, float partialTick) const
+    {
+        return frozenAge >= 0.0f ? frozenAge : static_cast<float>(clientTicks - spawnTick) + partialTick;
+    }
+
     // Item frames only: the map the frame shows (-1 for none or another item) and the direction it faces
     // (0 down, 1 up, 2 north, 3 south, 4 west, 5 east; the spawn packet's object data, -1 for other entities).
     int32_t mapId = -1;

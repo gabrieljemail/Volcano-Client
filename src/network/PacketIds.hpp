@@ -66,22 +66,25 @@ namespace PlayC2S { // Play state, serverbound (client -> server)
     // single client tick
     constexpr int32_t ClientTickEnd = 0x0D;
 
-    // Plain (unsigned) chat message - 0x09 per this client's own bundled
+    // Chat message - 0x09 per this client's own bundled
     // resources/minecraft-data/data/pc/26.1/protocol.json
     // (play.toServer.types.packet_chat_message), the same source that
     // supplied the entity-packet IDs above. Its field layout there is:
     // string message; i64 timestamp; i64 salt; option<u8[256]> signature;
-    // varint offset; u8[3] acknowledged; u8 checksum. This client never
-    // establishes a chat session (no Player Session / signing keys), so it
-    // sends every field's "nothing to report" value
+    // varint offset; u8[3] acknowledged; u8 checksum. See SecureChat.
     constexpr int32_t ChatMessage = 0x09;
 
     // Unsigned command execution - 0x07 (play.toServer.types.packet_chat_command),
     // just a single string field holding the command text WITHOUT a leading
-    // "/". Same "not doing chat signing" reasoning as ChatMessage above
-    // applies to why this client uses the unsigned variant over
-    // packet_chat_command_signed.
+    // "/". For a command without message arguments.
     constexpr int32_t ChatCommand = 0x07;
+
+    // A command with message arguments: string command; i64 timestamp; i64 salt; array of (string argument, u8[256]
+    // signature); then offset, acknowledged and checksum as in ChatMessage.
+    constexpr int32_t ChatCommandSigned = 0x08;
+
+    constexpr int32_t MessageAcknowledgement = 0x06; // varint count of signed messages received since the last one.
+    constexpr int32_t ChatSessionUpdate = 0x0A;      // UUID session, i64 key expiry, byte arrays: key, key signature.
 
     // action 0 of play.toServer.types.packet_client_command's varint mapper
     // ("perform_respawn") - the other two (request_stats/request_gamerule_
@@ -246,12 +249,8 @@ namespace PlayS2C { // Play state, clientbound (server -> client)
     // false = chat) - see NetworkClient::RunPlayLoop.
     constexpr int32_t DisguisedChatMessage = 0x21;     // DISGUISED_CHAT
     constexpr int32_t SystemChatMessage = 0x79;        // SYSTEM_CHAT
-    // ID verified; the body's signing/filter field order beyond
-    // sender+message is still best-effort (parsed from the long-stable
-    // pre-776 layout) and wrapped in a try/catch, so a mismatch shows a
-    // parse-failure log rather than corrupting anything else. See
-    // NetworkClient::RunPlayLoop if chat from other players looks wrong.
     constexpr int32_t PlayerChatMessage = 0x41;        // PLAYER_CHAT
+    constexpr int32_t DeleteChat = 0x1F;               // "hide_message": varint id (0 = whole signature follows, else cache index + 1).
 
     // Entity lifecycle/movement - IDs read directly from this client's own
     // bundled resources/minecraft-data/data/pc/26.1/protocol.json (the same
@@ -267,6 +266,7 @@ namespace PlayS2C { // Play state, clientbound (server -> client)
     constexpr int32_t EntityLook = 0x38;               // MOVE_ENTITY_ROT: yaw/pitch only, no position change.
     constexpr int32_t EntityTeleport = 0x7D;           // ENTITY_POSITION_SYNC: absolute position + yaw/pitch.
     constexpr int32_t EntityDestroy = 0x4D;            // REMOVE_ENTITIES.
+    constexpr int32_t TakeItemEntity = 0x7C;           // "collect": varint taken entity, varint collector, varint amount.
 
     // DEATH_COMBAT_EVENT
     constexpr int32_t PlayerCombatKill = 0x44;
@@ -359,6 +359,8 @@ namespace PlayS2C { // Play state, clientbound (server -> client)
     constexpr int32_t SetEntityData = 0x63;       // SET_ENTITY_DATA
     // varint entityId; array of (varint attribute, f64 base, modifiers) -
     // only applied for our own entity (see its handler).
+    constexpr int32_t UpdateAdvancements = 0x82;  // See AdvancementTracker.
+    constexpr int32_t RecipeBookAdd = 0x4A;       // See RecipeUnlocks.
     constexpr int32_t UpdateAttributes = 0x83;    // UPDATE_ATTRIBUTES
     // vec3f64 center; f32 radius; i32 blockCount; option<vec3f64>
     // playerKnockback; ...

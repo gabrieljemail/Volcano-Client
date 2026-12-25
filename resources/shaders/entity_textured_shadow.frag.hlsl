@@ -22,6 +22,9 @@ cbuffer CameraUBO : register(b0)
     float4 camera_shadowSplits : packoffset(c27);
     float4 camera_shadowTexels : packoffset(c28);
     float4 camera_shadowRanges : packoffset(c29);
+    float4 camera_vision : packoffset(c30);
+    int4 camera_dynamicLightCount : packoffset(c31);
+    float4 camera_dynamicLights[16] : packoffset(c32);
 };
 
 Texture2DArray<float4> shadowMap : register(t0);
@@ -65,14 +68,14 @@ float ShadowFactor(float3 viewOffset, float3 normal, float facing)
     float texel = camera_shadowParams.y;
     float lit = 0.0f;
     float2 spread = 0.25f.xx * texel;
-    float4 _159 = float4(uv + float2(-spread.x, -spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _159.xyz, _159.w);
-    float4 _178 = float4(uv + float2(spread.x, -spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _178.xyz, _178.w);
-    float4 _197 = float4(uv + float2(-spread.x, spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _197.xyz, _197.w);
-    float4 _215 = float4(uv + float2(spread.x, spread.y), float(cascade), depth);
-    lit += shadowMap.SampleCmp(_shadowMap_sampler, _215.xyz, _215.w);
+    float4 _172 = float4(uv + float2(-spread.x, -spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _172.xyz, _172.w);
+    float4 _191 = float4(uv + float2(spread.x, -spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _191.xyz, _191.w);
+    float4 _210 = float4(uv + float2(-spread.x, spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _210.xyz, _210.w);
+    float4 _228 = float4(uv + float2(spread.x, spread.y), float(cascade), depth);
+    lit += shadowMap.SampleCmp(_shadowMap_sampler, _228.xyz, _228.w);
     lit *= 0.25f;
     float inside = ((((step(0.0f, uv.x) * step(uv.x, 1.0f)) * step(0.0f, uv.y)) * step(uv.y, 1.0f)) * step(clip.z, 1.0f)) * (1.0f - step(camera_shadowSplits.z, _distance));
     return lerp(1.0f, lit, inside);
@@ -83,10 +86,33 @@ float LightCurve(float level, float falloff)
     return level / (1.0f + (falloff * (1.0f - level)));
 }
 
+float DynamicLight(float3 offset)
+{
+    float level = 0.0f;
+    for (int i = 0; i < camera_dynamicLightCount.x; i++)
+    {
+        level = max(level, camera_dynamicLights[i].w - distance(offset, camera_dynamicLights[i].xyz));
+    }
+    return level / 15.0f;
+}
+
+float EffectLight(float light)
+{
+    return clamp((light + max((camera_vision.z * 0.60000002384185791015625f) - 0.0500000007450580596923828125f, 0.0f)) - camera_vision.w, 0.0f, 1.0f);
+}
+
 float NotGamma(float level)
 {
     float inverted = 1.0f - level;
     return 1.0f - (((inverted * inverted) * inverted) * inverted);
+}
+
+float FogFactor(float3 offset)
+{
+    float cylinder = max(length(offset.xz), abs(offset.y));
+    float _distance = (cylinder - camera_fogStart) / max(camera_fogEnd - camera_fogStart, 0.001000000047497451305389404296875f);
+    float medium = (length(offset) - camera_vision.x) / max(camera_vision.y - camera_vision.x, 0.001000000047497451305389404296875f);
+    return clamp(max(_distance, medium), 0.0f, 1.0f);
 }
 
 void frag_main()
@@ -106,24 +132,27 @@ void frag_main()
     float param_3 = fragLight.x;
     float param_4 = camera_lightFalloff;
     float skyBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param_3, param_4) * camera_skyLightFactor);
-    float param_5 = fragLight.y;
-    float param_6 = camera_lightFalloff;
-    float blockBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param_5, param_6));
-    float light = max(min(skyBrightness, 0.85000002384185791015625f), blockBrightness);
-    float _368;
+    float3 param_5 = fragViewOffset;
+    float param_6 = max(fragLight.y, DynamicLight(param_5));
+    float param_7 = camera_lightFalloff;
+    float blockBrightness = lerp(0.0500000007450580596923828125f, 1.0f, LightCurve(param_6, param_7));
+    float param_8 = max(min(skyBrightness, 0.85000002384185791015625f), blockBrightness);
+    float light = EffectLight(param_8);
+    float _476;
     if (camera_lightingEnabled > 0.5f)
     {
-        float param_7 = light;
-        _368 = lerp(light, NotGamma(param_7), camera_brightnessFactor);
+        float param_9 = light;
+        _476 = lerp(light, NotGamma(param_9), camera_brightnessFactor);
     }
     else
     {
-        _368 = 1.0f;
+        _476 = 1.0f;
     }
-    light = _368;
+    light = _476;
     float3 shaded = ((texColor.xyz * fragTint) * brightness) * light;
     float3 finalColor = lerp(shaded, fragHurt.xyz, fragHurt.w.xxx);
-    outColor = float4(finalColor, 1.0f);
+    float3 param_10 = fragViewOffset;
+    outColor = float4(lerp(finalColor, camera_fogColor.xyz, FogFactor(param_10).xxx), 1.0f);
 }
 
 SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)

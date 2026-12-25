@@ -48,6 +48,7 @@ private:
         float center[4];
         float right[4];
         float up[4];
+        float fog[4];
     };
 
     struct MapTexture

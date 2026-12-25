@@ -829,9 +829,9 @@ void ParticleSystem::Tick(Application* state)
     }
 }
 
-size_t ParticleSystem::BuildInstances(const glm::vec3& camera, float dayBrightness, ParticleInstance* out, size_t capacity) const
+size_t ParticleSystem::BuildInstances(const Engine::SceneView& scene, ParticleInstance* out, size_t capacity) const
 {
-    const glm::dvec3 eye(camera);
+    const glm::dvec3 eye(scene.cameraPosition);
     size_t count = 0;
 
     for (const Particle& particle : particles)
@@ -869,8 +869,8 @@ size_t ParticleSystem::BuildInstances(const glm::vec3& camera, float dayBrightne
         float brightness = 1.0f;
         if (!profile.bright)
         {
-            float level = std::max(particle.skyLight * dayBrightness, particle.blockLight);
-            brightness = 0.08f + 0.92f * (level / (4.0f - 3.0f * level));
+            float level = std::max(particle.skyLight * scene.dayBrightness, particle.blockLight);
+            brightness = scene.EffectLight(0.08f + 0.92f * (level / (4.0f - 3.0f * level)));
         }
 
         float alpha = 1.0f;
@@ -909,7 +909,7 @@ size_t ParticleSystem::BuildInstances(const glm::vec3& camera, float dayBrightne
         instance.color[0] = particle.tint.r * brightness;
         instance.color[1] = particle.tint.g * brightness;
         instance.color[2] = particle.tint.b * brightness;
-        instance.color[3] = alpha * particle.packetAlpha;
+        instance.color[3] = alpha * particle.packetAlpha * (1.0f - scene.FogAt(at));
         instance.uv[0] = sprite.u0;
         instance.uv[1] = sprite.v0;
         instance.uv[2] = sprite.u1;

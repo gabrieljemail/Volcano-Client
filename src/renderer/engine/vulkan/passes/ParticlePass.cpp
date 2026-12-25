@@ -93,7 +93,7 @@ void ParticlePass::Record(FrameContext& frame)
     system->Update(frame.state, scene.deltaTime);
 
     Slot& slot = slots[frame.frameIndex % FRAME_SLOTS];
-    size_t count = system->BuildInstances(scene.cameraPosition, scene.dayBrightness, slot.mapped, ParticleSystem::MAX_PARTICLES);
+    size_t count = system->BuildInstances(scene, slot.mapped,ParticleSystem::MAX_PARTICLES);
     if (count == 0) return;
 
     // Positions are camera-relative, so the view contributes only its rotation.

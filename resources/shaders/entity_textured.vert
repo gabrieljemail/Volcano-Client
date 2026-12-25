@@ -39,9 +39,7 @@ layout(location = 1) out vec2 fragUV;
 layout(location = 2) out vec4 fragHurt;
 layout(location = 4) flat out vec2 fragLight;
 layout(location = 5) flat out vec3 fragTint;
-#ifdef SHADOWS
 layout(location = 3) out vec3 fragViewOffset; // world position relative to the camera
-#endif
 
 void main() {
     float s = sin(inPositionYaw.w);
@@ -97,9 +95,7 @@ void main() {
 
     vec3 worldPos = yawRotation * localPos + inPositionYaw.xyz;
     gl_Position = camera.proj * camera.view * vec4(worldPos, 1.0);
-#ifdef SHADOWS
     fragViewOffset = worldPos - camera.cameraPosition.xyz;
-#endif
 
     fragNormal = yawRotation * localNormal;
     fragUV = inUV;

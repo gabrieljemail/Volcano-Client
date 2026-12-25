@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <glm/glm.hpp>
+#include "../engine/SceneView.hpp"
 
 namespace Volcano {
 
@@ -60,6 +61,27 @@ struct CameraUBO {
     glm::vec4 shadowSplits{0.0f};   // x,y,z: far view distance of each cascade
     glm::vec4 shadowTexels{0.0f};   // x,y,z: blocks per texel of each cascade
     glm::vec4 shadowRanges{1.0f};   // x,y,z: depth span of each cascade, in blocks
+
+    // What the camera is in and the player's status effects: x,y where that fog starts and ends (over the straight
+    // distance), z night vision 0-1, w the light Darkness takes away.
+    // std140 offset 480.
+    glm::vec4 vision{1.0e6f, 1.0e6f + 1.0f, 0.0f, 0.0f};
+
+    // Dynamic lights (DynamicLightSet): x of the count, then the sources. Last, so shorter shader blocks still fit.
+    // std140 offsets 496, 512.
+    glm::ivec4 dynamicLightCount{0};
+    glm::vec4 dynamicLights[DynamicLightSet::MAX]{};
+
+    void SetDynamicLights(const DynamicLightSet& set)
+    {
+        dynamicLightCount.x = set.count;
+        for (int i = 0; i < set.count; i++) dynamicLights[i] = set.lights[i];
+    }
+
+    static glm::vec4 Vision(const Engine::SceneView& scene)
+    {
+        return glm::vec4(scene.mediumFogStart, scene.mediumFogEnd, scene.nightVision, scene.darknessPulse);
+    }
 };
 
 } // namespace Volcano

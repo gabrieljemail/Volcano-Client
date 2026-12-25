@@ -59,6 +59,9 @@ public:
   // has finished.
   virtual void AttachTextures(TextureManager &textures) = 0;
 
+  // The textures last attached, or nullptr before that. Render thread.
+  const TextureManager *GetTextures() const { return attachedTextures; }
+
   // Starts the ImGui backend against this engine's render pass
   virtual void AttachGUI(const TextureManager *textures) = 0;
 
@@ -182,6 +185,7 @@ protected:
                            uint32_t height);
 
   Application *state;
+  const TextureManager *attachedTextures = nullptr;
   ShaderLibrary shaders;
   std::vector<std::unique_ptr<RenderPass>> passes;
   bool passesCreated = false;

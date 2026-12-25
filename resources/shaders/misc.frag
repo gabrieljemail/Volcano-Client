@@ -23,6 +23,9 @@ layout(set = 0, binding = 0) uniform CameraUBO {
     vec4 shadowSplits; // far view distance of each cascade
     vec4 shadowTexels; // blocks per texel of each cascade
     vec4 shadowRanges; // depth span of each cascade, in blocks
+    vec4 vision; // x,y start and end of the fog the camera is in, z night vision, w darkness
+    ivec4 dynamicLightCount; // x: how many dynamicLights are set
+    vec4 dynamicLights[16]; // xyz: camera-relative position, w: level
 } camera;
 
 layout(set = 1, binding = 0) uniform sampler2DArray textureArray;
@@ -82,8 +85,14 @@ float LightCurve(float level, float falloff) {
 }
 
 float FogFactor(vec3 offset) {
-    float distance = max(length(offset.xz), abs(offset.y));
-    return clamp((distance - camera.fogStart) / max(camera.fogEnd - camera.fogStart, 0.001), 0.0, 1.0);
+    float cylinder = max(length(offset.xz), abs(offset.y));
+    float distance = (cylinder - camera.fogStart) / max(camera.fogEnd - camera.fogStart, 0.001);
+    float medium = (length(offset) - camera.vision.x) / max(camera.vision.y - camera.vision.x, 0.001);
+    return clamp(max(distance, medium), 0.0, 1.0);
+}
+
+float EffectLight(float light) {
+    return clamp(light + max(camera.vision.z * 0.6 - 0.05, 0.0) - camera.vision.w, 0.0, 1.0);
 }
 
 const float BRIGHTNESS_FLOOR = 0.05;
@@ -94,6 +103,15 @@ const float AMBIENT_CEILING = 0.85;
 float NotGamma(float level) {
     float inverted = 1.0 - level;
     return 1.0 - (inverted * inverted * inverted * inverted);
+}
+
+// Same as terrain.frag's DynamicLight.
+float DynamicLight(vec3 offset) {
+    float level = 0.0;
+    for (int i = 0; i < camera.dynamicLightCount.x; i++) {
+        level = max(level, camera.dynamicLights[i].w - distance(offset, camera.dynamicLights[i].xyz));
+    }
+    return level / 15.0;
 }
 
 // Water: a rippled normal from screen-space derivatives, a sun/moon glint,
@@ -153,9 +171,9 @@ void main() {
     skyLevel *= mix(1.0 - camera.shadowParams.x, 1.0, ShadowFactor(fragViewOffset, vec3(0.0), 0.0));
 #endif
     float skyBrightness = mix(BRIGHTNESS_FLOOR, BRIGHTNESS_CEILING, LightCurve(skyLevel, camera.lightFalloff) * camera.skyLightFactor);
-    float blockBrightness = mix(BRIGHTNESS_FLOOR, BRIGHTNESS_CEILING, LightCurve(fragBlockLight, camera.lightFalloff));
+    float blockBrightness = mix(BRIGHTNESS_FLOOR, BRIGHTNESS_CEILING, LightCurve(max(fragBlockLight, DynamicLight(fragViewOffset)), camera.lightFalloff));
     float ambient = min(skyBrightness, AMBIENT_CEILING);
-    float light = max(ambient, blockBrightness);
+    float light = EffectLight(max(ambient, blockBrightness));
     light = camera.lightingEnabled > 0.5 ? mix(light, NotGamma(light), camera.brightnessFactor) : 1.0;
 
     float foliageShade = fragBiomeTint == 3u ? mix(0.55, 1.0, smoothstep(0.0, 1.0, fragFoliageHeight)) : 1.0;

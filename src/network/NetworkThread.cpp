@@ -3,6 +3,7 @@
 #include "../Logger.hpp"
 #include "../ServerSwitchTransition.hpp"
 #include "../resources/ServerPacks.hpp"
+#include "../renderer/gui/hud/PvpTracker.hpp"
 #include <chrono>
 #include <memory>
 #include <optional>
@@ -118,6 +119,7 @@ void NetworkThread::ThreadEntry(std::stop_token stopToken)
             host = transfer->host;
             port = transfer->port;
             transferred = true;
+            if (state->pvpTracker != nullptr) state->pvpTracker->SetServer(host + ":" + std::to_string(port));
             if (state->serverSwitch != nullptr) state->serverSwitch->Begin(); // Blur the old world before it is cleared.
             state->ResetWorldState(); // The new server sends its own world.
             ServerPacks::RequestPendingReload();
@@ -130,8 +132,10 @@ void NetworkThread::ThreadEntry(std::stop_token stopToken)
 
         // The session/login attempt is over one way or another
         if (!stopToken.stop_requested() && !state->shouldClose) {
-            std::string reason = accountError.empty() ? client->GetLastError() : accountError;
-            state->ReportDisconnect(reason.empty() ? "Disconnected from server" : reason);
+            DisconnectReason reason = accountError.empty() ? client->GetDisconnectReason()
+                : DisconnectReason::FromAccountError(accountError);
+            if (reason.text.empty()) reason.text = "Disconnected from server";
+            state->ReportDisconnect(std::move(reason));
         }
         break;
     }

@@ -104,6 +104,7 @@ std::vector<uint8_t> g_stateIdFilterLight;
 std::vector<uint8_t> g_stateIdBlockEntityKind; // 0 none, 1-3 chests, 4-15 signs by wood, 16 sugar cane (see Block.hpp).
 std::vector<uint8_t> g_stateIdBlockEntityData; // Chests: facing, type. Signs: rotation, variant, attached. Cane: age.
 std::vector<uint8_t> g_stateIdMovingPiston;    // See Block::movingPistonFacing.
+std::vector<uint8_t> g_stateIdClimb;           // See Block::climb.
 std::unordered_set<int32_t> g_pistonBlockIds;  // piston and sticky_piston registry ids.
 
 std::unordered_map<std::string, int32_t> g_nameToDefaultState;
@@ -911,6 +912,30 @@ void InitImpl() {
             g_stateIdIsCraftingTable[static_cast<size_t>(stateId)] = 1;
     }
 
+    // The climbable tag, and the open trapdoors that carry a ladder on.
+    g_stateIdClimb.assign(static_cast<size_t>(maxStateId) + 1, 0);
+    for (const BlockDef& def : blockDefs)
+    {
+        static const std::unordered_set<std::string> VINES = { "vine", "weeping_vines", "weeping_vines_plant",
+            "twisting_vines", "twisting_vines_plant", "cave_vines", "cave_vines_plant" };
+        const bool ladder = def.name == "ladder", vine = VINES.contains(def.name);
+        const bool trapdoor = def.name.ends_with("_trapdoor");
+        if (!ladder && !vine && !trapdoor && def.name != "scaffolding") continue;
+        for (int32_t stateId = def.minStateId; stateId <= def.maxStateId; stateId++)
+        {
+            uint8_t climb = vine ? Block::CLIMB_VINE : Block::CLIMB_ALWAYS;
+            if (ladder || trapdoor)
+            {
+                DecodedProps props = DecodeProps(def.states, stateId - def.minStateId);
+                const std::string& facing = props["facing"];
+                const int side = facing == "south" ? 1 : facing == "west" ? 2 : facing == "east" ? 3 : 0;
+                climb = static_cast<uint8_t>((ladder ? Block::CLIMB_LADDER : Block::CLIMB_TRAPDOOR) + side);
+                if (trapdoor && props["open"] != "true") climb = 0;
+            }
+            g_stateIdClimb[static_cast<size_t>(stateId)] = climb;
+        }
+    }
+
     // Independent of the visual resolution below
     try {
         LoadCollisionShapes(blockDefs, maxStateId);
@@ -1244,7 +1269,9 @@ Block ResolveStateIdUnlocked(int32_t stateId) {
         block.blockEntityData = g_stateIdBlockEntityData[static_cast<size_t>(stateId)];
     }
     if (stateId >= 0 && static_cast<size_t>(stateId) < g_stateIdMovingPiston.size())
-        block.movingPistonFacing = g_stateIdMovingPiston[static_cast<size_t>(stateId)];
+        block.movingPistonFacing = g_stateIdMovingPiston[static_cast<size_t>(stateId)] & 0x0F;
+    if (stateId >= 0 && static_cast<size_t>(stateId) < g_stateIdClimb.size())
+        block.climb = g_stateIdClimb[static_cast<size_t>(stateId)] & 0x0F;
     return block;
 }
 

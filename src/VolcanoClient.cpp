@@ -20,6 +20,11 @@ import Volcano;
 #include "PistonSimulator.hpp"
 #include "ServerSwitchTransition.hpp"
 #include "MapManager.hpp"
+#include "network/AdvancementTracker.hpp"
+#include "network/AutoReconnect.hpp"
+#include "renderer/gui/ToastQueue.hpp"
+#include "renderer/gui/screens/DisconnectedScreen.hpp"
+#include "renderer/entity/ItemPickups.hpp"
 #include "renderer/gui/screens/ServerSwitchScreen.hpp"
 #include "ModLoader.hpp"
 #include "InputHandler.hpp"
@@ -51,6 +56,7 @@ import Volcano;
 #include "renderer/terrain/MeshingThread.hpp"
 #include "renderer/gui/GUIController.hpp"
 #include "renderer/gui/models/Screen.hpp"
+#include "renderer/gui/hud/PvpTracker.hpp"
 #include "KeyBindings.hpp"
 #include "Onboarding.hpp"
 #include "renderer/gui/screens/LoadingScreen.hpp"
@@ -58,7 +64,9 @@ import Volcano;
 #include "renderer/gui/screens/PauseScreen.hpp"
 #include "renderer/gui/screens/ServerList.hpp"
 #include "network/SkinFetcher.hpp"
+#include "network/SecureChat.hpp"
 #include "network/microsoft/MSAccountManager.hpp"
+#include "network/microsoft/ProfileKeys.hpp"
 #include "renderer/gui/screens/WorldManager.hpp"
 #include "renderer/gui/screens/SettingsScreen.hpp"
 #include "renderer/gui/models/TextInput.hpp"
@@ -138,6 +146,10 @@ int main(int argc, char** argv)
     state.accountManager = &accountManager;
     Volcano::SkinFetcher skinFetcher(state.config);
     state.skinFetcher = &skinFetcher;
+    Volcano::ProfileKeys profileKeys(&accountManager);
+    state.profileKeys = &profileKeys;
+    Volcano::SecureChat secureChat;
+    state.secureChat = &secureChat;
 
     // Performance.HighPriority: run one step above normal so other apps
     // compete less with the render thread on low-core machines. Set before
@@ -398,6 +410,14 @@ int main(int argc, char** argv)
     state.serverSwitch = &serverSwitchTransition;
     Volcano::MapManager mapManager;
     state.maps = &mapManager;
+    Volcano::GUI::ToastQueue toastQueue;
+    state.toasts = &toastQueue;
+    Volcano::AdvancementTracker advancementTracker;
+    state.advancements = &advancementTracker;
+    Volcano::ItemPickups itemPickups(&state);
+    state.itemPickups = &itemPickups;
+    Volcano::GUI::PvpTracker pvpTracker;
+    state.pvpTracker = &pvpTracker;
 
     Volcano::MeshingThread meshingThread(&state, &textureManager);
     meshingThread.Start();
@@ -447,22 +467,25 @@ int main(int argc, char** argv)
         std::get<std::string>(state.config->Get("Network.DevServerHost", std::string("localhost"))) + ":" + std::to_string(devServerPort));
     auto* connectButton = new Volcano::GUI::Button("Connect");
 
-    // Shown above the form after a disconnect (see the polling loop below);
-    // empty/invisible on the very first, pre-connection showing of this
-    // screen.
-    auto* disconnectReasonText = new Volcano::GUI::GUIComponent(Volcano::GUI::GUIComponentType::TEXT, "");
-    disconnectReasonText->SetVisibile(false);
+    // Network.AutoReconnect: plans the attempts the disconnected screen (below) makes.
+    Volcano::AutoReconnect autoReconnect(state.config);
 
     // Starts a connection to "host[:port]" as the username on the connect
     // screen: shared by its Connect button and the server list's Join.
-    auto connectToServer = [&state, &network, &accountManager, loadingScreen, devServerPort](const std::string& address) {
+    auto connectToServer = [&state, &network, &accountManager, &autoReconnect, loadingScreen, devServerPort](const std::string& address) {
         std::string host;
         uint16_t port;
         Volcano::ResolveServerAddress(address, host, port, devServerPort);
         std::string username = accountManager.CurrentUsername();
-        if (host.empty() || username.empty()) return;
+        if (host.empty() || username.empty())
+        {
+            autoReconnect.Cancel();
+            return;
+        }
+        autoReconnect.OnConnecting(address);
 
         state.SetConnectionPhase(Volcano::ConnectionPhase::Connecting, host + ":" + std::to_string(port));
+        state.pvpTracker->SetServer(address);
         network = std::make_unique<Volcano::NetworkThread>(&state, host, port, username);
         network->Start();
 
@@ -477,15 +500,17 @@ int main(int argc, char** argv)
     uint16_t loopbackPort = static_cast<uint16_t>(std::get<uint32_t>(state.config->Get("Network.LoopbackPort", uint32_t{25565})));
     Volcano::GUI::Screen* mainMenuForWorlds = nullptr;
     Volcano::GUI::WorldListActions worldActions;
-    worldActions.play = [&state, &network, &accountManager, loopbackPort, loadingScreen](const Volcano::GUI::World& world) {
+    worldActions.play = [&state, &network, &accountManager, &autoReconnect, loopbackPort, loadingScreen](const Volcano::GUI::World& world) {
         std::string username = accountManager.CurrentUsername();
         if (username.empty()) return;
+        autoReconnect.OnLeft(); // A local world is never reconnected to.
 
         // A relative Java path would be looked up from the world's folder, where the server runs.
         std::filesystem::path javaPath(world.jvmPath);
         if (javaPath.has_parent_path() && javaPath.is_relative()) javaPath = std::filesystem::absolute(javaPath);
 
         state.SetConnectionPhase(Volcano::ConnectionPhase::StartingServer);
+        state.pvpTracker->SetServer(""); // Not somewhere to show.
         network = std::make_unique<Volcano::NetworkThread>(&state, "127.0.0.1", loopbackPort, username, world.Path().string());
         network->javaPathOverride = javaPath.string();
         network->javaArgumentsOverride = world.jvmArgs;
@@ -496,7 +521,6 @@ int main(int argc, char** argv)
     worldActions.back = [&mainMenuForWorlds] { Volcano::GUIController::OpenScreen(mainMenuForWorlds); };
     Volcano::GUI::ConfigureWorldScreen(singleplayerScreen, &state, worldActions);
 
-    connectScreen->components.push_back(disconnectReasonText);
     connectScreen->components.push_back(addressInput);
     connectScreen->components.push_back(connectButton);
 
@@ -515,11 +539,18 @@ int main(int argc, char** argv)
     mainMenuForWorlds = mainMenuScreen;
     Volcano::UpdateChecker::Start();
 
+    // Why a session ended or never began, and the way back.
+    Volcano::GUI::DisconnectedScreen disconnectedScreen(&autoReconnect, {
+        connectToServer,
+        [serverListScreen] { Volcano::GUIController::OpenScreen(serverListScreen); },
+        [singleplayerScreen] { Volcano::GUIController::OpenScreen(singleplayerScreen); } });
+
     // Pause menu (Esc in a world). Servers and Disconnect both leave the
     // current session the same way
     Volcano::GUI::Screen* disconnectDestination = nullptr;
-    auto beginDisconnect = [&state, &network, &disconnectDestination, loadingScreen](Volcano::GUI::Screen* destination) {
+    auto beginDisconnect = [&state, &network, &disconnectDestination, &autoReconnect, loadingScreen](Volcano::GUI::Screen* destination) {
         disconnectDestination = destination;
+        autoReconnect.OnLeft();
         state.SetConnectionPhase(Volcano::ConnectionPhase::Disconnecting);
         if (network) network->RequestStop();
         Volcano::GUIController::OpenScreen(loadingScreen);
@@ -584,17 +615,18 @@ int main(int argc, char** argv)
         // NetworkThread flags this when a session ends unexpectedly (kicked,
         // dropped, login failure) - see Application::ReportDisconnect. Reset
         // world/session state so the next connection starts clean instead of
-        // layering onto the previous one's leftovers, then show the connect
-        // screen again with the reason.
+        // layering onto the previous one's leftovers, then show the
+        // disconnected screen with the reason.
         if (state.disconnected.exchange(false))
         {
             serverSwitchTransition.Cancel();
-            std::string reason;
+            Volcano::DisconnectReason reason;
             {
                 std::lock_guard<std::mutex> lock(state.disconnectMutex);
                 reason = state.disconnectReason;
             }
-            Volcano::Log::Info("Returned to connect screen: " + reason);
+            Volcano::Log::Info("Disconnected: " + reason.text);
+            const bool wasPlaying = state.connectionPhase.load() == Volcano::ConnectionPhase::Playing;
             modLoader.Fire(Volcano::EventType::LEAVE_PLAY_STATE);
 
             // See Application::ResetWorldState's own comment
@@ -602,10 +634,12 @@ int main(int argc, char** argv)
             state.ResetWorldState();
             Volcano::ServerPacks::RequestPendingReload();
 
-            disconnectReasonText->SetLabel(reason);
-            disconnectReasonText->SetVisibile(!reason.empty());
+            toastQueue.Clear();
+            advancementTracker.Clear();
+
             disconnectDestination = nullptr; // The unexpected disconnect wins over a pending player-requested one.
-            Volcano::GUIController::OpenScreen(connectScreen);
+            autoReconnect.OnEnded(reason);
+            disconnectedScreen.Open(reason, wasPlaying);
         }
 
         // Finishes a player-requested leave (pause menu's Servers/Disconnect
@@ -620,7 +654,8 @@ int main(int argc, char** argv)
             state.ResetWorldState();
             Volcano::ServerPacks::RequestPendingReload();
 
-            disconnectReasonText->SetVisibile(false);
+            toastQueue.Clear();
+            advancementTracker.Clear();
             Volcano::GUIController::OpenScreen(destination);
         }
 
@@ -628,12 +663,13 @@ int main(int argc, char** argv)
         // - swap the loading screen out for the game itself. Checked after
         // the disconnect branch above (which already covers the failure
         // case: a connection dying before this ever becomes true reports
-        // its own reason and reopens connectScreen instead, with the phase
+        // its own reason and opens the disconnected screen instead, with the phase
         // back at Idle). Playing also keeps the menu panorama off across a
         // mid-session Respawn, where worldReady briefly drops again.
         if (state.connectionPhase.load() == Volcano::ConnectionPhase::LoadingTerrain && state.worldReady.load())
         {
             state.SetConnectionPhase(Volcano::ConnectionPhase::Playing);
+            autoReconnect.OnJoined();
             serverSwitchTransition.NotifyWorldReady(); // Fades out the blurred old world, if there is one.
             modLoader.Fire(Volcano::EventType::CHUNKS_READY);
             if (Volcano::GUIController::GetActiveScreen() == loadingScreen)

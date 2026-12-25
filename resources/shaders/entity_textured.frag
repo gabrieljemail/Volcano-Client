@@ -28,18 +28,19 @@ layout(set = 0, binding = 0) uniform CameraUBO {
     float specularStrength;
     float time;
     vec4 sunDirection;
-#ifdef SHADOWS
     mat4 shadowViewProj[3];
     vec4 shadowParams; // x darkness, y texel (uv), w debug view
     vec4 shadowSplits; // far view distance of each cascade
     vec4 shadowTexels; // blocks per texel of each cascade
     vec4 shadowRanges; // depth span of each cascade, in blocks
-#endif
+    vec4 vision; // x,y start and end of the fog the camera is in, z night vision, w darkness
+    ivec4 dynamicLightCount; // x: how many dynamicLights are set
+    vec4 dynamicLights[16]; // xyz: camera-relative position, w: level
 } camera;
 
-#ifdef SHADOWS
 layout(location = 3) in vec3 fragViewOffset;
 
+#ifdef SHADOWS
 layout(set = 2, binding = 0) uniform sampler2DArrayShadow shadowMap;
 
 // 1 = lit, 0 = shadowed. Picks the tightest cascade covering this pixel's view
@@ -86,6 +87,26 @@ float NotGamma(float level) {
     return 1.0 - (inverted * inverted * inverted * inverted);
 }
 
+float FogFactor(vec3 offset) {
+    float cylinder = max(length(offset.xz), abs(offset.y));
+    float distance = (cylinder - camera.fogStart) / max(camera.fogEnd - camera.fogStart, 0.001);
+    float medium = (length(offset) - camera.vision.x) / max(camera.vision.y - camera.vision.x, 0.001);
+    return clamp(max(distance, medium), 0.0, 1.0);
+}
+
+float EffectLight(float light) {
+    return clamp(light + max(camera.vision.z * 0.6 - 0.05, 0.0) - camera.vision.w, 0.0, 1.0);
+}
+
+// Same as terrain.frag's DynamicLight.
+float DynamicLight(vec3 offset) {
+    float level = 0.0;
+    for (int i = 0; i < camera.dynamicLightCount.x; i++) {
+        level = max(level, camera.dynamicLights[i].w - distance(offset, camera.dynamicLights[i].xyz));
+    }
+    return level / 15.0;
+}
+
 // Same fixed key light as entity.frag (the placeholder cube's shader) —
 // the chunk light comes in per instance (fragLight).
 const vec3 LIGHT_DIR = vec3(0.3838, 0.7845, 0.4885); // normalize(vec3(0.3, 1.0, 0.5))
@@ -104,12 +125,12 @@ void main() {
 
     // The light at the entity's own position, through the same curve as terrain.
     float skyBrightness = mix(0.05, 1.0, LightCurve(fragLight.x, camera.lightFalloff) * camera.skyLightFactor);
-    float blockBrightness = mix(0.05, 1.0, LightCurve(fragLight.y, camera.lightFalloff));
-    float light = max(min(skyBrightness, 0.85), blockBrightness);
+    float blockBrightness = mix(0.05, 1.0, LightCurve(max(fragLight.y, DynamicLight(fragViewOffset)), camera.lightFalloff));
+    float light = EffectLight(max(min(skyBrightness, 0.85), blockBrightness));
     light = camera.lightingEnabled > 0.5 ? mix(light, NotGamma(light), camera.brightnessFactor) : 1.0;
     vec3 shaded = texColor.rgb * fragTint * brightness * light;
 
     // Tick-invulnerability hit flash, same convention as entity.frag.
     vec3 finalColor = mix(shaded, fragHurt.rgb, fragHurt.a);
-    outColor = vec4(finalColor, 1.0);
+    outColor = vec4(mix(finalColor, camera.fogColor.rgb, FogFactor(fragViewOffset)), 1.0);
 }

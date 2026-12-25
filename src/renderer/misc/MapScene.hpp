@@ -20,6 +20,7 @@ struct MapQuad
     glm::vec3 center{0.0f};
     glm::vec3 right{1.0f, 0.0f, 0.0f};
     glm::vec3 up{0.0f, 1.0f, 0.0f};
+    glm::vec4 fog{0.0f}; // Its color, then how much of it covers the picture.
 };
 
 // The CPU half of map drawing, shared by the Vulkan and Direct3D 11 map passes: which pictures hang in item frames

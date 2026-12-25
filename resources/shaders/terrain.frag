@@ -23,6 +23,9 @@ layout(set = 0, binding = 0) uniform CameraUBO {
     vec4 shadowSplits; // far view distance of each cascade
     vec4 shadowTexels; // blocks per texel of each cascade
     vec4 shadowRanges; // depth span of each cascade, in blocks
+    vec4 vision; // x,y start and end of the fog the camera is in, z night vision, w darkness
+    ivec4 dynamicLightCount; // x: how many dynamicLights are set
+    vec4 dynamicLights[16]; // xyz: camera-relative position, w: level
 } camera;
 
 layout(set = 1, binding = 0) uniform sampler2DArray textureArray;
@@ -100,10 +103,27 @@ float NotGamma(float level) {
     return 1.0 - (inverted * inverted * inverted * inverted);
 }
 
-// Vanilla's cylindrical fog distance: looking up/down doesn't change it.
+// The stronger of two fogs: the render distance's over a cylinder (looking up/down doesn't change it), and that of
+// what the camera is in over the straight distance.
 float FogFactor(vec3 offset) {
-    float distance = max(length(offset.xz), abs(offset.y));
-    return clamp((distance - camera.fogStart) / max(camera.fogEnd - camera.fogStart, 0.001), 0.0, 1.0);
+    float cylinder = max(length(offset.xz), abs(offset.y));
+    float distance = (cylinder - camera.fogStart) / max(camera.fogEnd - camera.fogStart, 0.001);
+    float medium = (length(offset) - camera.vision.x) / max(camera.vision.y - camera.vision.x, 0.001);
+    return clamp(max(distance, medium), 0.0, 1.0);
+}
+
+// Night vision lifts the light and Darkness takes some away, before the brightness setting. See SceneView::EffectLight.
+float EffectLight(float light) {
+    return clamp(light + max(camera.vision.z * 0.6 - 0.05, 0.0) - camera.vision.w, 0.0, 1.0);
+}
+
+// Block light (0 to 1) from the dynamic lights, one level less per block. See DynamicLight.hpp.
+float DynamicLight(vec3 offset) {
+    float level = 0.0;
+    for (int i = 0; i < camera.dynamicLightCount.x; i++) {
+        level = max(level, camera.dynamicLights[i].w - distance(offset, camera.dynamicLights[i].xyz));
+    }
+    return level / 15.0;
 }
 
 // Blinn-Phong glint from the sun by day and a dimmer one from the moon at
@@ -159,9 +179,9 @@ void main() {
     skyLevel *= mix(1.0 - camera.shadowParams.x, 1.0, shadow);
 #endif
     float skyBrightness = mix(BRIGHTNESS_FLOOR, BRIGHTNESS_CEILING, LightCurve(skyLevel, camera.lightFalloff) * camera.skyLightFactor);
-    float blockBrightness = mix(BRIGHTNESS_FLOOR, BRIGHTNESS_CEILING, LightCurve(fragBlockLight, camera.lightFalloff));
+    float blockBrightness = mix(BRIGHTNESS_FLOOR, BRIGHTNESS_CEILING, LightCurve(max(fragBlockLight, DynamicLight(fragViewOffset)), camera.lightFalloff));
     float ambient = min(skyBrightness, AMBIENT_CEILING);
-    float light = max(ambient, blockBrightness);
+    float light = EffectLight(max(ambient, blockBrightness));
 
     // Apply AO to lighting.
     light *= fragAOMultiplier;

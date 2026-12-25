@@ -4,6 +4,7 @@
 
 #include "ApplicationDeps.hpp"
 #include "renderer/misc/WeatherState.hpp"
+#include "renderer/entity/models/TakenEntity.hpp"
 
 namespace Volcano {
 
@@ -68,6 +69,7 @@ class RideController;
 class PistonSimulator;
 class ServerSwitchTransition;
 class MapManager;
+class ItemPickups;
 class LightEngine;
 class ItemRenderer;
 namespace Engine::D3D11 { class D3D11ItemRenderer; }
@@ -75,6 +77,11 @@ class ParticleSystem;
 class ResourceManager;
 class MSAccountManager;
 class SkinFetcher;
+class ProfileKeys;
+class SecureChat;
+namespace GUI { class PvpTracker; }
+namespace GUI { class ToastQueue; }
+class AdvancementTracker;
 
 // Defined in renderer/engine/RenderEngine.hpp - the abstraction layer every
 // non-renderer system talks to instead of Vulkan. Forward-declared for the
@@ -236,6 +243,10 @@ struct Application {
     std::atomic<int32_t> conduitPowerAmplifier{-1};
     std::atomic<int32_t> miningFatigueAmplifier{-1};
 
+    // The same for the effects TickLoop's physics read: Levitation keeps an elytra shut, Slow Falling softens a fall.
+    std::atomic<int32_t> levitationAmplifier{-1};
+    std::atomic<int32_t> slowFallingAmplifier{-1};
+
     // LivingEntity.getCurrentSwingDuration: 6 ticks, shorter with Haste or Conduit Power (the stronger of the two),
     // longer with Mining Fatigue.
     int GetSwingDuration() const
@@ -320,6 +331,17 @@ struct Application {
     // Whether the server allows the local player to fly (Player Abilities
     // flag 0x04) - gates the double-tap Fly toggle.
     std::atomic<bool> mayFly{false};
+
+    // Player Abilities' walking speed, which the FOV modifier measures the player's speed against.
+    // Written by the network thread, read by the render thread (CameraEffects), as are the three below.
+    std::atomic<float> abilityWalkingSpeed{0.1f};
+
+    // The local player's own entity data: burning, and ticks spent freezing in powder snow (140 = fully frozen).
+    std::atomic<bool> localOnFire{false};
+    std::atomic<int32_t> localTicksFrozen{0};
+
+    // Whether this dimension is a superflat world (its fog darkens later toward the void).
+    std::atomic<bool> flatWorld{false};
 
     // Player inventory (hotbar/main inventory/armor/offhand slot groups) -
     // held directly rather than behind a pointer, same as networkInbox below,
@@ -474,6 +496,21 @@ struct Application {
     // The maps the server has sent; owned by main, see MapManager.hpp.
     MapManager* maps = nullptr;
 
+    // Picked-up items, orbs and arrows on their way into their collector, under entitiesMutex.
+    std::vector<TakenEntity> takenEntities;
+
+    // Starts and ticks those flights (network and render thread); owned by main, see ItemPickups.hpp.
+    ItemPickups* itemPickups = nullptr;
+
+    // Toasts to show, raised from any thread and shown by the render thread's ToastOverlay; owned by main, see ToastQueue.hpp.
+    GUI::ToastQueue* toasts = nullptr;
+
+    // The server's advancements and our progress; network thread writes, locks itself. Owned by main, see AdvancementTracker.hpp.
+    AdvancementTracker* advancements = nullptr;
+
+    // What the PvP HUD shows (combo, reach, ping); network and render thread, locks itself. Owned by main, see PvpTracker.hpp.
+    GUI::PvpTracker* pvpTracker = nullptr;
+
     // Our own username, as confirmed by Login Success. Written by
     // NetworkThread, read by the render thread for the third-person nametag.
     std::string localUsername;
@@ -612,16 +649,17 @@ struct Application {
     // app-level stop
     std::atomic<bool> disconnected{false};
     std::mutex disconnectMutex;
-    std::string disconnectReason;
+    DisconnectReason disconnectReason;
 
-    void ReportDisconnect(const std::string& reason)
+    void ReportDisconnect(DisconnectReason reason)
     {
         {
             std::lock_guard<std::mutex> lock(disconnectMutex);
-            disconnectReason = reason;
+            disconnectReason = std::move(reason);
         }
         disconnected.store(true);
     }
+    void ReportDisconnect(const std::string& reason) { ReportDisconnect(DisconnectReason{ .text = reason }); }
 
     // Set by NetworkClient on PlayS2C::PlayerCombatKill
     std::atomic<bool> playerDied{false};
@@ -731,6 +769,8 @@ public:
         if (pauseMeshingHook) pauseMeshingHook(true);
         worldReady.store(false);
         ridingEntityId.store(-1);
+        localOnFire.store(false);
+        localTicksFrozen.store(0);
         world->Clear();
         if (weather != nullptr) weather->Reset();
         auto clearList = [](std::mutex& mutex, std::unordered_map<SectionKey, Mesh, SectionKeyHash>& list)
@@ -750,6 +790,7 @@ public:
             std::lock_guard<std::mutex> lock(entitiesMutex);
             entities.clear();
             playerEntities.clear();
+            takenEntities.clear();
         }
         {
             std::lock_guard<std::mutex> lock(localMotion.mutex);
@@ -772,6 +813,12 @@ public:
 
     // Downloads skins in the background; the render thread uploads what it finishes. Owned by main().
     SkinFetcher* skinFetcher{nullptr};
+
+    // The accounts' chat signing keys, in memory only. Owned by main(); every method is thread safe.
+    ProfileKeys* profileKeys{nullptr};
+
+    // Signs outgoing chat for the current connection. Any thread may queue text; the rest is the network thread's. Owned by main().
+    SecureChat* secureChat{nullptr};
 
     // Where each player's skin lives, keyed by hex UUID (the textures property of Player Info Update, or of Login Success for
     // the local player). Written by the network thread, read by the render thread.

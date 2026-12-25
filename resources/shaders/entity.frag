@@ -6,7 +6,6 @@ layout(location = 2) in vec4 fragHurt;
 
 layout(location = 0) out vec4 outColor;
 
-#ifdef SHADOWS
 layout(set = 0, binding = 0) uniform CameraUBO {
     mat4 view;
     mat4 proj;
@@ -30,9 +29,12 @@ layout(set = 0, binding = 0) uniform CameraUBO {
     vec4 shadowSplits; // far view distance of each cascade
     vec4 shadowTexels; // blocks per texel of each cascade
     vec4 shadowRanges; // depth span of each cascade, in blocks
+    vec4 vision; // x,y start and end of the fog the camera is in, z night vision, w darkness
 } camera;
+
 layout(location = 3) in vec3 fragViewOffset;
 
+#ifdef SHADOWS
 layout(set = 2, binding = 0) uniform sampler2DArrayShadow shadowMap;
 
 // 1 = lit, 0 = shadowed. Picks the tightest cascade covering this pixel's view
@@ -70,6 +72,13 @@ float ShadowFactor(vec3 viewOffset, vec3 normal, float facing) {
 }
 #endif
 
+float FogFactor(vec3 offset) {
+    float cylinder = max(length(offset.xz), abs(offset.y));
+    float distance = (cylinder - camera.fogStart) / max(camera.fogEnd - camera.fogStart, 0.001);
+    float medium = (length(offset) - camera.vision.x) / max(camera.vision.y - camera.vision.x, 0.001);
+    return clamp(max(distance, medium), 0.0, 1.0);
+}
+
 // No lighting system reaches entities yet (they don't carry chunk sky/block
 // light values), so a fixed key light gives the placeholder box some shape
 // instead of flat-shading it into a silhouette.
@@ -87,5 +96,5 @@ void main() {
 
     // Hit flash: Graphics.EntityHurt.Color, blended in by its alpha.
     vec3 finalColor = mix(shaded, fragHurt.rgb, fragHurt.a);
-    outColor = vec4(finalColor, fragColor.a);
+    outColor = vec4(mix(finalColor, camera.fogColor.rgb, FogFactor(fragViewOffset)), fragColor.a);
 }

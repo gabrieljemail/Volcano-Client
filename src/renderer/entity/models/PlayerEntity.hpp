@@ -46,11 +46,14 @@ struct PlayerEntity : public Entity {
     bool sprinting = false; // Shared flags bit 0x08.
     bool swimming = false;  // Shared flags bit 0x10.
     bool invisible = false; // Shared flags bit 0x20.
-    int32_t pose = 0;       // Vanilla Pose ordinal: 0 standing, 3 swimming, 5 crouching.
+    bool fallFlying = false; // Shared flags bit 0x80: gliding on an elytra.
+    int32_t pose = 0;       // Vanilla Pose ordinal: 0 standing, 1 fall flying, 3 swimming, 5 crouching.
 
     // Swim pose per the shared flag or the pose field, whichever arrives.
     bool IsSwimming() const { return swimming || pose == 3; }
     bool IsCrouching() const { return sneaking || pose == 5; }
+    // The flag alone, as vanilla: the pose lags a tick behind it.
+    bool IsGliding() const { return fallFlying; }
 
     // Vanilla refuses to attack a spectator at all (Player.cannotAttack), and
     // the crosshair raycast skips them for the same reason.

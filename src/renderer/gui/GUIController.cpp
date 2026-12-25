@@ -1,6 +1,7 @@
 #include "GUIController.hpp"
 #include "GUIScale.hpp"
 #include "Logger.hpp"
+#include "ToastOverlay.hpp"
 #include "audio/SoundCategory.hpp"
 #include "audio/SoundRegistry.hpp"
 #include <algorithm>
@@ -26,12 +27,16 @@
 #include <GLFW/glfw3.h>
 #include <cstring>
 #include <unordered_set>
+#include <utility>
 #include <stb_image.h>
 #include "../../resources/ImageLoad.hpp"
 #include "gui/Animation.hpp"
 #include "gui/screens/CreativeInventoryScreen.hpp"
 #include "gui/screens/InventoryScreen.hpp"
 #include "gui/screens/DialogScreen.hpp"
+#include "gui/screens/HudEditorScreen.hpp"
+#include "gui/hud/CrosshairRenderer.hpp"
+#include "gui/hud/PvpHud.hpp"
 #include "gui/models/GUIComponent.hpp"
 #include "gui/models/Button.hpp"
 #include "gui/models/Chat.hpp"
@@ -84,6 +89,7 @@ static void AddImageNearest(ImDrawList* drawList, ImTextureID texture, const ImV
 // GUIController actually needs from it.
 void SendChatMessage(Application* state, const std::string& message);
 void SendChatCommand(Application* state, const std::string& command);
+bool SendUnattendedCommand(Application* state, const std::string& command);
 void SendRespawnRequest(Application* state);
 void SendInventoryClick(Application* state, int32_t windowId, int32_t stateId, int32_t slot,
                         uint8_t button, const ItemStack& slotItem, const ItemStack& carriedItem);
@@ -150,6 +156,8 @@ std::vector<GUI::GUIWindow*> GUIController::windows = {};
 GUI::Screen* GUIController::activeScreen = nullptr;
 std::unique_ptr<GUI::ControlRenderer> GUIController::controlRenderer;
 std::unique_ptr<GUI::HudRenderer> GUIController::hudRenderer;
+std::unique_ptr<GUI::LayoutOverlay> GUIController::layoutOverlay;
+std::unique_ptr<GUI::CrosshairRenderer> GUIController::crosshair;
 bool GUIController::hudDrawn = false;
 const GUI::Screen* GUIController::pincelScreen = nullptr;
 ImGuiVulkanContext GUIController::imguiContext;
@@ -215,6 +223,7 @@ void GUIController::Init(GLFWwindow* window, VkRenderPass renderPass, uint32_t i
     InitContext(window, application, textureMgr);
     ImGui_ImplGlfw_InitForVulkan(window, true);
     ImGuiVulkan::Init(imguiContext, renderPass, imageCount);
+    crosshair->SetRenderPass(renderPass);
 
     controlRenderer = std::make_unique<GUI::ControlRenderer>(state);
     if (state->renderEngine == nullptr || !controlRenderer->Init(*state->renderEngine))
@@ -228,6 +237,7 @@ void GUIController::Init(GLFWwindow* window, VkRenderPass renderPass, uint32_t i
         Log::Error("GUIController: Pincel could not start the HUD");
         hudRenderer.reset();
     }
+    InitOverlay();
 
     FinishInit(true);
 }
@@ -261,15 +271,31 @@ void GUIController::InitD3D11(GLFWwindow* window, ID3D11Device* device, ID3D11De
         Log::Error("GUIController: Pincel could not start the HUD");
         hudRenderer.reset();
     }
+    InitOverlay();
     FinishInit(true); // Loads the crosshair icons; the rest of the HUD is Pincel.
 }
 #endif
+
+// The parts of layouts/Overlay.xml are added here.
+void GUIController::InitOverlay()
+{
+    layoutOverlay = std::make_unique<GUI::LayoutOverlay>(state);
+    if (state->renderEngine == nullptr || !layoutOverlay->Init(*state->renderEngine))
+    {
+        Log::Error("GUIController: Pincel could not start the overlay");
+        layoutOverlay.reset();
+        return;
+    }
+    if (hudRenderer != nullptr) layoutOverlay->AddPart(std::make_unique<GUI::PvpHud>(state, hudRenderer->Widgets()));
+    layoutOverlay->AddPart(std::make_unique<GUI::ToastOverlay>(state));
+}
 
 void GUIController::InitContext(GLFWwindow* window, Application* application, const TextureManager* textureMgr)
 {
     state = application;
     windowHandle = window;
     textureManager = textureMgr;
+    crosshair = std::make_unique<GUI::CrosshairRenderer>(application);
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -423,12 +449,20 @@ void GUIController::ReloadTextures(const TextureManager* textureMgr)
     LoadStandaloneIcons();
     if (controlRenderer != nullptr) controlRenderer->ReloadResources();
     if (hudRenderer != nullptr) hudRenderer->ReloadResources();
+    if (layoutOverlay != nullptr) layoutOverlay->ReloadResources();
 }
 
 void GUIController::Shutdown()
 {
     if (!initialized) return;
 
+    if (activeScreen != nullptr && activeScreen->closed) activeScreen->closed();
+    crosshair->Shutdown();
+    if (layoutOverlay != nullptr)
+    {
+        layoutOverlay->Shutdown();
+        layoutOverlay.reset();
+    }
     if (hudRenderer != nullptr)
     {
         hudRenderer->Shutdown();
@@ -760,6 +794,14 @@ void GUIController::RenderCrosshair()
     // Graphics.GUIScale-style setting, since this client has none yet.
     constexpr float CROSSHAIR_SIZE = 32.0f;
 
+    if (crosshair->Enabled())
+    {
+        const ImVec2 screen = ImGui::GetIO().DisplaySize;
+        crosshair->Draw(ImGui::GetForegroundDrawList(), Art(1.0f));
+        RenderAttackIndicator(ImVec2(screen.x * 0.5f, screen.y * 0.5f));
+        return;
+    }
+
     const StandaloneIcon& active = state->lookingAtEntity.load() ? crosshairEntityIcon : crosshairIcon;
     ImTextureID texture = TextureOf(active);
     if (texture == 0) return; // Missing/failed-to-load asset
@@ -915,7 +957,8 @@ void GUIController::Update(float deltaTime)
     }
     else if (chatInputOpen && state->input->IsKeyPressed(GLFW_KEY_ESCAPE))
     {
-        CloseChatInput();
+        // Esc ends a chat search first.
+        if (hudRenderer == nullptr || !hudRenderer->StopChatSearch()) CloseChatInput();
     }
 
     // "E" toggles the inventory screen, same key Minecraft uses. Creative mode
@@ -934,6 +977,10 @@ void GUIController::Update(float deltaTime)
     {
         CloseScreen();
     }
+    else if (activeScreen == nullptr && !chatInputOpen && state->input->WasActivated("EditHud"))
+    {
+        GUI::HudEditorScreen::Open(state);
+    }
 
     // The drawable size comes from the engine - VulkanInit's swapchainExtent
     // global is only set by the Vulkan backend and stays zero on Direct3D 11.
@@ -949,12 +996,12 @@ void GUIController::Update(float deltaTime)
         pincelScreen = activeScreen;
     }
 
-    // The HUD is drawn by Pincel into a texture now too, while no screen is open.
+    // The HUD is drawn by Pincel into a texture now too, while no screen is open (or one that keeps it).
     hudDrawn = false;
-    if (activeScreen == nullptr && hudRenderer != nullptr)
+    if (IsHudVisible() && hudRenderer != nullptr)
     {
         GUI::HudRenderer::ChatBox chat;
-        chat.open = chatInputOpen;
+        chat.open = chatInputOpen && activeScreen == nullptr;
         chat.justOpened = chatInputJustOpened;
         chat.initialText = chatInputBuffer;
         chatInputJustOpened = false;
@@ -962,6 +1009,7 @@ void GUIController::Update(float deltaTime)
         if (std::optional<ChatClick> click = hudRenderer->TakeChatClick()) HandleChatClick(*click);
         hudDrawn = true;
     }
+    if (layoutOverlay != nullptr) layoutOverlay->Update(guiScale, guiExtent, activeScreen != nullptr);
 
     // FPS calculation
     frameCount++;
@@ -1622,6 +1670,17 @@ void GUIController::RenderNametags(const Engine::SceneView& scene)
     }
 }
 
+// The HUD, the screen and the overlay's markup, in the order they lie on each other.
+void GUIController::RecordPincel(Engine::FrameContext& frame)
+{
+    const bool drawScreen = activeScreen != nullptr && activeScreen == pincelScreen && controlRenderer != nullptr;
+    const bool screenOnTop = drawScreen && activeScreen->showHud; // It works on what is under it.
+    if (drawScreen && !screenOnTop) controlRenderer->Record(frame);
+    if (IsHudVisible() && hudDrawn && hudRenderer != nullptr) hudRenderer->Record(frame);
+    if (layoutOverlay != nullptr) layoutOverlay->Record(frame);
+    if (screenOnTop) controlRenderer->Record(frame);
+}
+
 void GUIController::Render(VkCommandBuffer commandBuffer, const Engine::SceneView* scene)
 {
     if (d3d11Backend) return;
@@ -1634,14 +1693,7 @@ void GUIController::Render(VkCommandBuffer commandBuffer, const Engine::SceneVie
     frame.extent = frame.engine->GetExtent();
     frame.commandBuffer = commandBuffer;
 
-    if (activeScreen != nullptr && activeScreen == pincelScreen && controlRenderer != nullptr)
-    {
-        controlRenderer->Record(frame);
-    }
-    if (activeScreen == nullptr && hudDrawn && hudRenderer != nullptr)
-    {
-        hudRenderer->Record(frame);
-    }
+    RecordPincel(frame);
 }
 
 #ifdef _WIN32
@@ -1668,14 +1720,7 @@ void GUIController::RenderD3D11(const Engine::SceneView* scene)
     frame.scene = scene;
     frame.extent = frame.engine->GetExtent();
 
-    if (activeScreen != nullptr && activeScreen == pincelScreen && controlRenderer != nullptr)
-    {
-        controlRenderer->Record(frame);
-    }
-    if (activeScreen == nullptr && hudDrawn && hudRenderer != nullptr)
-    {
-        hudRenderer->Record(frame);
-    }
+    RecordPincel(frame);
 }
 #endif
 
@@ -1688,6 +1733,7 @@ void GUIController::BuildDrawData(const Engine::SceneView* scene)
     if (activeScreen != nullptr)
     {
         if (!IsDrawnByPincel(*activeScreen)) RenderScreen(*activeScreen);
+        else if (activeScreen->showHud) RenderCrosshair();
     }
     else
     {
@@ -1746,9 +1792,10 @@ void GUIController::HandleChatClick(const ChatClick& click)
         std::string command = click.value;
         if (!command.empty() && command.front() == '/') command.erase(0, 1);
         if (command.empty()) break;
-        Log::Info("Chat click ran: /" + command);
-        SendChatCommand(state, command);
-        CloseChatInput();
+        Log::Info("Chat click: /" + command);
+        // One with a message to sign goes into the chat box, for the player to read and send.
+        if (SendUnattendedCommand(state, command)) CloseChatInput();
+        else OpenChatInput(("/" + command).c_str());
         break;
     }
     case ChatClick::Kind::SuggestCommand:
@@ -2635,7 +2682,8 @@ void GUIController::CloseInventoryWindow()
 void GUIController::OpenScreen(GUI::Screen* screen)
 {
     if (activeScreen == inventoryScreen && screen != inventoryScreen) CloseInventoryWindow();
-    activeScreen = screen;
+    GUI::Screen* previous = std::exchange(activeScreen, screen);
+    if (previous != nullptr && previous != screen && previous->closed) previous->closed();
     if (windowHandle != nullptr)
     {
         state->pendingCursorMode.store(GLFW_CURSOR_NORMAL);
@@ -2647,7 +2695,8 @@ void GUIController::OpenScreen(GUI::Screen* screen)
 void GUIController::CloseScreen()
 {
     if (activeScreen == inventoryScreen) CloseInventoryWindow();
-    activeScreen = nullptr;
+    GUI::Screen* previous = std::exchange(activeScreen, nullptr);
+    if (previous != nullptr && previous->closed) previous->closed();
     if (windowHandle != nullptr)
     {
         // Only re-capture the cursor if the window is actually focused right

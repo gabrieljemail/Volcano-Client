@@ -543,3 +543,59 @@ No Volcano Client code changed. Sunray is Horizon (branch `sunray`, uncommitted)
 [ ] Port the other game screens and launcher pages. Running the game needs prepared Minecraft 26.4.1 resources.
 [x] Pincel XML skin (`Horizon/crates/horizon-client/assets/sunray/ui/*.xml`) paints buttons, sliders, text fields, scrollbars, menu backgrounds and hotbar at atlas pack time (hook: `horizon-client-render/src/skin.rs`). A `ui/` folder beside `Sunray.exe` overrides the built-ins. Overrides resource packs' versions of those sprites. Not yet seen in a running game.
 [ ] Still Horizon-drawn: screen layouts and input (except the main menu's look), containers, tooltips, HUD beyond the hotbar.
+[x] View layouts from XML (`assets/sunray/ui/view_{main,select,pause}.xml`, `title::sunray::place`): title, world list and pause menu button positions. Horizon keeps input. A button with no element keeps Horizon's layout.
+[ ] Other views: multiplayer, create world, confirm dialogs, options pages (`options_ui.rs` widget list), inventories.
+
+- Pincel-Horizon (../Horizon, branch sunray): launcher main panel scrolls and its title fits (debug build, 2 tests pass). Inter font added to Horizon GUI and Pincel font faces now shared between canvases; neither is verified yet. Release package build failed (exit 4) on memory-heavy settings; no new packages.
+
+- Pincel-Horizon launcher layout now lives in ../Horizon/pincel-ui/launcher/main.xml (Figma sidebar/tabs/colours plus version pill, playtime and content tabs from the old launcher). Debug build, 3 tests pass. Mods, Servers, Settings, content tabs, Create New and Edit are placeholders. Cadence, button shine and glass not ported.
+
+- Pincel-Horizon launcher: smooth scrolling on, instance hover colours fixed, tabs use a 1px bottom border. Animated sky not ported: it is drawn on a GPUI canvas (launcher/scenery sky.rs, scene.rs), which the user ruled out.
+
+- Pincel-Horizon launcher background: static pincel-ui/launcher/sunset.png (re-bake with BAKE_SUNSET=1 cargo test --bin sunray-launcher bake_sunset), panels semi-transparent, no blur. Chosen over a custom animated window for iGPU cost; measured 0 ms CPU over 10 s idle.
+
+- Pincel-Horizon launcher: account face from https://api.mcheads.org/head/<name>/72 (backend::get_bytes on a thread, cached in the launcher data folder under heads/).
+
+- Pincel-Horizon launcher: Mods page ported (launcher/src/bin/sunray/mods.rs): search, paging, install/remove, installed list, on/off for Java instances. Horizon mod on/off, native build, filters, icons and project details not ported. Playtime shows "8h".
+
+- Pincel-Horizon launcher: Play now starts the game on its own thread (start_game + hand_over), not the window thread.
+
+- Pincel-Horizon launcher: Play now uses the selected instance (launcher/src/bin/sunray/play.rs): sign-in, instance folder, extra args, pre-launch, Java instances. Versions page pick applies to the next start only. Jar-mod downloads are refused (no consent dialog). Not tried live.
+
+- Pincel-Horizon launcher: Mods page has Build mods/Stop, progress bar and status (bin/sunray/build.rs). rust_toolchain.rs also accepts an existing Rust of the pinned version, game target and (Windows) MinGW gcc+windres. Consent dialog not ported. No real build tried.
+
+## Sunray launcher animations (2026-12-23, in ../Horizon)
+- `pincel-ui/launcher/main.xml`: page, list and panel entrance animations, press and hover feedback, build bar easing.
+- `launcher/src/bin/sunray-launcher.rs` (`replay`, `animate`): Play pulse while starting, red Stop, status shake on failure, instance name slide; `sunray/build.rs` shakes on a failed build.
+- Debug tests passed (6/6). Release build failed once while Pincel was being edited; the Pincel GPU Canvas session later reported it passes (cause of the failure unconfirmed).
+
+- Pincel-Horizon launcher: the animated sunset is drawn live into `<Canvas id="sunset">` (launcher/src/bin/sunray/sunset.rs, data from launcher/scenery scene.rs `Model`, shared with the GPUI launcher); sunset.png removed. Panels use `backdropBlur="16"`. Idle load on the HD 530, debug build: about 10% of one core animating without blur, 12-42% with it (higher while the mouse moves over the window). Not done: light/accent tints, saturate().
+
+- Pincel-Horizon launcher: hover shine on the Play, Install and Build mods buttons (a gradient band in main.xml, slid by `shine()` in sunray-launcher.rs; off with reduced motion). 7 launcher tests pass; not yet watched in the live window.
+
+- Pincel-Horizon launcher: page sections cascade in (main.xml `page` animation, 260ms, 40ms apart; still under reduced motion). 8 launcher tests pass; not watched in the live window.
+
+- Pincel-Horizon launcher: the tab underline slides and stretches between tabs (two 72px bars, lineLeft/lineRight, moved by underline() in sunray-launcher.rs; tabs must stay 72-144px wide). 9 launcher tests pass; checked on CPU-rendered frames, not in the live window.
+
+## Horizon ports (2026-12-24, syntax-checked in part, not run)
+Ported files carry an LGPL-3.0-or-later notice (see THIRD_PARTY_NOTICES.md).
+Parity first; extras are off by default.
+
+- **XML HUD overlay:** `LayoutOverlay` + `layouts/Overlay.xml`; parts in
+  `layouts/overlay/`, added in `GUIController::InitOverlay()`.
+- **Parity:** FOV effects, fog, vision effects and screen overlays; elytra
+  flight and wings; signed chat (bug #11, needs an online-mode server);
+  dropped items, pickups, XP orbs, burning entities (#2, #3; #16 entities
+  only, block fire open); advancement, recipe and system toasts.
+- **Extras:** PvP HUD widgets and editor, zoom, auto-reconnect, chat
+  timestamps/compact/copy/search, dynamic lights.
+- **Not done:** inventory sorting and mouse tweaks (stopped, nothing written);
+  Horizon's distant terrain.
+- **Behaviour changes:** `Graphics.FOVEffects` 10 now means 100%; mod API
+  major version 4 to 5 (rebuild C++ mods); dialog `run_command` sends a command.
+- **Watch for:** rubber-banding while gliding (float position); GPU hangs from
+  the dynamic-light loop in `terrain.frag`; Player Info Update hat and
+  list-order bits may be swapped (unconfirmed); the chat certificates URL in
+  `ProfileKeys.cpp` is unverified.
+- **Module builds:** a file that does `import Volcano;` must include every
+  header whose types it names, even if `Application.hpp` includes it.

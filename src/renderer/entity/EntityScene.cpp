@@ -20,6 +20,7 @@ import Volcano;
 #endif
 #include "../terrain/OcclusionSnapshot.hpp"
 #include "../terrain/models/World.hpp"
+#include "ItemPickups.hpp"
 #include "models/BodyRotation.hpp"
 #include "models/Entity.hpp"
 #include "models/EntityRegistry.hpp"
@@ -168,12 +169,12 @@ glm::vec3 RenderPositionOf(Application* state, const Entity& entity, std::chrono
     return entity.InterpolatedPosition(now);
 }
 
-float EntityLight(Application* state, const glm::vec3& feet)
+float EntityLight(Application* state, const glm::vec3& feet, bool onFire)
 {
     if (state->world == nullptr) return 15.0f * 16.0f;
     LightSample sample = state->world->GetLightSample(static_cast<int>(std::floor(feet.x)),
         static_cast<int>(std::floor(feet.y + 1.0f)), static_cast<int>(std::floor(feet.z)));
-    return static_cast<float>(sample.sky) * 16.0f + static_cast<float>(sample.block);
+    return static_cast<float>(sample.sky) * 16.0f + (onFire ? 15.0f : static_cast<float>(sample.block));
 }
 
 glm::vec3 ToWorldRotation(glm::vec3 vanilla) { return glm::vec3(vanilla.x, -vanilla.y, -vanilla.z); }
@@ -243,6 +244,8 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
         state->ForEachEntity([&](uint32_t id, const Entity& entity)
         {
             if (!entity.visible) return;
+            if (entity.IsExperienceOrb()) return; // Drawn by EntityBillboards.
+            if (entity.attachedEntityId >= 0) return; // A rocket boosting a glider isn't drawn.
             if (entity.frameFacing >= 0) return; // Item frames: the map pass draws the picture; no frame model yet, so no box.
             const PlayerEntity* player = state->FindPlayerEntity(id);
             if (player && player->invisible) return;
@@ -315,7 +318,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                         assets.ResolvePlayerLook(state, FormatUuid(skinned->uuid), draw.model, draw.skin);
                     }
 
-                    if (mob->armorOuter != nullptr)
+                    if (mob->armorOuter != nullptr || mob->wings != nullptr)
                     {
                         const EquipmentSlot slots[4] = { EquipmentSlot::Head, EquipmentSlot::Chest, EquipmentSlot::Legs, EquipmentSlot::Feet };
                         for (size_t i = 0; i < 4; i++)
@@ -327,6 +330,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                     }
 
                     draw.pitch = static_cast<float>(mob->pitchMode) * entity->InterpolatedPitch(now);
+                    draw.onFire = entity->onFire;
                     if (entity->dead && entity->deathTime != std::chrono::steady_clock::time_point{})
                     {
                         draw.deathRoll = DeathRoll(std::chrono::duration<float>(now - entity->deathTime).count() * 20.0f);
@@ -349,13 +353,15 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                     }
 
                     bool swimming = false;
+                    bool gliding = false;
                     if (const PlayerEntity* holder = state->FindPlayerEntity(entity->id))
                     {
                         draw.mainhandItem = HeldItemName(holder->GetEquipment(EquipmentSlot::MainHand));
                         draw.offhandItem = HeldItemName(holder->GetEquipment(EquipmentSlot::OffHand));
                         draw.mainhandGlint = holder->GetEquipment(EquipmentSlot::MainHand).glint;
                         draw.offhandGlint = holder->GetEquipment(EquipmentSlot::OffHand).glint;
-                        swimming = holder->IsSwimming();
+                        gliding = holder->IsGliding();
+                        swimming = holder->IsSwimming() && !gliding;
                         if (holder->IsCrouching()) draw.anim.posture = EntityAnimation::Posture::Crouching;
                     }
                     draw.anim.holdingMainhand = draw.mainhandItem != nullptr;
@@ -366,6 +372,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                     draw.anim.ridingBoat = ride.boat;
                     draw.anim.swimAmount = walk.EaseSwim(swimming && !ride.riding, now);
                     if (ride.riding) draw.anim.posture = EntityAnimation::Posture::Riding;
+                    else if (gliding) draw.anim.posture = EntityAnimation::Posture::Gliding;
                     else if (draw.anim.swimAmount > 0.0f) draw.anim.posture = EntityAnimation::Posture::Swimming;
                     walk.posture = draw.anim.posture;
                     walk.riding = draw.anim.riding;
@@ -394,6 +401,10 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                         walk.headYRot = draw.anim.headYRot;
                         walk.bodyYaw = draw.yaw;
                         walk.bodyDrawn = true;
+                    }
+                    if (mob->wings != nullptr)
+                    {
+                        EntityAnimation::UpdateWings(walk, draw.anim, entity->velocity, entity->InterpolatedHeadYaw(now), now);
                     }
                     out.humanoids.push_back(draw);
                     continue;
@@ -424,6 +435,21 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                 default: out.flat[FLAT_CUBE].push_back(gpu); break;
             }
         }
+
+        // Picked-up arrows on their way into their collector.
+        if (state->itemPickups != nullptr)
+        {
+            state->itemPickups->ForEachFlying([&](uint32_t, const Entity& entity)
+            {
+                const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entity.type);
+                const MobModel* mob = info != nullptr ? assets.FindMob(info->name) : nullptr;
+                if (mob == nullptr) return;
+                HumanoidDraw draw{ entity.position, entity.yaw, HurtColorFor(entity), mob, {} };
+                draw.pitch = static_cast<float>(mob->pitchMode) * entity.pitch;
+                draw.onFire = entity.onFire;
+                out.humanoids.push_back(draw);
+            });
+        }
     }
 
     // The local player has no entity of their own; draw them as a plain
@@ -453,6 +479,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
             HumanoidDraw draw{
                 state->tickLoop->GetRenderPosition(), glm::radians(bodyYaw),
                 glm::vec4(hurtColor.r, hurtColor.g, hurtColor.b, 0.0f), mob, {} };
+            draw.onFire = state->localOnFire.load(std::memory_order_relaxed);
             assets.ResolvePlayerLook(state, LOCAL_SKIN_KEY, draw.model, draw.skin);
 
             EntityAnimation::WalkState& walk = g_walkStates[LOCAL_WALK_KEY];
@@ -489,6 +516,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
             draw.anim.riding = movement.mode == MoveMode::Ride || ride.riding;
             draw.anim.ridingBoat = draw.anim.riding && ride.boat;
             if (draw.anim.riding) draw.anim.posture = EntityAnimation::Posture::Riding;
+            else if (movement.gliding) draw.anim.posture = EntityAnimation::Posture::Gliding;
             else if (movement.mode == MoveMode::SwimSprint)
             {
                 draw.anim.posture = EntityAnimation::Posture::Swimming;
@@ -501,6 +529,7 @@ void Collect(Application* state, const glm::mat4& view, const glm::mat4& proj,
                 int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
                 draw.deathRoll = DeathRoll(static_cast<float>(nowNs - deathNs) * 1e-9f * 20.0f);
             }
+            EntityAnimation::UpdateWings(walk, draw.anim, movement.velocity, glm::radians(headYaw), now);
             walk.posture = draw.anim.posture;
             walk.swimAmount = draw.anim.swimAmount;
             walk.headXRot = draw.anim.headXRot;
@@ -529,7 +558,7 @@ void ExpandTextured(Application* state, const Frame& frame, Assets& assets, cons
         instance.positionYaw = glm::vec4(draw.position, draw.yaw);
         instance.hurtColor = draw.hurtColor;
         instance.bodyPose = glm::vec4(draw.pitch, 0.0f, 0.0f, 0.0f);
-        const float light = EntityLight(state, draw.position);
+        const float light = EntityLight(state, draw.position, draw.onFire);
         for (const MobLayer& layer : draw.model->layers)
         {
             const MeshBase& mesh = *layer.mesh;
@@ -591,6 +620,25 @@ void ExpandTextured(Application* state, const Frame& frame, Assets& assets, cons
                 }
             }
         }
+
+        // A worn elytra. Gliding in the first-person body view, the wings would lie over the camera.
+        const bool wingsInView = draw.hideHead && draw.anim.posture == EntityAnimation::Posture::Gliding;
+        if (draw.model->wings != nullptr && draw.armor[1] != nullptr && *draw.armor[1] == "elytra" && !wingsInView)
+        {
+            const MeshBase& wings = *draw.model->wings;
+            const SkinBase* skin = assets.ArmorSkin("equipment/wings/elytra.png");
+            const bool glint = (draw.armorGlint & 2) != 0 && assets.ArmorGlintSkin() != nullptr;
+            EntityAnimation::Pose pose = EntityAnimation::ComputeWingPose(wings.parts, draw.anim);
+            for (size_t part = 0; skin != nullptr && part < wings.parts.size(); part++)
+            {
+                const EntityJsonModel::PartInfo& info = wings.parts[part];
+                instance.partPivot = glm::vec4(info.pivot, 0.0f);
+                instance.partOffset = glm::vec4(ToWorldOffset(pose[part].offset, wings.scale), light);
+                instance.partRotation = glm::vec4(ToWorldRotation(pose[part].rotation), draw.deathRoll);
+                sink(Batch::Mobs, wings, *skin, info.indexCount, info.firstIndex, instance);
+                if (glint) sink(Batch::Glint, wings, *skin, info.indexCount, info.firstIndex, instance);
+            }
+        }
     }
 }
 
@@ -626,69 +674,6 @@ void CollectHeldItems(const Frame& frame, std::vector<HeldItemDraw>& out)
         };
         addHand(mesh.roles.rightArm, false, draw.mainhandItem, draw.mainhandGlint);
         addHand(mesh.roles.leftArm, true, draw.offhandItem, draw.offhandGlint);
-    }
-}
-
-void CollectWorldItems(Application* state, const glm::mat4& view, const glm::vec3& cameraPosition,
-    float time, std::vector<WorldItemDraw>& out)
-{
-    constexpr float MAX_DISTANCE = 64.0f;
-    out.clear();
-
-    struct Drop
-    {
-        glm::vec3 position;
-        int32_t itemId;
-        uint32_t id;
-    };
-    std::vector<Drop> drops;
-    struct Thrown
-    {
-        glm::vec3 position;
-        const char* item;
-        float height;
-    };
-    std::vector<Thrown> thrown;
-    auto now = std::chrono::steady_clock::now();
-    bool occlusionCulling = std::get<bool>(state->config->Get("Graphics.EntityOcclusionCulling", false));
-    {
-        std::lock_guard<std::mutex> lock(state->entitiesMutex);
-        state->ForEachEntity([&](uint32_t id, const Entity& entity)
-        {
-            const EntityRegistry::EntityTypeInfo* info = EntityRegistry::Lookup(entity.type);
-            const char* thrownItem = info != nullptr ? EntityRegistry::ThrownItemName(info->name) : nullptr;
-            if ((entity.itemId == 0 && thrownItem == nullptr) || !entity.visible) return;
-            glm::vec3 position = entity.InterpolatedPosition(now);
-            if (glm::distance(position, cameraPosition) > MAX_DISTANCE) return;
-            if (occlusionCulling && occlusionSnapshot.IsEntityOccluded(position, entity.boundingBox.x, entity.boundingBox.y)) return;
-            if (thrownItem != nullptr)
-            {
-                thrown.push_back({ position, thrownItem, entity.boundingBox.y });
-                return;
-            }
-            drops.push_back({ position, entity.itemId, id });
-        });
-    }
-
-    // Thrown items face the camera: the inverse of the view's rotation turns the sprite to look back down the ray.
-    glm::mat4 facing(glm::transpose(glm::mat3(view)));
-    for (const Thrown& item : thrown)
-    {
-        glm::mat4 placement = glm::translate(glm::mat4(1.0f), item.position + glm::vec3(0.0f, item.height * 0.5f, 0.0f)) * facing;
-        out.push_back({ item.item, placement });
-    }
-
-    for (const Drop& drop : drops)
-    {
-        const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(drop.itemId);
-        if (item == nullptr) continue;
-
-        // Vanilla's bob (0.1 amplitude, ~3s period) and 1 rad/s spin, offset per entity.
-        float phase = static_cast<float>(drop.id % 64) * 0.7f;
-        float bob = std::sin(time * 2.0f + phase) * 0.1f + 0.1f;
-        glm::mat4 placement = glm::translate(glm::mat4(1.0f), drop.position + glm::vec3(0.0f, 0.15f + bob, 0.0f));
-        placement = glm::rotate(placement, time + phase, glm::vec3(0.0f, 1.0f, 0.0f));
-        out.push_back({ item->name, placement });
     }
 }
 

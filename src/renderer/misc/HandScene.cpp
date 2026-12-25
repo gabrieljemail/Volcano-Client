@@ -191,6 +191,7 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
     if (state->connectionPhase.load() != ConnectionPhase::Playing) return false;
     if (state->localGameMode.load() == 3) return false; // Spectators have no hands.
     if (!state->player->camera.IsFirstPerson()) return false;
+    if (frame.scene->overlays.scopeScale > 0.0f) return false; // The spyglass is at the eye.
     if (std::get<bool>(state->config->Get("Graphics.BodyView", false))) return false; // The body is drawn instead.
 
     float scale = static_cast<float>(std::get<uint32_t>(state->config->Get("Graphics.HandScale", uint32_t{100}))) / 100.0f;
@@ -266,8 +267,9 @@ bool HandScene::Update(const Engine::FrameContext& frame, bool flipY, Frame& out
             static_cast<int>(std::floor(eye.y)), static_cast<int>(std::floor(eye.z)));
         auto curve = [&](float level) { return level / (1.0f + scene.lightFalloff * (1.0f - level)); };
         float skyBrightness = glm::mix(0.05f, 1.0f, curve(static_cast<float>(sample.sky) / 15.0f) * scene.dayBrightness);
-        float blockBrightness = glm::mix(0.05f, 1.0f, curve(static_cast<float>(sample.block) / 15.0f));
-        float level = std::max(std::min(skyBrightness, 0.85f), blockBrightness);
+        float block = std::max(static_cast<float>(sample.block), scene.dynamicLights.LevelAt(glm::vec3(0.0f)));
+        float blockBrightness = glm::mix(0.05f, 1.0f, curve(block / 15.0f));
+        float level = scene.EffectLight(std::max(std::min(skyBrightness, 0.85f), blockBrightness));
         if (scene.lightingEnabled)
         {
             float inverted = 1.0f - level;

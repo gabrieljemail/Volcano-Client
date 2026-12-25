@@ -334,6 +334,7 @@ void D3D11SkyboxPass::Record(FrameContext& frame)
 {
     if (!vertexShader || !pixelShader || !pushBuffer || !cubeSRV || !celestialSRV) return;
     const SceneView& scene = *frame.scene;
+    if (scene.skyHidden && !scene.menuBackground) return; // The clear color is the fog's.
 
     Push push{};
     if (scene.menuBackground)

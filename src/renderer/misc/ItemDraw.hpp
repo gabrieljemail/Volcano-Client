@@ -6,6 +6,7 @@
 #include <string>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include "../engine/SceneView.hpp"
 #include "ItemModel.hpp"
 
 namespace Volcano {
@@ -13,7 +14,8 @@ namespace Volcano {
 // The CPU half of drawing an item, shared by the Vulkan ItemRenderer and the
 // Direct3D 11 one: the per-draw constants item.vert reads (push constants on
 // Vulkan, a constant buffer on D3D11 - the HLSL twin has the same layout).
-// 128 bytes, the Vulkan push-constant minimum.
+// 128 bytes, the Vulkan push-constant minimum. The rows' w's are the fog's color
+// and params.w how much of it covers the item (see SetFog).
 struct ItemDrawParams {
     glm::mat4 mvp;
     glm::vec4 normalRow0; // Rows of the 3x3 normal matrix (rotation part of the display transform).
@@ -39,6 +41,21 @@ inline void SetNormalRows(ItemDrawParams& draw, const glm::mat3& normalMatrix)
     draw.normalRow0 = glm::vec4(normalMatrix[0][0], normalMatrix[1][0], normalMatrix[2][0], 0.0f);
     draw.normalRow1 = glm::vec4(normalMatrix[0][1], normalMatrix[1][1], normalMatrix[2][1], 0.0f);
     draw.normalRow2 = glm::vec4(normalMatrix[0][2], normalMatrix[1][2], normalMatrix[2][2], 0.0f);
+}
+
+// The fog at an item placed in the world: its color, then how much of it covers the item.
+inline glm::vec4 FogAt(const Engine::SceneView& scene, const glm::mat4& placement)
+{
+    return glm::vec4(scene.skyColor, scene.FogAt(glm::vec3(placement[3]) - scene.cameraPosition));
+}
+
+// After SetNormalRows and params.
+inline void SetFog(ItemDrawParams& draw, const glm::vec4& fog)
+{
+    draw.normalRow0.w = fog.r;
+    draw.normalRow1.w = fog.g;
+    draw.normalRow2.w = fog.b;
+    draw.params.w = fog.a;
 }
 
 // `placement` * the model's display transform for `context`, then `viewProj`.

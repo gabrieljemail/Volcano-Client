@@ -316,7 +316,7 @@ else()
     endif()
     target_link_libraries(${PROJECT_NAME} PRIVATE
         "${PINCEL_BUILD_DIR}/${PINCEL_LIB_NAME}"
-        "${PINCEL_DIR}/cargo/${PINCEL_RUST_PROFILE}/${PINCEL_CORE_LIB_NAME}"
+        "${PINCEL_BUILD_DIR}/../cargo/${PINCEL_RUST_PROFILE}/${PINCEL_CORE_LIB_NAME}"
         ${PINCEL_SYSTEM_LIBS})
 endif()
 
@@ -604,7 +604,7 @@ if(VOLCANO_BUILD_CORE)
     else()
         target_link_libraries(volcano_core PUBLIC
             "${PINCEL_BUILD_DIR}/${PINCEL_LIB_NAME}"
-            "${PINCEL_DIR}/cargo/${PINCEL_RUST_PROFILE}/${PINCEL_CORE_LIB_NAME}"
+            "${PINCEL_BUILD_DIR}/../cargo/${PINCEL_RUST_PROFILE}/${PINCEL_CORE_LIB_NAME}"
             ${PINCEL_SYSTEM_LIBS})
     endif()
 

@@ -11,6 +11,7 @@
 #include "passes/HandPass.hpp"
 #include "passes/ItemPass.hpp"
 #include "passes/NonCubicPass.hpp"
+#include "passes/ScreenEffectPass.hpp"
 #include "passes/SelectionPass.hpp"
 #include "passes/ShaderPackPass.hpp"
 #include "passes/SkyboxPass.hpp"
@@ -370,6 +371,7 @@ void VulkanRenderEngine::RegisterBuiltInPasses()
     AddPass(std::make_unique<Passes::WeatherPass>());
     AddPass(std::make_unique<Passes::SelectionPass>());
     AddPass(std::make_unique<Passes::HandPass>());
+    AddPass(std::make_unique<Passes::ScreenEffectPass>());
     AddPass(std::make_unique<Passes::ShaderPackPass>());
     AddPass(std::make_unique<Passes::GUIPass>());
 }
@@ -378,6 +380,7 @@ void VulkanRenderEngine::AttachTextures(TextureManager& textures)
 {
     textures.UploadVulkan();
     billboardAtlas = &textures.Billboards();
+    attachedTextures = &textures;
 
     VkDescriptorImageInfo imageInfo{};
     imageInfo.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -606,6 +609,8 @@ void VulkanRenderEngine::UploadCamera(const SceneView& scene)
         scene.shadeTop, scene.shadeBottom, scene.shadeNorthSouth, scene.shadeEastWest,
         glm::vec4(scene.skyColor, 1.0f), glm::vec4(scene.cameraPosition, 1.0f), scene.fogStart, scene.fogEnd,
         scene.specularStrength, scene.time, glm::vec4(scene.sunDirection, 0.0f) };
+    ubo.vision = CameraUBO::Vision(scene);
+    ubo.SetDynamicLights(scene.dynamicLights);
     std::memcpy(cameraUBOsMapped[currentFrame], &ubo, sizeof(ubo));
 }
 

@@ -49,6 +49,12 @@ struct CommandAnalysis {
     std::vector<CommandUsagePart> usage;        // The words matched, then the way on while it is the only way.
 };
 
+// A message argument, which secure chat signs along with the command.
+struct SignableArgument {
+    std::string name;
+    std::string value;
+};
+
 // Matches typed input against a command tree, the way Brigadier does, for the chat box's syntax coloring
 // and Tab completion. Input is the command without its "/". Parsers that take structured text (NBT, item
 // components, ranges) are only checked for being a word, so the server remains the one that rejects them.
@@ -59,6 +65,10 @@ public:
     // `players` are the names offered for target arguments, sorted.
     CommandAnalysis Analyze(const std::string& input, const std::vector<std::string>& players) const;
 
+    // The message arguments of a whole command, except past a redirect to the root (`execute ... run`). Empty if the
+    // command doesn't fit the tree.
+    std::vector<SignableArgument> SignableArguments(const std::string& input) const;
+
 private:
     struct Match {
         int32_t node = -1;
@@ -68,6 +78,8 @@ private:
 
     Match TryArgument(const CommandNode& node, int32_t index, const std::string& input, size_t start) const;
     Match Choose(const std::vector<int32_t>& options, const std::string& input, size_t start) const;
+    bool FindSignable(const CommandNode& from, const std::string& input, size_t start, bool signable,
+        std::vector<SignableArgument>& found) const;
     bool CouldFit(const std::vector<int32_t>& options, const std::string& word) const;
     void Suggest(const std::vector<int32_t>& options, const std::string& partial,
         const std::vector<std::string>& players, CommandAnalysis& analysis) const;

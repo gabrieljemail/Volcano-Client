@@ -57,6 +57,7 @@ public:
     void StopSound(const std::string& registryName = {});
     // Changes the gain of a sound that is already playing.
     void SetSoundVolume(const std::string& registryName, float volume);
+    void SetSoundPitch(const std::string& registryName, float pitch);
     bool IsSoundPlaying(const std::string& registryName) const;
 
     // Listeners run on the thread that asked for the sound (render, tick or

@@ -9,10 +9,14 @@
 #include <nlohmann/json.hpp>
 #include "SettingsScreen.hpp"
 #include "../GUIScale.hpp"
+#include "HudEditorScreen.hpp"
 #include "KeyBindsScreen.hpp"
 #include "ResourcePacksScreen.hpp"
 #include "../ControlRenderer.hpp"
 #include "../GUIController.hpp"
+#include "../HudRenderer.hpp"
+#include "../hud/CrosshairShape.hpp"
+#include "../hud/PvpStyle.hpp"
 #include "../models/Button.hpp"
 #include "../models/GUIComponent.hpp"
 #include "../models/NumberInput.hpp"
@@ -214,7 +218,10 @@ void AddDisplay(Screen* screen, Config* config)
         [config] { return GUIScale::Index(config); },
         [config](size_t index) { GUIScale::SetIndex(config, index); }), "Graphics.GUIScale"));
     AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.FOV", 30, 110, 100));
-    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.FOVEffects", 0, 20, 5));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.FOVEffects", 0, 20, 10));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.DistortionEffects", 0, 100, 100, "%"));
+    AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.DarknessPulsing", 0, 100, 100, "%"));
+    AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.Vignette", true));
     AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.ViewBobbing", true));
     AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.BodyView", false));
     AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.DamageTilt", 0, 100, 100, "%"));
@@ -223,6 +230,17 @@ void AddDisplay(Screen* screen, Config* config)
     AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.ExpandesStatusEffects", false));
     AddTo(screen, "videoDisplay", MakeSlider(config, "Graphics.Brightness", 0, 100, 50, "%"));
     AddTo(screen, "videoDisplay", MakeToggle(config, "Graphics.Nametags", true));
+}
+
+// What vanilla doesn't have. The zoom does nothing until its key is set in Controls.
+void AddVisualTweaks(Screen* screen, Config* config)
+{
+    AddTo(screen, "videoTweaks", MakeSlider(config, "Graphics.Zoom.Level", 2, 10, 4, "x"));
+    AddTo(screen, "videoTweaks", MakeToggle(config, "Graphics.Zoom.Smooth", true));
+    AddTo(screen, "videoTweaks", MakeToggle(config, "Graphics.Zoom.LowerSensitivity", true));
+    AddTo(screen, "videoTweaks", MakeSlider(config, "Graphics.LowerFire", 0, 80, 0, "%"));
+    AddTo(screen, "videoTweaks", MakeToggle(config, "Graphics.ClearWater", false));
+    AddTo(screen, "videoTweaks", MakeToggle(config, "Graphics.ClearLava", false));
 }
 
 // The outline and fill drawn on the block you are looking at.
@@ -260,6 +278,7 @@ void AddQuality(Screen* screen, Config* config)
     AddTo(screen, "videoQuality", MakeToggle(config, "Graphics.SmoothLighting", true));
     AddTo(screen, "videoQuality", MakeSlider(config, "Graphics.Specular", 0, 100, 50, "%"));
     AddTo(screen, "videoQuality", MakeToggle(config, "Graphics.Lighting", true));
+    AddTo(screen, "videoQuality", MakeToggle(config, "Graphics.DynamicLights", false));
 }
 
 void AddShadows(Screen* screen, Config* config)
@@ -361,6 +380,71 @@ void AddChat(Screen* screen, Config* config)
     AddTo(screen, "chatAppearance", MakeSlider(config, "Chat.Height", 100, 500, 220));
     AddTo(screen, "chatAppearance", MakeSlider(config, "Chat.Opacity", 0, 100, 90, "%"));
     AddTo(screen, "chatTyping", MakeToggle(config, "Chat.Suggestions", true));
+    for (const char* key : { "Chat.Timestamps", "Chat.Compact", "Chat.CopyOnClick", "Chat.Search" })
+    {
+        AddTo(screen, "chatExtras", MakeToggle(config, key, false));
+    }
+}
+
+void AddNetwork(Screen* screen, Config* config)
+{
+    AddTo(screen, "networkConnection", MakeToggle(config, "Network.AutoReconnect", false));
+}
+
+// Turns on what helps in a fight and changes nothing else.
+void ApplyPvpPreset(Config* config)
+{
+    for (const char* key : { "Crosshair.Custom", "Hud.Keystrokes", "Hud.FPS", "Controls.ToggleSprint" }) config->Set(key, true);
+    if (std::get<uint32_t>(config->Get("Graphics.LowerFire", uint32_t{0})) == 0) config->Set("Graphics.LowerFire", uint32_t{40});
+
+    // Armor and effects are HUD widgets of their own, hidden only by their layout.
+    HudRenderer* hud = GUIController::Hud();
+    if (hud == nullptr) return;
+    WidgetManager& widgets = hud->Widgets();
+    for (const char* id : { "volcano:armor", "volcano:status_effects" })
+    {
+        WidgetLayout layout = widgets.GetLayout(id);
+        layout.visible = true;
+        widgets.SetLayout(id, layout);
+    }
+    widgets.SaveLayouts(WidgetManager::LAYOUT_FILE);
+}
+
+Button* editHudButton = nullptr; // Says so while there is no HUD to edit.
+
+void AddPvp(Screen* screen, Application* state)
+{
+    Config* config = state->config;
+    AddTo(screen, "pvpActions", WithText(MakeNavButton("", [config] { ApplyPvpPreset(config); }), "Hud.Preset"));
+    editHudButton = WithText(MakeNavButton("", [state, screen] { HudEditorScreen::Open(state, screen); }), "Hud.Edit");
+    AddTo(screen, "pvpActions", editHudButton);
+
+    for (const char* key : { "Hud.Keystrokes", "Hud.Clicks", "Hud.Reach", "Hud.Combo", "Hud.Speed", "Hud.Ping",
+        "Hud.Coordinates", "Hud.Server", "Hud.FPS", "Hud.Clock", "Hud.HeldCount" })
+    {
+        AddTo(screen, "pvpWidgets", MakeToggle(config, key, false));
+    }
+
+    AddTo(screen, "pvpStyle", MakeToggle(config, "Hud.Style.Background", true));
+    AddTo(screen, "pvpStyle", MakeSlider(config, "Hud.Style.Opacity", 0, 100, PvpStyle::DEFAULT_OPACITY, "%"));
+    AddTo(screen, "pvpStyle", MakeChoice(config, "Hud.Style.TextColor", PvpColor::Names(), 0));
+    AddTo(screen, "pvpStyle", MakeToggle(config, "Hud.Style.TextShadow", true));
+
+    AddTo(screen, "pvpCrosshair", MakeToggle(config, "Crosshair.Custom", false));
+    AddTo(screen, "pvpCrosshair", MakeChoice(config, "Crosshair.Shape", { "Cross", "T", "X", "Circle", "Square", "Dot" }, 0));
+    AddTo(screen, "pvpCrosshair", MakeSlider(config, "Crosshair.Size", CrosshairShape::MIN_SIZE, CrosshairShape::MAX_SIZE, 7));
+    AddTo(screen, "pvpCrosshair", MakeSlider(config, "Crosshair.Gap", 0, CrosshairShape::MAX_GAP, 0));
+    AddTo(screen, "pvpCrosshair", MakeSlider(config, "Crosshair.Thickness", 1, CrosshairShape::MAX_THICKNESS, 1));
+    AddTo(screen, "pvpCrosshair", MakeToggle(config, "Crosshair.Dot", false));
+    AddTo(screen, "pvpCrosshair", MakeToggle(config, "Crosshair.Outline", false));
+    AddTo(screen, "pvpCrosshair", MakeChoice(config, "Crosshair.Color", PvpColor::Names({ "Inverted" }), 0));
+    AddTo(screen, "pvpCrosshair", MakeChoice(config, "Crosshair.EntityColor", PvpColor::Names({ "Same", "Inverted" }), 0));
+
+    // What EntityScene tints a hurt entity with.
+    AddTo(screen, "pvpHitColor", MakeSlider(config, "Graphics.EntityHurt.Color.Red", 0, 255, 255));
+    AddTo(screen, "pvpHitColor", MakeSlider(config, "Graphics.EntityHurt.Color.Green", 0, 255, 0));
+    AddTo(screen, "pvpHitColor", MakeSlider(config, "Graphics.EntityHurt.Color.Blue", 0, 255, 0));
+    AddTo(screen, "pvpHitColor", MakeSlider(config, "Graphics.EntityHurt.Color.Alpha", 0, 255, 64));
 }
 
 void AddResourcePacks(Screen* screen, Application* state)
@@ -442,6 +526,7 @@ Screen* CreateSettingsScreen(Application* state)
     Config* config = state->config;
 
     AddDisplay(screen, config);
+    AddVisualTweaks(screen, config);
     AddQuality(screen, config);
     AddShadows(screen, config);
     AddBlockSelection(screen, config);
@@ -450,7 +535,9 @@ Screen* CreateSettingsScreen(Application* state)
     AddAudio(screen, config);
     AddControls(screen, state);
     AddChat(screen, config);
+    AddPvp(screen, state);
     AddResourcePacks(screen, state);
+    AddNetwork(screen, config);
 
     // The info sidebar replaces the floating tooltip.
     auto info = std::make_shared<InfoPanel>();
@@ -467,7 +554,9 @@ Screen* CreateSettingsScreen(Application* state)
         { "Audio", "audioSection", {}, {}, {} },
         { "Controls", "controlsSection", {}, {}, {} },
         { "Chat", "chatSection", {}, {}, {} },
+        { "Pvp", "pvpSection", {}, {}, {} },
         { "ResourcePacks", "resourcePacksSection", {}, {}, {} },
+        { "Network", "networkSection", {}, {}, {} },
     });
     auto back = std::make_shared<std::optional<Pincel::Element>>();
     screen->build = [tabs, back, info](ControlRenderer& ui)
@@ -487,8 +576,9 @@ Screen* CreateSettingsScreen(Application* state)
         info->placeholderShown = false;
         info->hovered = nullptr;
     };
-    screen->update = [tabs, back, info](ControlRenderer& ui)
+    screen->update = [tabs, back, info, state](ControlRenderer& ui)
     {
+        editHudButton->SetLabel(TextFor(HudEditorScreen::CanOpen(state) ? "Hud.Edit" : "Hud.Edit.NoWorld").label);
         info->Show();
 
         // The tab content gets the room the sidebar leaves. Pincel can't work that out itself: a `fill` inside a row

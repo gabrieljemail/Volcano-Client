@@ -62,6 +62,11 @@ struct Screen {
     // run on the render thread; a screen with either is drawn by Pincel.
     std::function<void(ControlRenderer&)> build;
     std::function<void(ControlRenderer&)> update;
+
+    // Keeps the in-game HUD drawn, under the screen (the HUD editor).
+    bool showHud = false;
+    // Runs when the screen stops being the open one, whatever closed or replaced it.
+    std::function<void()> closed;
 };
 
 } // namespace Volcano::GUI

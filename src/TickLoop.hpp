@@ -8,6 +8,7 @@
 #include <mutex>
 #include <optional>
 #include "ApplicationDeps.hpp"
+#include "audio/ElytraSounds.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
 #else
@@ -17,7 +18,7 @@ import Volcano;
 namespace Volcano {
 
 // How the local player is moving this tick. Ride is set by the vehicle code.
-enum class MoveMode : uint8_t { Walk, Swim, SwimSprint, Ride, Fly };
+enum class MoveMode : uint8_t { Walk, Swim, SwimSprint, Ride, Fly, Glide };
 
 class TickLoop {
 public:
@@ -71,6 +72,8 @@ public:
         MoveMode mode = MoveMode::Walk;
         float swimAmount = 0.0f;         // 0-1, eased 0.09 per tick toward 1 in Swim/SwimSprint, else 0.
         bool eyeInWater = false;         // Camera is under water (for fog/tint).
+        bool gliding = false;            // Elytra open (vanilla's isFallFlying); also set on the way into water.
+        glm::vec3 velocity{0.0f};        // Blocks per tick.
     };
     MovementSnapshot GetMovementSnapshot() const;
 
@@ -79,6 +82,11 @@ public:
 
     bool IsFlying() { return flying.load(); }
     void SetFlying(bool value) { flying.store(value); }
+
+    // Elytra flight (vanilla's isFallFlying). Opened here by a jump in mid-air; closed only by the server, through
+    // the local player's shared flags, or by a ladder. Any thread.
+    bool IsGliding() const { return gliding.load(); }
+    void SetGliding(bool value) { gliding.store(value); }
 
     // Flight speed boost (sprint key or Move.FlyBoost), published alongside
     // PublishInput - only read while `flying` is set.
@@ -136,6 +144,7 @@ private:
     std::atomic<bool> jumpHeldActive{false};
     std::atomic<bool> flying{false};
     std::atomic<bool> flyBoostActive{false};
+    std::atomic<bool> gliding{false};
 
     // Raw pair + timestamp GetRenderPosition() mixes fresh each call.
     mutable std::mutex renderPositionMutex;
@@ -185,6 +194,13 @@ private:
     float collisionHeight = Player::HEIGHT; // Shrinks to 0.6 while sprint-swimming.
     float swimStrideDistance = 0.0f;
 
+    // Elytra state (RenderThread-only). The *Last flags give the jump key's edge.
+    bool jumpingLast = false;
+    bool flyingLast = false;
+    bool glidePose = false;          // Vanilla's FALL_FLYING pose: set at the end of a tick, so it lags one behind.
+    glm::dvec3 preciseVelocity{0.0}; // `velocity` before rounding; stale whenever the two disagree.
+    ElytraSounds elytraSounds;
+
     mutable std::mutex movementSnapshotMutex;
     MovementSnapshot movementSnapshot;
 
@@ -206,6 +222,32 @@ private:
     // yaw-relative X/Y only (pitch ignored), jump rises, sneak descends,
     // velocity set directly each tick rather than accelerated.
     void FixedStepFly(float forwardInput, float rightInput, bool inputAllowedNow);
+
+    // Vanilla's tryToStartFallFlying on the jump key's press edge; tells the server when the elytra opens.
+    void TryStartGliding(bool jumpPressed, bool inWater);
+
+    // The gliding branch of FixedStep (LivingEntity.travelFallFlying).
+    void FixedStepGlide(glm::vec3 horizontalDir);
+
+    // What every step does last: rocket boosts, the glide's pose, sounds and the eye height.
+    void FinishStep(bool sneaking);
+
+    // Vanilla's attached FireworkRocketEntity.tick, which runs after the player's own.
+    void ApplyRocketBoosts();
+
+    // An elytra in the chest slot with durability left.
+    bool WearsUsableElytra();
+
+    // The look angles in vanilla's convention, degrees.
+    float VanillaPitch() const;
+    float VanillaYaw() const;
+
+    // `velocity` in full precision, kept from step to step while nothing else writes it.
+    glm::dvec3 PreciseVelocity() const;
+    void SetPreciseVelocity(const glm::dvec3& value);
+
+    // The gravity attribute, softened by Slow Falling for a body moving at `velocityY`.
+    double EffectiveGravity(double velocityY) const;
 
     // Plays the footstep for the block under the player's feet. Called from
     // FixedStep once enough distance and time have passed since the last one.

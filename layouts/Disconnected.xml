@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Shown when a connection ends or can't be made. DisconnectedScreen.cpp sets the texts and shows the buttons that apply:
+     the countdown with Cancel while auto-reconnect has an attempt planned, "reconnect" for a server it may retry. -->
+<Canvas foreground="#e8eaed" fontSize="24">
+	<Theme>
+		<Class name="button" background="#1e1e1e" background:hover="#262626" background:pressed="#141414" borderWidth="1" borderColor="#464646" foreground="#b9b9b9" cornerRadius="0" shadow="0 3 0 #000000" padding="8 12 8 12" width="fill" alignItems="center"/>
+		<Class name="primary" background="#f97636" background:hover="#D75414" background:pressed="#D75414" borderWidth="1" borderColor="#F97636" foreground="#000000" cornerRadius="0" shadow="0 3 0 #8A3610" padding="8 12 8 12" width="fill" alignItems="center"/>
+	</Theme>
+	<Stack dock="fill" dock:to="screen" background="#0000008c" pointerEvents="none"/>
+	<Column id="disconnected" width="560" gap="6" padding="12" anchor:centerX="screen" anchor:centerY="screen" alignItems="center">
+		<Text id="title" width="fill" textAlign="center" textShadow="2 2 #000000aa" fontWeight="semibold" fontSize="34">Connection Lost</Text>
+		<!-- One row per line of the reason, added by code. A long one (a ban message) scrolls. -->
+		<Stack id="reason" width="fill" maxHeight="320" overflow="scroll" margin="4 0 14 0" alignItems="center" foreground="#b9b9b9">
+			<RichText>Disconnected</RichText>
+		</Stack>
+		<Text id="countdown" visible="false" width="fill" textAlign="center" fontWeight="semibold" margin="0 0 10 0">Reconnecting in 5 s (attempt 1 of 5)</Text>
+		<Button id="reconnect" visible="false" classes="primary">
+			<Text fontWeight="semibold">Reconnect now</Text>
+		</Button>
+		<Button id="cancel" visible="false" classes="button">
+			<Text fontWeight="semibold">Cancel</Text>
+		</Button>
+		<Button id="back" classes="button">
+			<Text id="backText" fontWeight="semibold">Back to Server List</Text>
+		</Button>
+	</Column>
+</Canvas>

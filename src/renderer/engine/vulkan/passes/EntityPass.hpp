@@ -27,7 +27,8 @@ public:
     void Record(FrameContext& frame) override
     {
         EntityRenderer::RecordDraw(frame.commandBuffer, frame.frameIndex, frame.state,
-            frame.scene->view, frame.scene->proj, frame.scene->cameraPosition, frame.scene->indirectDraw);
+            frame.scene->view, frame.scene->proj, frame.scene->cameraPosition, frame.scene->indirectDraw,
+            frame.scene);
     }
 
     void Destroy() override

@@ -3,6 +3,7 @@
 #define VOLCANO_ITEM_MODEL_H
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include <glm/glm.hpp>
@@ -55,7 +56,16 @@ public:
     // model's middle sits at the origin
     glm::mat4 DisplayMatrix(const std::string& context) const;
 
+    // The model's box once its "ground" transform is applied: what lifts a dropped item off the floor and spaces the
+    // copies of a stack. Measured once, on the render thread.
+    struct GroundBox {
+        glm::vec3 low{ 0.0f };
+        glm::vec3 high{ 0.0f };
+    };
+    const GroundBox& GetGroundBox() const;
+
 private:
+    mutable std::optional<GroundBox> groundBox;
     ItemModelType type = ItemModelType::ITEM;
     std::vector<ItemModelVertex> vertices;
     std::vector<uint32_t> indices;

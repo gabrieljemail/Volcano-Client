@@ -1,33 +1,42 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Canvas foreground="#e8eaed" fontSize="19">
+<!-- In a window too narrow for them (compact), the tabs lose their icons. -->
+<Canvas foreground="#e8eaed" fontSize="19" compactBelow="1160" expandedFrom="1160">
 	<!-- The controls are added by code (SettingsScreen.cpp) into the Columns that have an id here. -->
 	<Stack dock="fill" dock:to="screen" background="#00000080" pointerEvents="none" padding="24" alignItems="start" alignItems:x="center" gap="16">
 		<Text fontSize="34" fontWeight="semibold" textShadow="2 2 #000000aa">Settings</Text>
 		<!-- Fixed at the top; code shows the section of the picked tab and hides the rest. -->
-		<Row id="tabBar" cornerRadius="0" padding="8" gap="8" width="fill" background="#00000080" alignItems="center">
-			<Button id="tabVideo" padding="8 12 8 12" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
-				<Image src="../resources/volcano/icons/display.png" height="18" imageFilter="smooth"/>
+		<Row id="tabBar" cornerRadius="0" padding="8" gap="8" compact:gap="4" width="fill" background="#00000080" alignItems="center">
+			<Button id="tabVideo" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/display.png" height="18" imageFilter="smooth" compact:visible="false"/>
 				<Text id="tabVideoLabel" fontWeight="semibold">Video</Text>
 			</Button>
-			<Button id="tabWindow" padding="8 12 8 12" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
-				<Image src="../resources/volcano/icons/window.png" height="18" imageFilter="smooth"/>
+			<Button id="tabWindow" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/window.png" height="18" imageFilter="smooth" compact:visible="false"/>
 				<Text id="tabWindowLabel" fontWeight="semibold">Window</Text>
 			</Button>
-			<Button id="tabAudio" padding="8 12 8 12" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
-				<Image src="../resources/volcano/icons/volume.png" height="18" imageFilter="smooth"/>
+			<Button id="tabAudio" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/volume.png" height="18" imageFilter="smooth" compact:visible="false"/>
 				<Text id="tabAudioLabel" fontWeight="semibold">Audio</Text>
 			</Button>
-			<Button id="tabControls" padding="8 12 8 12" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
-				<Image src="../resources/volcano/icons/gamepad.png" height="18" imageFilter="smooth"/>
+			<Button id="tabControls" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/gamepad.png" height="18" imageFilter="smooth" compact:visible="false"/>
 				<Text id="tabControlsLabel" fontWeight="semibold">Controls</Text>
 			</Button>
-			<Button id="tabChat" padding="8 12 8 12" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
-				<Image src="../resources/volcano/icons/pencil.png" height="18" imageFilter="smooth"/>
+			<Button id="tabChat" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/pencil.png" height="18" imageFilter="smooth" compact:visible="false"/>
 				<Text id="tabChatLabel" fontWeight="semibold">Chat</Text>
 			</Button>
-			<Button id="tabResourcePacks" padding="8 12 8 12" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
-				<Image src="../resources/volcano/icons/image.png" height="18" imageFilter="smooth"/>
+			<Button id="tabPvp" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/users.png" height="18" imageFilter="smooth" compact:visible="false"/>
+				<Text id="tabPvpLabel" fontWeight="semibold">PvP &amp; HUD</Text>
+			</Button>
+			<Button id="tabResourcePacks" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/image.png" height="18" imageFilter="smooth" compact:visible="false"/>
 				<Text id="tabResourcePacksLabel" fontWeight="semibold">Resource Packs</Text>
+			</Button>
+			<Button id="tabNetwork" padding="8 12 8 12" compact:padding="8 6 8 6" cornerRadius="0" shadow="0 3 0 #000000" gap="8" alignItems="center">
+				<Image src="../resources/volcano/icons/plug.png" height="18" imageFilter="smooth" compact:visible="false"/>
+				<Text id="tabNetworkLabel" fontWeight="semibold">Network</Text>
 			</Button>
 		</Row>
 		<Row id="body" width="fill" height="1" weight="1" gap="16">
@@ -47,6 +56,8 @@
 				<Column id="videoOutline"/>
 				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Block Fill</Text>
 				<Column id="videoFill"/>
+				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Visual Tweaks</Text>
+				<Column id="videoTweaks"/>
 				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Performance</Text>
 				<Column id="videoPerformance"/>
 			</Column>
@@ -95,6 +106,23 @@
 				<Column id="chatAppearance"/>
 				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Typing</Text>
 				<Column id="chatTyping"/>
+				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Extras</Text>
+				<Column id="chatExtras"/>
+			</Column>
+			<Column id="pvpSection" width="fill" cornerRadius="0" padding="16" gap="8" background="#00000080">
+				<Row gap="8" alignItems="center">
+					<Image src="../resources/volcano/icons/users.png" height="22" imageFilter="smooth"/>
+					<Text fontSize="26" fontWeight="semibold">PvP &amp; HUD</Text>
+				</Row>
+				<Column id="pvpActions"/>
+				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Widgets</Text>
+				<Column id="pvpWidgets"/>
+				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Widget Style</Text>
+				<Column id="pvpStyle"/>
+				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Crosshair</Text>
+				<Column id="pvpCrosshair"/>
+				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Hit Color</Text>
+				<Column id="pvpHitColor"/>
 			</Column>
 			<Column id="resourcePacksSection" width="fill" cornerRadius="0" padding="16" gap="8" background="#00000080">
 				<Row gap="8" alignItems="center">
@@ -103,6 +131,14 @@
 				</Row>
 				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Packs</Text>
 				<Column id="resourcePacks"/>
+			</Column>
+			<Column id="networkSection" width="fill" cornerRadius="0" padding="16" gap="8" background="#00000080">
+				<Row gap="8" alignItems="center">
+					<Image src="../resources/volcano/icons/plug.png" height="22" imageFilter="smooth"/>
+					<Text fontSize="26" fontWeight="semibold">Network</Text>
+				</Row>
+				<Text fontSize="21" fontWeight="semibold" foreground="#f97636" margin="8 0 0 0">Connection</Text>
+				<Column id="networkConnection"/>
 			</Column>
 		</Row>
 		<!-- Filled by code with the setting the mouse is over (name and tooltip from resources/volcano/settings.json). -->

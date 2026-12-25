@@ -18,8 +18,15 @@ struct BiomeColorSet {
     uint32_t water = 0x3F76E4;
 };
 
+// The fog a camera sees under water in a biome.
+struct WaterFog {
+    uint32_t color = 0x050533;
+    float distanceScale = 1.0f; // Of vanilla's 96 blocks.
+};
+
 // What the server's minecraft:worldgen/biome registry says about one biome (the fields that decide its colors).
 struct BiomeInfo {
+    WaterFog waterFog;              // attributes visual/water_fog_color and visual/water_fog_end_distance.
     std::string name;               // "minecraft:plains"
     float temperature = 0.8f;
     float downfall = 0.4f;
@@ -52,6 +59,11 @@ public:
         BiomeColorSet fallback; // For an id past the end of the list.
         std::vector<BiomeClimate> climates; // Same order as `biomes`.
         BiomeClimate fallbackClimate;
+        std::vector<WaterFog> waterFogs; // Same order as `biomes`.
+
+        WaterFog WaterFogAt(int id) const {
+            return id >= 0 && static_cast<size_t>(id) < waterFogs.size() ? waterFogs[static_cast<size_t>(id)] : WaterFog{};
+        }
 
         const BiomeColorSet& At(int id) const {
             return id >= 0 && static_cast<size_t>(id) < biomes.size() ? biomes[static_cast<size_t>(id)] : fallback;

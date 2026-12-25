@@ -3,6 +3,7 @@
 #include "../Config.hpp"
 #include "../Logger.hpp"
 #include "NetworkStats.hpp"
+#include "PacketIds.hpp"
 #include "models/PacketEvent.hpp"
 #include <openssl/evp.h>
 #include <zlib.h>
@@ -22,6 +23,14 @@ namespace {
 // off the socket before a single byte of them has been validated, and both
 // are fed directly to a vector's sizing constructor
 constexpr int32_t MAX_PACKET_SIZE = 2097152;
+
+// Packets whose body the packet log leaves out, so chat signatures never reach the disk. Play state ids.
+bool CarriesChatSignature(const char* direction, int32_t packetId)
+{
+    if (!PacketEvents::IsPlayActive()) return false;
+    if (direction[0] == 'S') return packetId == PlayS2C::PlayerChatMessage || packetId == PlayS2C::DeleteChat;
+    return packetId == PlayC2S::ChatMessage || packetId == PlayC2S::ChatCommandSigned || packetId == PlayC2S::ChatSessionUpdate;
+}
 
 // Validates a length field read off the wire before it's used to size a
 // buffer. Negative is always malformed (a 5-byte VarInt can encode one, and
@@ -375,7 +384,7 @@ void Connection::LogPacket(const char* direction, int32_t packetId, const uint8_
     std::snprintf(head, sizeof(head), "t=%.2fms %s id=0x%02x len=%zu ", elapsedMs, direction,
         static_cast<unsigned>(packetId), size);
     line += head;
-    size_t shown = std::min(size, LOG_BYTES);
+    size_t shown = CarriesChatSignature(direction, packetId) ? 0 : std::min(size, LOG_BYTES);
     for (size_t i = 0; i < shown; i++)
     {
         line += HEX[data[i] >> 4];

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <mutex>
+#include <utility>
 #include <imgui.h>
 #include "ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
@@ -160,7 +161,7 @@ bool HudRenderer::Init(Engine::RenderEngine& engine)
 
     // The HUD's pieces are widgets, so a layout (hud.json) can move, scale or hide each. The chat goes last: its popup
     // is made while it builds, and has to end up over the others.
-    widgets.LoadLayouts("hud.json");
+    widgets.LoadLayouts(WidgetManager::LAYOUT_FILE);
     RegisterBuiltInWidgets(widgets, state);
     // The F3 overlay, a column on each side. It sits under the chat; the chat is hidden while it is up.
     for (int side = 0; side < 2; side++)
@@ -175,6 +176,7 @@ bool HudRenderer::Init(Engine::RenderEngine& engine)
             debugBuiltRevision[side] = ~0ull;
         };
         column.update = [this, side](const HudMetrics& metrics) { return UpdateDebugColumn(side, metrics); };
+        column.enabled = [this] { return state->debugHudVisible.load(); };
         widgets.Register(std::make_unique<HostedWidget>(std::move(column)));
     }
 
@@ -197,6 +199,7 @@ bool HudRenderer::Init(Engine::RenderEngine& engine)
     {
         return std::pair<int, int>{ metrics.Units(chatStyle.width), metrics.Units(chatStyle.height) };
     };
+    chat.enabled = [this] { return chatStyle.visible; };
     ReadChatStyle();
     widgets.Register(std::make_unique<HostedWidget>(std::move(chat)));
 
@@ -379,6 +382,10 @@ void HudRenderer::ReadChatStyle()
     chatStyle.width = static_cast<float>(number("Chat.Width", 480, 240, 800));
     chatStyle.height = static_cast<float>(number("Chat.Height", 220, 100, 500));
     chatStyle.fillAlpha = static_cast<float>(number("Chat.Opacity", 90, 0, 100)) / 100.0f;
+    chatStyle.timestamps = std::get<bool>(config->Get("Chat.Timestamps", false));
+    chatStyle.compact = std::get<bool>(config->Get("Chat.Compact", false));
+    chatStyle.copyOnClick = std::get<bool>(config->Get("Chat.CopyOnClick", false));
+    chatStyle.search = std::get<bool>(config->Get("Chat.Search", false));
 }
 
 // The chat widget: the log, and under it the box while typing and the lines set aside, in `host`. The popup is its own
@@ -423,6 +430,8 @@ void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
         .SetBorder(border, PANEL_DARK)
         .SetCornerRadius(radius)
         .SetVisible(false);
+    chatSearchLabel = typing.AddText("Search chat:");
+    chatSearchLabel.SetForeground(Color{ 0xFF, 0xFF, 0x55 }).SetVisible(chatSearching);
     chatInput = typing.AddInput(Pincel::InputKind::Text);
     chatInput.SetInputWrap(true, CHAT_WRAP_MARKER);
     chatInput.SetMaxLength(CHAT_MAX_LENGTH); // A longer line makes the server drop the connection.
@@ -468,7 +477,7 @@ void HudRenderer::BuildChat(Element host, const HudMetrics& metrics)
         .SetVisible(false);
     shownHover.reset();
     chatRows.clear();
-    chatRowSegments.clear();
+    chatRowContents.clear();
     chatRevision = ~0ull; // The rows are gone with the rest of the canvas.
     queueDirty = true;
 }
@@ -498,6 +507,24 @@ void HudRenderer::LoadChat(const std::string& text)
     bool command = !text.empty() && text[0] == '/';
     SetCommandMode(command);
     chatInput.SetText(command ? text.substr(1) : text);
+}
+
+void HudRenderer::StartChatSearch()
+{
+    if (chatSearching) return;
+    chatSearchDraft = ComposeChat();
+    chatSearching = true;
+    chatSearchLabel.SetVisible(true);
+    LoadChat("");
+}
+
+bool HudRenderer::StopChatSearch()
+{
+    if (!chatSearching) return false;
+    chatSearching = false;
+    chatSearchLabel.SetVisible(false);
+    LoadChat(std::exchange(chatSearchDraft, {}));
+    return true;
 }
 
 // Reads `text` (a command, without its "/") against the server's tree.
@@ -878,21 +905,19 @@ static float ChatOpacity(double idleSeconds)
 void HudRenderer::RefreshChat(const ChatBox& chat)
 {
     const double now = ImGui::GetTime();
+    if (chatSearching && (!chat.open || chat.justOpened)) StopChatSearch();
     uint64_t revision = Chat::GetRevision();
-    if (revision != chatRevision)
+    ChatViewOptions view{ chatStyle.timestamps, chatStyle.compact, chatSearching ? chatInput.GetText() : std::string() };
+    if (revision != chatRevision || view != chatView)
     {
-        chatActivityTime = now; // A new message.
+        if (revision != chatRevision) chatActivityTime = now; // A new message.
+        if (view.query != chatView.query) chatLog.SetScroll(0, chatLog.GetScroll().maxY); // Back to the newest.
         chatRevision = revision;
+        chatView = std::move(view);
         chatLog.RemoveChildren();
         chatRows.clear();
-        chatRowSegments.clear();
-        for (ChatLine& line : Chat::GetLines())
-        {
-            std::vector<Pincel::TextSpan> spans = SpansOfSegments(line.segments);
-            if (spans.empty()) continue;
-            chatRows.push_back(chatLog.AddRichText(spans));
-            chatRowSegments.push_back(std::move(line.segments));
-        }
+        chatRowContents = ChatView::Build(Chat::GetLines(), chatView);
+        for (const ChatRow& row : chatRowContents) chatRows.push_back(chatLog.AddRichText(SpansOfSegments(row.segments)));
     }
 
     chatIsOpen = chat.open;
@@ -935,6 +960,7 @@ void HudRenderer::RefreshChatHover(const ChatBox& chat)
 {
     const Pincel::MouseInput& mouse = input.Mouse();
     const ChatSegment* hit = nullptr;
+    const ChatRow* hitRow = nullptr;
     bool overLog = false;
     if (chat.open && !std::isnan(mouse.x))
     {
@@ -947,7 +973,8 @@ void HudRenderer::RefreshChatHover(const ChatBox& chat)
             Element::Rect row = chatRows[i].GetRect();
             if (mouse.y < static_cast<float>(row.y) || mouse.y >= static_cast<float>(row.y + row.h)) continue;
             std::optional<size_t> span = chatRows[i].GetSpanAt(static_cast<int>(mouse.x), static_cast<int>(mouse.y));
-            if (span && *span < chatRowSegments[i].size()) hit = &chatRowSegments[i][*span];
+            hitRow = &chatRowContents[i];
+            if (span && *span < hitRow->segments.size()) hit = &hitRow->segments[*span];
             break;
         }
     }
@@ -955,6 +982,10 @@ void HudRenderer::RefreshChatHover(const ChatBox& chat)
     if (overLog && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
         if (hit != nullptr && hit->click != nullptr) pendingClick = *hit->click;
+        else if (hitRow != nullptr && chatStyle.copyOnClick)
+        {
+            pendingClick = ChatClick{ ChatClick::Kind::CopyToClipboard, hitRow->plain };
+        }
         chatInput.Focus();
     }
 
@@ -1001,12 +1032,19 @@ std::optional<ChatClick> HudRenderer::TakeChatClick()
 // Page Up and Page Down scroll the log. Pincel's single-line input ignores all four.
 void HudRenderer::RefreshChatNavigation()
 {
-    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow, true) && historyPosition > 0)
+    if (chatStyle.search && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_F, false))
+    {
+        if (!StopChatSearch()) StartChatSearch();
+    }
+
+    // The query isn't a message, so it has no history.
+    const bool history = !chatSearching;
+    if (history && ImGui::IsKeyPressed(ImGuiKey_UpArrow, true) && historyPosition > 0)
     {
         if (historyPosition == chatHistory.size()) historyDraft = ComposeChat();
         LoadChat(chatHistory[--historyPosition]);
     }
-    else if (ImGui::IsKeyPressed(ImGuiKey_DownArrow, true) && historyPosition < chatHistory.size())
+    else if (history && ImGui::IsKeyPressed(ImGuiKey_DownArrow, true) && historyPosition < chatHistory.size())
     {
         historyPosition++;
         LoadChat(historyPosition == chatHistory.size() ? historyDraft : chatHistory[historyPosition]);
@@ -1091,7 +1129,7 @@ std::optional<std::string> HudRenderer::Update(float guiScale, const ChatBox& ch
 
         // A "/" typed or pasted at the start becomes the badge.
         std::string typed = chatInput.GetText();
-        if (!commandMode && !typed.empty() && typed[0] == '/')
+        if (!commandMode && !chatSearching && !typed.empty() && typed[0] == '/')
         {
             SetCommandMode(true);
             chatInput.SetText(typed.substr(1));
@@ -1101,7 +1139,7 @@ std::optional<std::string> HudRenderer::Update(float guiScale, const ChatBox& ch
     // Enter sends the set-aside lines and this one; Shift+Enter sets this one aside.
     std::optional<std::string> submitted;
     bool sending = false;
-    if (chat.open && chatInput.InputSubmitted())
+    if (chat.open && chatInput.InputSubmitted() && !StopChatSearch())
     {
         if (ImGui::GetIO().KeyShift)
         {

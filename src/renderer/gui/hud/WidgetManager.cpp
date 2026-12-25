@@ -141,8 +141,17 @@ std::vector<WidgetManager::Placement> WidgetManager::List() const
         placement.name = entry.widget->Name();
         placement.layout = entry.layout;
         placement.defaultLayout = entry.widget->DefaultLayout();
+        placement.enabled = entry.layout.visible && entry.widget->Enabled();
         placement.shown = entry.built && entry.layout.visible && entry.shown;
-        if (entry.built)
+        if (std::optional<Widget::Bounds> bounds = entry.widget->HostedBounds())
+        {
+            placement.shown = bounds->width > 0 && bounds->height > 0;
+            placement.x = bounds->x;
+            placement.y = bounds->y;
+            placement.width = bounds->width;
+            placement.height = bounds->height;
+        }
+        else if (placement.shown)
         {
             Pincel::Element::Rect rect = entry.box.GetRect();
             placement.x = rect.x;
@@ -229,11 +238,14 @@ bool WidgetManager::LoadLayouts(const std::string& path)
 
 bool WidgetManager::SaveLayouts(const std::string& path) const
 {
+    // Layouts read for widgets that aren't here now (a mod that is off) are kept.
+    std::map<std::string, WidgetLayout> layouts = saved;
+    for (const Entry& entry : entries) layouts[entry.widget->Id()] = entry.layout;
+
     nlohmann::json widgets = nlohmann::json::object();
-    for (const Entry& entry : entries)
+    for (const auto& [id, layout] : layouts)
     {
-        const WidgetLayout& layout = entry.layout;
-        widgets[entry.widget->Id()] = {
+        widgets[id] = {
             { "anchor", AnchorName(layout.anchor) },
             { "pivot", AnchorName(layout.pivot) },
             { "x", layout.x },
@@ -253,7 +265,7 @@ bool WidgetManager::SaveLayouts(const std::string& path) const
 
 void WidgetManager::BuildEntry(Entry& entry, int scale, int width, int height)
 {
-    if (canvas == nullptr) return;
+    if (canvas == nullptr || entry.widget->HostedBounds()) return; // Another canvas has the element.
 
     if (entry.built)
     {

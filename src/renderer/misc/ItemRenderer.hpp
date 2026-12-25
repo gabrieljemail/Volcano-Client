@@ -70,9 +70,11 @@ public:
     // `glint` adds the scrolling enchantment overlay.
     // `pivotRotation` turns the item in place about its own center, in
     // `placement` space, after the display transform.
+    // `fog` is its color and how much covers the item (ItemDraw::FogAt).
     void RecordItem(VkCommandBuffer cmd, const std::string& itemName, const std::string& context,
                     const glm::mat4& placement, const glm::mat4& viewProj,
-                    const glm::mat4& pivotRotation = glm::mat4(1.0f), float darkness = 0.0f, bool glint = false);
+                    const glm::mat4& pivotRotation = glm::mat4(1.0f), float darkness = 0.0f, bool glint = false,
+                    const glm::vec4& fog = glm::vec4(0.0f));
 
 private:
     struct GpuBuffer {

@@ -1,0 +1,10 @@
+{
+    "_comment": "ElytraModel.createLayer, on the 64x32 sheets in textures/entity/equipment/wings. The wings' angles come from ElytraWings, so the boxes carry no rotation. Vanilla draws them without culling: the sheet is empty on the side that faces the body.",
+    "textureWidth": 64,
+    "textureHeight": 32,
+    "doubleSided": true,
+    "boxes": [
+        { "name": "left_wing", "origin": [-10.0, 0.0, 0.0], "size": [10.0, 20.0, 2.0], "uv": [22.0, 0.0], "pivot": [5.0, 0.0, 0.0], "inflate": 1.0 },
+        { "name": "right_wing", "origin": [0.0, 0.0, 0.0], "size": [10.0, 20.0, 2.0], "uv": [22.0, 0.0], "mirror": true, "pivot": [-5.0, 0.0, 0.0], "inflate": 1.0 }
+    ]
+}

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <Pincel/Element.hpp>
@@ -101,6 +102,14 @@ public:
 
     // The widget's size in pixels, for placing it before it has been drawn once and measured.
     virtual std::pair<int, int> PreferredSize(const HudMetrics& /*metrics*/) const { return { 0, 0 }; }
+
+    // Whether the player has it turned on, shown right now or not. A HUD editor offers only those.
+    virtual bool Enabled() const { return true; }
+
+    // For a widget whose element another canvas holds (layouts/Overlay.xml): where it is, in screen pixels, with a zero
+    // size while hidden. Its host fills it in and places it by the manager's GetLayout(); Build and Update aren't called.
+    struct Bounds { int x = 0, y = 0, width = 0, height = 0; };
+    virtual std::optional<Bounds> HostedBounds() const { return std::nullopt; }
 };
 
 } // namespace Volcano::GUI

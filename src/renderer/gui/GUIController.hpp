@@ -17,6 +17,7 @@
 #include "ImGuiVulkan.hpp"
 #include "ControlRenderer.hpp"
 #include "HudRenderer.hpp"
+#include "LayoutOverlay.hpp"
 #include "PincelSprite.hpp"
 #include "ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
@@ -26,6 +27,7 @@ import Volcano;
 #endif
 #include "models/GUIWindow.hpp"
 #include "models/Screen.hpp"
+#include "hud/CrosshairRenderer.hpp"
 
 #ifdef _WIN32
 struct ID3D11Device;
@@ -160,10 +162,16 @@ public:
     static void CloseScreen();
     static bool IsScreenOpen() { return activeScreen != nullptr; }
     static GUI::Screen* GetActiveScreen() { return activeScreen; }
+    // Whether the in-game HUD is drawn: no screen is open, or one that keeps it (the HUD editor).
+    static bool IsHudVisible() { return activeScreen == nullptr || activeScreen->showHud; }
     // The screen Esc opens while in a world. Built by the caller (see
     // screens/PauseScreen) since its buttons need the connection.
     static void SetPauseScreen(GUI::Screen* screen) { pauseScreen = screen; }
     static GUI::Screen* GetPauseScreen() { return pauseScreen; }
+    // The XML overlay over the HUD and screens, to add a part to. Null if Pincel didn't start.
+    static GUI::LayoutOverlay* Overlay() { return layoutOverlay.get(); }
+    // The in-game HUD, whose widgets a layout editor or a mod works on. Null if Pincel didn't start.
+    static GUI::HudRenderer* Hud() { return hudRenderer.get(); }
 
     // Chat input box
     static bool IsChatInputOpen() { return chatInputOpen; }
@@ -259,6 +267,10 @@ private:
     static bool IsDrawnByPincel(const GUI::Screen& screen);
     // Draws the in-game HUD (hotbar, status, chat) with Pincel; null if Pincel didn't start.
     static std::unique_ptr<GUI::HudRenderer> hudRenderer;
+    // Toasts and other markup from layouts/Overlay.xml; null if Pincel didn't start.
+    static std::unique_ptr<GUI::LayoutOverlay> layoutOverlay;
+    static void InitOverlay();
+    static std::unique_ptr<GUI::CrosshairRenderer> crosshair; // The custom crosshair; vanilla's sprite while it is off.
     static bool hudDrawn; // Whether Update() drew it, so Render() only lays down a current texture.
     static ImGuiVulkanContext imguiContext;
     static bool initialized;
@@ -364,6 +376,7 @@ private:
     static void RenderNametags(const Engine::SceneView& scene);
     // Bar under the crosshair: block-break progress or attack recharge.
     static void RenderAttackIndicator(const ImVec2& center);
+    static void RecordPincel(Engine::FrameContext& frame);
 
     // Resolves (creating and caching on first use) the ImTextureID for one
     // texture-array layer, for drawing an item icon via ImDrawList::

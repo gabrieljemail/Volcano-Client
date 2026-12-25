@@ -41,6 +41,7 @@ import Volcano;
 #include "passes/D3D11ModeledBEPass.hpp"
 #include "passes/D3D11ItemPass.hpp"
 #include "passes/D3D11HandPass.hpp"
+#include "passes/D3D11ScreenEffectPass.hpp"
 #include "passes/D3D11SelectionPass.hpp"
 #include "passes/D3D11CloudPass.hpp"
 #include "passes/D3D11WeatherPass.hpp"
@@ -298,6 +299,7 @@ void D3D11RenderEngine::Init()
     AddPass(std::make_unique<D3D11WeatherPass>(device, context)); // Vulkan order: ..., clouds, weather, selection, hand
     AddPass(std::make_unique<D3D11SelectionPass>(device, context));
     AddPass(std::make_unique<D3D11HandPass>(device, context));
+    AddPass(std::make_unique<D3D11ScreenEffectPass>(device, context));
     CreatePasses();
     initialized = true;
     Log::Info(std::string("[INFO] Render engine initialized (") + GetBackendName()
@@ -309,6 +311,7 @@ void D3D11RenderEngine::AttachTextures(TextureManager& textures)
 {
     if (!device || !context) throw std::runtime_error("[ERROR] Direct3D 11 texture upload requested without a device.");
     billboardAtlas = &textures.Billboards();
+    attachedTextures = &textures;
     if (textures.array.layerCount == 0 || textures.LayerSize() == 0)
     {
         throw std::runtime_error("[ERROR] Cannot upload an empty Direct3D 11 texture array.");
@@ -426,6 +429,8 @@ void D3D11RenderEngine::UploadCamera(const SceneView& scene)
         scene.shadeTop, scene.shadeBottom, scene.shadeNorthSouth, scene.shadeEastWest,
         glm::vec4(scene.skyColor, 1.0f), glm::vec4(scene.cameraPosition, 1.0f), scene.fogStart, scene.fogEnd,
         scene.specularStrength, scene.time, glm::vec4(scene.sunDirection, 0.0f) };
+    ubo.vision = CameraUBO::Vision(scene);
+    ubo.SetDynamicLights(scene.dynamicLights);
 
     D3D11_MAPPED_SUBRESOURCE mapped{};
     HRESULT result = context->Map(cameraBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
@@ -443,7 +448,7 @@ void D3D11RenderEngine::SubmitFrame(const SceneView& scene)
     // every pass and the camera UBO then see a projection that is correct
     // for this backend.
     SceneView d3dScene = scene;
-    d3dScene.proj[1][1] *= -1.0f;
+    for (int column = 0; column < 4; column++) d3dScene.proj[column][1] *= -1.0f; // The whole row: nausea turns it.
 
     UploadCamera(d3dScene);
     // Past this frame's start: lets SlabBuffer reuse regions freed enough

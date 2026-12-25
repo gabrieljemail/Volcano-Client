@@ -25,6 +25,7 @@ struct Push {
     glm::vec4 center;
     glm::vec4 right;
     glm::vec4 up;
+    glm::vec4 fog;
 };
 
 } // namespace
@@ -93,6 +94,7 @@ void MapPass::DrawQuads(VkCommandBuffer cmd, MapManager* maps, const std::vector
         push.center = glm::vec4(quad.center, 1.0f);
         push.right = glm::vec4(quad.right, 0.0f);
         push.up = glm::vec4(quad.up, 0.0f);
+        push.fog = quad.fog;
 
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, 1, &found->second.set, 0, nullptr);
         vkCmdPushConstants(cmd, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Push), &push);

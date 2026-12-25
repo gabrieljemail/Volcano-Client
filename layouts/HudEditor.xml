@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The HUD editor, drawn over the HUD it edits. HudEditorScreen.cpp puts a frame for each widget into hudArea, moves
+     the guide lines, and writes the style buttons' values. -->
+<Canvas foreground="#e8eaed" fontSize="19">
+	<Theme>
+		<Class name="dark" background="#1e1e1e" background:hover="#262626" background:pressed="#141414" borderWidth="1" borderColor="#464646" cornerRadius="0" shadow="0 3 0 #000000" padding="7 10 7 10" gap="6" alignItems="center"/>
+		<Class name="primary" background="#f97636" background:hover="#D75414" background:pressed="#D75414" borderWidth="1" borderColor="#f97636" cornerRadius="0" shadow="0 3 0 #8A3610" padding="7 10 7 10"/>
+	</Theme>
+
+	<Stack id="hudArea" dock="fill" dock:to="screen" background="#00000033"/>
+	<Stack id="hudGuideX" position="fixed" inset:left="0" inset:top="0" width="1" height="1" background="#55ffff" pointerEvents="none"/>
+	<Stack id="hudGuideY" position="fixed" inset:left="0" inset:top="0" width="1" height="1" background="#55ffff" pointerEvents="none"/>
+
+	<Column id="hudToolbar" position="fixed" anchor:centerX="screen" anchor:top="screen" margin="16 0 0 0" padding="12" gap="10" alignItems:x="center" background="#000000b0">
+		<Text id="hudWidgetName" fontSize="22" fontWeight="semibold">HUD Editor</Text>
+		<Text foreground="#cdcdcd" fontSize="16">Drag to move, scroll to resize, right-click to reset.</Text>
+		<Row gap="8" alignItems="center">
+			<Button id="hudTextColor" classes="dark">
+				<Text foreground="#b9b9b9">Text Color:</Text><Text id="hudTextColorValue" fontWeight="semibold">White</Text>
+			</Button>
+			<Button id="hudTextShadow" classes="dark">
+				<Text foreground="#b9b9b9">Text Shadow:</Text><Text id="hudTextShadowValue" fontWeight="semibold">On</Text>
+			</Button>
+			<Button id="hudBackground" classes="dark">
+				<Text foreground="#b9b9b9">Background:</Text><Text id="hudBackgroundValue" fontWeight="semibold">On</Text>
+			</Button>
+			<Button id="hudOpacity" classes="dark">
+				<Text foreground="#b9b9b9">Opacity:</Text><Text id="hudOpacityValue" fontWeight="semibold">47%</Text>
+			</Button>
+		</Row>
+		<Row gap="8" alignItems="center">
+			<Button id="hudReset" classes="dark">
+				<Text foreground="#b9b9b9" fontWeight="semibold">Reset All</Text>
+			</Button>
+			<Button id="hudDone" classes="primary">
+				<Text foreground="#000000" fontWeight="semibold">Done</Text>
+			</Button>
+		</Row>
+	</Column>
+</Canvas>

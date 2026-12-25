@@ -47,6 +47,9 @@ float FixedRangeOf(const std::string& event);
 bool PlayAt(Application* state, const std::string& event, const glm::dvec3& position, float volume, float pitch,
     SoundCategory category, float fixedRange = -1.0f);
 
+// Plays `event` ("ui.toast.in") as the interface's own sound: not positioned, scaled by the master volume only.
+bool PlayUi(Application* state, const std::string& event, float volume = 1.0f, float pitch = 1.0f);
+
 // Forgets the event tables so the next sound reads them again (after a resource reload: a pack can add events).
 void Reload();
 

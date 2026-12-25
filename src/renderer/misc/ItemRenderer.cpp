@@ -361,7 +361,8 @@ void ItemRenderer::DestroyWorldPipeline()
 }
 
 void ItemRenderer::RecordItem(VkCommandBuffer cmd, const std::string& itemName, const std::string& context,
-                              const glm::mat4& placement, const glm::mat4& viewProj, const glm::mat4& pivotRotation, float darkness, bool glint)
+                              const glm::mat4& placement, const glm::mat4& viewProj, const glm::mat4& pivotRotation, float darkness, bool glint,
+                              const glm::vec4& fog)
 {
     if (!initialized || worldPipeline == VK_NULL_HANDLE || textures == nullptr) return;
 
@@ -371,6 +372,7 @@ void ItemRenderer::RecordItem(VkCommandBuffer cmd, const std::string& itemName, 
 
     ItemPushConstants push = ItemDraw::MakeWorld(*model, context, placement, viewProj, pivotRotation, darkness,
         ItemDraw::GlintSeconds());
+    ItemDraw::SetFog(push, fog);
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, worldPipeline);
     VkDescriptorSet texturesSet = textureSet;

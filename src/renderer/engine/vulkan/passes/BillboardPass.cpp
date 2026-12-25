@@ -6,6 +6,7 @@
 #include "../VulkanRenderEngine.hpp"
 #include "../../ShaderLibrary.hpp"
 #include "../../../VulkanInit.hpp"
+#include "../../../entity/EntityBillboards.hpp"
 #include "../../../../ApplicationDeps.hpp"
 #ifdef VOLCANO_MODULES
 import Volcano;
@@ -75,7 +76,9 @@ void BillboardPass::ReloadTextures(const ShaderLibrary& /*shaders*/)
 
 void BillboardPass::Record(FrameContext& frame)
 {
-    if (pipeline == VK_NULL_HANDLE || scene.Instances().empty()) return;
+    if (pipeline == VK_NULL_HANDLE) return;
+    EntityBillboards::Collect(frame.state, *frame.scene, frame.engine->GetTextures(), scene);
+    if (scene.Instances().empty()) return;
     const SceneView& sceneView = *frame.scene;
     Vulkan::VulkanRenderEngine* vulkan = frame.engine->GetVulkan();
     const TextureArray* atlas = vulkan != nullptr ? vulkan->GetBillboardAtlas() : nullptr;
@@ -306,16 +309,17 @@ void BillboardPass::CreatePipeline(const ShaderLibrary& shaders)
 
     // One BillboardInstance per billboard, not per vertex.
     VkVertexInputBindingDescription binding{ 0, sizeof(BillboardInstance), VK_VERTEX_INPUT_RATE_INSTANCE };
-    VkVertexInputAttributeDescription attributes[4]{};
+    VkVertexInputAttributeDescription attributes[5]{};
     attributes[0] = { 0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(BillboardInstance, positionSize) };
     attributes[1] = { 1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(BillboardInstance, color) };
     attributes[2] = { 2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(BillboardInstance, uv) };
     attributes[3] = { 3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(BillboardInstance, params) };
+    attributes[4] = { 4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(BillboardInstance, fog) };
     VkPipelineVertexInputStateCreateInfo vertexInput{};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 4;
+    vertexInput.vertexAttributeDescriptionCount = 5;
     vertexInput.pVertexAttributeDescriptions = attributes;
 
     VkPipelineInputAssemblyStateCreateInfo inputAssembly{};

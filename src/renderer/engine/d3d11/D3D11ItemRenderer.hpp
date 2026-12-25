@@ -55,10 +55,11 @@ public:
     // Draws an item inside the main pass: `placement` * the model's display
     // transform for `context` ("ground", "firstperson_righthand", ...), then
     // `viewProj`. `pivotRotation` turns it in place about its own center,
-    // `darkness` takes light away (0 to 1), `glint` adds the enchantment sheet.
+    // `darkness` takes light away (0 to 1), `glint` adds the enchantment sheet,
+    // `fog` is its color and how much covers the item (ItemDraw::FogAt).
     void DrawItem(const std::string& itemName, const std::string& context, const glm::mat4& placement,
         const glm::mat4& viewProj, const glm::mat4& pivotRotation = glm::mat4(1.0f), float darkness = 0.0f,
-        bool glint = false);
+        bool glint = false, const glm::vec4& fog = glm::vec4(0.0f));
 
     // The model icon as a GUI_ICON_SIZE texture (owned here, valid until
     // ReloadTextures/Shutdown), or null if the item has no 3D model.

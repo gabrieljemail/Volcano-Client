@@ -79,7 +79,12 @@ struct Block {
 
     // moving_piston only: the piston's facing as direction index + 1
     // (0 down, 1 up, 2 north, 3 south, 4 west, 5 east), 0 for every other block.
-    uint8_t movingPistonFacing = 0;
+    uint8_t movingPistonFacing : 4 = 0;
+
+    // How a body in this cell climbs (see ClimbableQuery): 0 not at all, 1 always, 2 always except while gliding
+    // (vines). 4-7 is a ladder and 8-11 an open trapdoor, plus its facing (0 north, 1 south, 2 west, 3 east).
+    static constexpr uint8_t CLIMB_ALWAYS = 1, CLIMB_VINE = 2, CLIMB_LADDER = 4, CLIMB_TRAPDOOR = 8;
+    uint8_t climb : 4 = 0;
 
     bool operator==(const Block&) const = default;
 

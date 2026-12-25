@@ -327,6 +327,13 @@ void AudioManager::SetSoundVolume(const std::string& registryName, float volume)
     sourcef(it->second.source, AL_GAIN, std::clamp(volume, 0.0f, 1.0f));
 }
 
+void AudioManager::SetSoundPitch(const std::string& registryName, float pitch)
+{
+    auto it = loadedSounds.find(registryName);
+    if (!IsInitialized() || it == loadedSounds.end()) return;
+    sourcef(it->second.source, AL_PITCH, std::clamp(pitch, 0.01f, 4.0f));
+}
+
 bool AudioManager::IsSoundPlaying(const std::string& registryName) const
 {
     auto it = loadedSounds.find(registryName);

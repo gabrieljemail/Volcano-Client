@@ -28,6 +28,7 @@ static float4 inPartPivot;
 static float4 inPartOffset;
 static float3 inNormal;
 static float4 inBodyPose;
+static float3 fragViewOffset;
 static float3 fragNormal;
 static float2 fragUV;
 static float2 inUV;
@@ -54,6 +55,7 @@ struct SPIRV_Cross_Output
     float3 fragNormal : TEXCOORD0;
     float2 fragUV : TEXCOORD1;
     float4 fragHurt : TEXCOORD2;
+    float3 fragViewOffset : TEXCOORD3;
     nointerpolation float2 fragLight : TEXCOORD4;
     nointerpolation float3 fragTint : TEXCOORD5;
     float4 gl_Position : SV_Position;
@@ -108,21 +110,22 @@ void vert_main()
     localNormal = mul(localNormal, pitchRotation);
     float3 worldPos = mul(localPos, yawRotation) + inPositionYaw.xyz;
     gl_Position = mul(float4(worldPos, 1.0f), mul(camera_view, camera_proj));
+    fragViewOffset = worldPos - camera_cameraPosition.xyz;
     fragNormal = mul(localNormal, yawRotation);
     fragUV = inUV;
     fragHurt = inHurtColor;
     float sky = floor(inPartOffset.w / 16.0f);
     float packedTint = inPartPivot.w;
-    float3 _232;
+    float3 _240;
     if (packedTint > 0.0f)
     {
-        _232 = float3(floor(packedTint / 65536.0f), mod(floor(packedTint / 256.0f), 256.0f), mod(packedTint, 256.0f)) / 255.0f.xxx;
+        _240 = float3(floor(packedTint / 65536.0f), mod(floor(packedTint / 256.0f), 256.0f), mod(packedTint, 256.0f)) / 255.0f.xxx;
     }
     else
     {
-        _232 = 1.0f.xxx;
+        _240 = 1.0f.xxx;
     }
-    fragTint = _232;
+    fragTint = _240;
     fragLight = float2(sky, inPartOffset.w - (sky * 16.0f)) / 15.0f.xx;
 }
 
@@ -140,6 +143,7 @@ SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
     vert_main();
     SPIRV_Cross_Output stage_output;
     stage_output.gl_Position = gl_Position;
+    stage_output.fragViewOffset = fragViewOffset;
     stage_output.fragNormal = fragNormal;
     stage_output.fragUV = fragUV;
     stage_output.fragHurt = fragHurt;

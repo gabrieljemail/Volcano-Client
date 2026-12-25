@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Vanilla's toasts, filled in by ToastOverlay: five slots of 32 px down the right edge. The code slides a slot with
+     SetTranslate and sets its size, its art (the resource pack's) and the rows of a text that wraps.
+     Text sits 3 px above vanilla's y, because a line's capitals start that far down in it. -->
+<Canvas>
+	<Theme>
+		<Element name="Toast" extends="Stack" position="fixed" inset:right="0" width="160" height="32" visible="false"/>
+		<Element name="ToastArt" extends="Image" position="absolute" inset:left="0" inset:top="0" width="160" height="32" imageFilter="nearest"/>
+		<Element name="ToastText" extends="RichText" position="absolute" inset:left="30"/>
+		<!-- Wide enough that a row, already wrapped, never wraps again. -->
+		<Element name="ToastRows" extends="Stack" position="absolute" inset:left="30" inset:top="0" width="400"/>
+		<Element name="ToastItem" extends="Image" position="absolute" inset:left="8" inset:top="8" width="16" height="16"/>
+		<!-- A recipe's crafting station: 0.6 of an item, its corner at 1.8 px. -->
+		<Element name="ToastStation" extends="Image" position="absolute" inset:left="0" inset:top="0" width="16" height="16" scale="0.6" translateX="-1.4" translateY="-1.4"/>
+	</Theme>
+
+	<Toast id="toast0" inset:top="0">
+		<ToastArt id="toast0Art"/>
+		<ToastText id="toast0Label" inset:top="4"/>
+		<ToastText id="toast0Title" inset:top="15"/>
+		<ToastRows id="toast0Rows"/>
+		<ToastStation id="toast0Station"/>
+		<ToastItem id="toast0Icon"/>
+	</Toast>
+	<Toast id="toast1" inset:top="32">
+		<ToastArt id="toast1Art"/>
+		<ToastText id="toast1Label" inset:top="4"/>
+		<ToastText id="toast1Title" inset:top="15"/>
+		<ToastRows id="toast1Rows"/>
+		<ToastStation id="toast1Station"/>
+		<ToastItem id="toast1Icon"/>
+	</Toast>
+	<Toast id="toast2" inset:top="64">
+		<ToastArt id="toast2Art"/>
+		<ToastText id="toast2Label" inset:top="4"/>
+		<ToastText id="toast2Title" inset:top="15"/>
+		<ToastRows id="toast2Rows"/>
+		<ToastStation id="toast2Station"/>
+		<ToastItem id="toast2Icon"/>
+	</Toast>
+	<Toast id="toast3" inset:top="96">
+		<ToastArt id="toast3Art"/>
+		<ToastText id="toast3Label" inset:top="4"/>
+		<ToastText id="toast3Title" inset:top="15"/>
+		<ToastRows id="toast3Rows"/>
+		<ToastStation id="toast3Station"/>
+		<ToastItem id="toast3Icon"/>
+	</Toast>
+	<Toast id="toast4" inset:top="128">
+		<ToastArt id="toast4Art"/>
+		<ToastText id="toast4Label" inset:top="4"/>
+		<ToastText id="toast4Title" inset:top="15"/>
+		<ToastRows id="toast4Rows"/>
+		<ToastStation id="toast4Station"/>
+		<ToastItem id="toast4Icon"/>
+	</Toast>
+</Canvas>

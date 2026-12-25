@@ -9,6 +9,7 @@
 #include <unordered_map>
 #include <vector>
 #include <glm/glm.hpp>
+#include "../engine/SceneView.hpp"
 #include "ParticleSprites.hpp"
 
 namespace Volcano {
@@ -173,8 +174,8 @@ public:
     // Takes the queued spawns and runs the ticks that `deltaSeconds` adds up to.
     void Update(Application* state, float deltaSeconds);
 
-    // Fills `out` with what to draw, positioned relative to `camera`. Returns how many.
-    size_t BuildInstances(const glm::vec3& camera, float dayBrightness, ParticleInstance* out, size_t capacity) const;
+    // Fills `out` with what to draw, positioned relative to the scene's camera and faded into its fog. Returns how many.
+    size_t BuildInstances(const Engine::SceneView& scene, ParticleInstance* out, size_t capacity) const;
 
     const ParticleSprites& Sprites() const { return sprites; }
     size_t Count() const { return particles.size(); }

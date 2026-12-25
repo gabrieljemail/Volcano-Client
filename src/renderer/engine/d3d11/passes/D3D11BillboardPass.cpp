@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 #include "../D3D11RenderEngine.hpp"
 #include "../D3D11Shader.hpp"
+#include "../../../entity/EntityBillboards.hpp"
 #include "../../../../ApplicationDeps.hpp"
 import Volcano;
 #include "../../../../Logger.hpp"
@@ -38,9 +39,10 @@ void D3D11BillboardPass::Create(const ShaderLibrary&)
             { "TEXCOORD", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, static_cast<UINT>(offsetof(BillboardInstance, color)), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
             { "TEXCOORD", 2, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, static_cast<UINT>(offsetof(BillboardInstance, uv)), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
             { "TEXCOORD", 3, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, static_cast<UINT>(offsetof(BillboardInstance, params)), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
+            { "TEXCOORD", 4, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, static_cast<UINT>(offsetof(BillboardInstance, fog)), D3D11_INPUT_PER_INSTANCE_DATA, 1 },
         };
         std::vector<char> bytecode = CompileShader(VERTEX_SHADER);
-        Check(device->CreateInputLayout(elements, 4, bytecode.data(), bytecode.size(), &inputLayout), "CreateInputLayout");
+        Check(device->CreateInputLayout(elements, 5, bytecode.data(), bytecode.size(), &inputLayout), "CreateInputLayout");
 
         D3D11_BUFFER_DESC instanceDesc{};
         instanceDesc.ByteWidth = static_cast<UINT>(sizeof(BillboardInstance) * BillboardScene::MAX_BILLBOARDS);
@@ -141,7 +143,9 @@ bool D3D11BillboardPass::UploadAtlas(const TextureArray& atlas)
 
 void D3D11BillboardPass::Record(FrameContext& frame)
 {
-    if (!instanceBuffer || scene.Instances().empty()) return;
+    if (!instanceBuffer) return;
+    EntityBillboards::Collect(frame.state, *frame.scene, frame.engine->GetTextures(), scene);
+    if (scene.Instances().empty()) return;
     const Engine::SceneView& sceneView = *frame.scene;
     D3D11RenderEngine* d3d = frame.engine->GetD3D11();
     const TextureArray* atlas = d3d != nullptr ? d3d->GetBillboardAtlas() : nullptr;

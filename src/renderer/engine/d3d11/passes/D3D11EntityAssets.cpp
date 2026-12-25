@@ -175,6 +175,7 @@ void D3D11EntityAssets::Load()
                 mob.armorOuter = CachedMesh("armor_outer.json", scale);
                 mob.armorInner = CachedMesh("armor_inner.json", scale);
             }
+            if (mob.armorOuter != nullptr || entry.value("wings", false)) mob.wings = CachedMesh("elytra.json", scale);
             if (entry.contains("layers"))
             {
                 for (const auto& layer : entry.at("layers"))

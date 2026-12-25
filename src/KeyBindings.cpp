@@ -190,6 +190,7 @@ void KeyBindings::RegisterBuiltins()
     Register(Binding("DropItem", "Drop Selected Item", "Gameplay", "Q",
         { { "DropItem", T::PRESS }, { "DropItemHold", T::HOLD }, { "DropItemRelease", T::RELEASE } }));
     Register(Binding("CyclePerspective", "Cycle Perspective", "Gameplay", "F5", { { "CyclePerspective", T::PRESS } }));
+    Register(Binding("Zoom", "Zoom", "Gameplay", "None", { { "Zoom", T::HOLD } })); // See CameraZoom.
 
     for (int slot = 0; slot < 9; slot++)
     {
@@ -203,6 +204,7 @@ void KeyBindings::RegisterBuiltins()
     Register(Binding("OpenCommand", "Open Chat With Command", "Interface", "/", { { "OpenCommand", T::PRESS } }));
     Register(Binding("PlayerList", "Show Player List", "Interface", "Tab", { { "PlayerList", T::HOLD } }));
     Register(Binding("ToggleLighting", "Toggle Lighting", "Interface", "G", { { "ToggleLighting", T::PRESS } }));
+    Register(Binding("EditHud", "Edit HUD", "Interface", "None", { { "EditHud", T::PRESS } }));
     Register(Binding("ReloadShaders", "Reload Shaders", "Interface", "F9", { { "ReloadShaders", T::PRESS } }));
 }
 

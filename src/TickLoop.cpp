@@ -2,14 +2,21 @@
 #include "TickLoop.hpp"
 #include "Logger.hpp"
 #include "FluidQuery.hpp"
+#include "ClimbableQuery.hpp"
+#include "ElytraFlight.hpp"
 #include "RideController.hpp"
 #include "PistonSimulator.hpp"
 #include "interaction/InteractionManager.hpp"
 #include "ModLoader.hpp"
 #include "audio/BlockSounds.hpp"
+#include "inventory/ItemRegistry.hpp"
+#include "network/Connection.hpp"
+#include "network/PacketIds.hpp"
+#include "network/VarInt.hpp"
 #include "renderer/terrain/models/BlockRegistry.hpp"
 #include "renderer/entity/models/EntityRegistry.hpp"
 #include "renderer/entity/models/EntityMotion.hpp"
+#include "renderer/entity/ItemPickups.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -85,9 +92,11 @@ namespace {
     constexpr float SWIM_AMOUNT_STEP = 0.09f;
     // Blocks travelled between swim stroke sounds.
     constexpr float SWIM_STRIDE_DISTANCE = 1.5f;
+    // Vanilla's isVisuallySwimming input scale: the tick after a glide still moves in its low pose.
+    constexpr float LOW_POSE_INPUT = 0.3f;
 } // namespace
 
-TickLoop::TickLoop(Application* stateIn) : state(stateIn)
+TickLoop::TickLoop(Application* stateIn) : state(stateIn), elytraSounds(stateIn)
 {
     previousPosition = currentPosition = state->player->GetPosition();
     renderPreviousPosition = renderCurrentPosition = currentPosition;
@@ -114,7 +123,11 @@ void TickLoop::Tick()
     // safe once this becomes true.
     //
     // Must come before the lastTickTime read/write below
-    if (!state->worldReady.load()) return;
+    if (!state->worldReady.load())
+    {
+        elytraSounds.Stop();
+        return;
+    }
 
     // Self-timed rather than fed a frame delta: measuring elapsed wall time
     // here keeps this correct even across an unusually long frame.
@@ -163,6 +176,7 @@ void TickLoop::Tick()
     while (accumulator >= FIXED_DT)
     {
         FixedStep(inputAllowedNow);
+        if (state->itemPickups != nullptr) state->itemPickups->Tick();
         StepViewBob();
         accumulator -= FIXED_DT;
     }
@@ -189,6 +203,10 @@ void TickLoop::Tick()
         movementSnapshot.eyeInWater = eyeInWater;
         movementSnapshot.fallDistance = fallDistance;
         movementSnapshot.intendedDirection = glm::vec2(lastHorizontalDir.x, lastHorizontalDir.z);
+        movementSnapshot.gliding = gliding.load() && moveMode != MoveMode::Ride && moveMode != MoveMode::Fly;
+        movementSnapshot.velocity = velocity;
+        // A glider's body follows its flight, not the keys.
+        if (movementSnapshot.gliding) movementSnapshot.intendedDirection = glm::vec2(velocity.x, velocity.z);
         movementSnapshot.horizontalSpeed = glm::length(glm::vec2(
             currentPosition.x - previousPosition.x, currentPosition.z - previousPosition.z));
     }
@@ -260,7 +278,7 @@ void TickLoop::UpdateSprinting(bool inputAllowedNow, float forwardInput, bool sn
     {
         if (!canKeepSprinting) sprinting = false;
     }
-    else if (canKeepSprinting && inputAllowedNow && sprintActive.load())
+    else if (canKeepSprinting && inputAllowedNow && sprintActive.load() && (!gliding.load() || eyeInWaterLast))
     {
         sprinting = true;
     }
@@ -345,6 +363,9 @@ void TickLoop::SyncToPlayerPosition()
     swimStrideDistance = 0.0f;
     inWaterLast = false;
     eyeInWaterLast = false;
+    glidePose = false;
+    preciseVelocity = glm::dvec3(0.0);
+    elytraSounds.Stop();
     if (state->blockSounds != nullptr) state->blockSounds->SetUnderwaterLoop(false);
     accumulator = 0.0f;
     lastTickTime = std::chrono::steady_clock::now();
@@ -510,6 +531,12 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     previousPosition = currentPosition;
     horizontalCollision = false; // Re-derived from this step's own MoveAxis calls below.
 
+    // A press edge, on every kind of step. A tap shorter than a tick still counts, through jumpQueued.
+    const bool jumping = jumpQueued || (inputAllowedNow && jumpHeldActive.load());
+    const bool jumpPressed = jumping && !jumpingLast && flying.load() == flyingLast;
+    jumpingLast = jumping;
+    flyingLast = flying.load();
+
     // Riding: the vehicle owns movement; the player just sits at the seat.
     if (state->ridingEntityId.load() >= 0 && state->rideController != nullptr)
     {
@@ -530,6 +557,8 @@ void TickLoop::FixedStep(bool inputAllowedNow)
             collisionHeight = PLAYER_HEIGHT;
             moveMode = MoveMode::Ride;
             swimAmount = 0.0f;
+            glidePose = false;
+            elytraSounds.Tick(false, glm::dvec3(0.0));
             state->player->camera.ApplyMouseDelta(ride.yawDelta, 0.0f, 1.0f);
             state->player->SetPosition(currentPosition);
             return;
@@ -575,6 +604,8 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     if (flying.load())
     {
         FixedStepFly(forwardInput, rightInput, inputAllowedNow);
+        glidePose = false;
+        elytraSounds.Tick(false, glm::dvec3(0.0));
         return;
     }
 
@@ -593,7 +624,10 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     // here it's simplest to just scale the speed used below directly.
     // Sprinting itself is real state, not just "the key is held"
     bool sneaking = sneakActive.load();
-    UpdateSprinting(inputAllowedNow, forwardInput, sneaking);
+    FluidQuery fluids(state->world);
+    TryStartGliding(jumpPressed, fluids.SubmergedFraction(currentPosition, collisionHeight) > 0.0f);
+    const bool glidingNow = gliding.load();
+    UpdateSprinting(inputAllowedNow, forwardInput, sneaking && !glidingNow);
     // Using an item (eating, blocking, ...) ends the sprint and slows to 0.2x.
     bool usingItem = state->usingItem.load(std::memory_order_relaxed);
     if (usingItem) sprinting = false;
@@ -602,7 +636,6 @@ void TickLoop::FixedStep(bool inputAllowedNow)
 
     // Fluid state at the start of the step. A mode == Ride step would skip
     // all of the walk and water physics below (the vehicle code owns it).
-    FluidQuery fluids(state->world);
     float currentEyeHeightNow = state->player->camera.eyeHeight.load(std::memory_order_relaxed);
     float submerged = fluids.SubmergedFraction(currentPosition, collisionHeight);
     bool inWater = submerged > 0.0f;
@@ -625,6 +658,9 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     swimming = sprinting && inWater && (swimming || submerged >= 0.5f);
     if (wasSwimming && !swimming && !inWater && !grounded) sprinting = false;
     if (inWater) fallDistance = 0.0f;
+    if (state->slowFallingAmplifier.load() >= 0 || state->levitationAmplifier.load() >= 0) fallDistance = 0.0f;
+    // Entity.checkFallDistanceAccumulation: a glide that isn't diving doesn't build up a fall.
+    if (glidingNow && velocity.y > -0.5f) fallDistance = std::min(fallDistance, 1.0f);
 
     float movementSpeed = static_cast<float>(state->attributes->GetDouble("generic.movement_speed", 0.1)) * speedMultiplier;
     float friction = grounded ? GROUND_FRICTION : AIR_FRICTION;
@@ -633,8 +669,19 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     float acceleration = inFluid ? WATER_ACCELERATION : (grounded ? (movementSpeed * 0.98f) : AIR_ACCELERATION);
 
     // Crawl box while sprint-swimming; stand back up only with headroom.
-    if (swimming) collisionHeight = SWIM_BOX_HEIGHT;
+    if (swimming || glidePose) collisionHeight = SWIM_BOX_HEIGHT;
     else if (collisionHeight < PLAYER_HEIGHT && !IntersectsCollision(currentPosition, PLAYER_HEIGHT)) collisionHeight = PLAYER_HEIGHT;
+
+    // Fluids come first in vanilla's travel, even with the elytra open.
+    const bool climbing = glidingNow && !inFluid && ClimbableQuery(state->world).At(currentPosition, true);
+    if (glidingNow && !inFluid && !climbing)
+    {
+        FixedStepGlide(horizontalDir);
+        UpdateWaterSounds(false, velocity);
+        FinishStep(sneaking);
+        return;
+    }
+    if (glidePose && !glidingNow && !inWater && !sneaking) horizontalDir *= LOW_POSE_INPUT;
 
     moveMode = swimming ? MoveMode::SwimSprint : ((inFluid && !wading) ? MoveMode::Swim : MoveMode::Walk);
     float swimTarget = (moveMode == MoveMode::Swim || moveMode == MoveMode::SwimSprint) ? 1.0f : 0.0f;
@@ -734,7 +781,8 @@ void TickLoop::FixedStep(bool inputAllowedNow)
 
     UpdateWaterSounds(inWater, enterVelocity);
 
-    float gravity = static_cast<float>(state->attributes->GetDouble("generic.gravity", 0.08));
+    // Fluids read the gravity before the move, the air after it.
+    float gravity = static_cast<float>(EffectiveGravity(static_cast<double>(inFluid ? enterVelocity.y : velocity.y)));
     if (inLava)
     {
         // Vanilla's travelInLava: shallow lava keeps more vertical speed, deep lava halves everything.
@@ -783,6 +831,23 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     if (grounded || inWater || flying.load()) fallDistance = 0.0f;
     else if (currentPosition.y < previousPosition.y) fallDistance += previousPosition.y - currentPosition.y;
 
+    // Gravity + drag apply every tick regardless of grounded state, but only
+    // AFTER this tick's move
+    constexpr float VERTICAL_DRAG = 0.98f;
+    if (!inFluid && !flying.load()) velocity.y = (velocity.y - gravity) * VERTICAL_DRAG;
+    if (std::fabs(velocity.y) < 0.005f && !inFluid) velocity.y = 0.0f;
+    LogIfNotFinite("velocity after gravity", velocity, velocity, grounded);
+
+    if (climbing) gliding.store(false); // LivingEntity.travelFallFlying: a ladder folds the elytra.
+    FinishStep(sneaking);
+}
+
+void TickLoop::FinishStep(bool sneaking)
+{
+    ApplyRocketBoosts();
+    glidePose = gliding.load();
+    elytraSounds.Tick(glidePose, PreciseVelocity());
+
     // Scope-limited sneak: just lower the camera, don't touch the collision
     // AABB. Eased toward the target height each tick (see SNEAK_EYE_HEIGHT's
     // own comment) rather than snapped, so the dip reads as a smooth crouch
@@ -794,17 +859,140 @@ void TickLoop::FixedStep(bool inputAllowedNow)
         dead = state->health <= 0.0f;
     }
     float targetEyeHeight = dead ? DEAD_EYE_HEIGHT
-        : collisionHeight < PLAYER_HEIGHT ? SWIM_EYE_HEIGHT : (sneaking ? SNEAK_EYE_HEIGHT : STANDING_EYE_HEIGHT);
+        : (glidePose || collisionHeight < PLAYER_HEIGHT) ? SWIM_EYE_HEIGHT : (sneaking ? SNEAK_EYE_HEIGHT : STANDING_EYE_HEIGHT);
     std::atomic<float>& eyeHeight = state->player->camera.eyeHeight;
     float currentEyeHeight = eyeHeight.load(std::memory_order_relaxed);
     eyeHeight.store(Math::Damp(currentEyeHeight, targetEyeHeight, EYE_HEIGHT_EASE_RATE, FIXED_DT), std::memory_order_relaxed);
+}
 
-    // Gravity + drag apply every tick regardless of grounded state, but only
-    // AFTER this tick's move
-    constexpr float VERTICAL_DRAG = 0.98f;
-    if (!inFluid && !flying.load()) velocity.y = (velocity.y - gravity) * VERTICAL_DRAG;
-    if (std::fabs(velocity.y) < 0.005f && !inFluid) velocity.y = 0.0f;
-    LogIfNotFinite("velocity after gravity", velocity, velocity, grounded);
+bool TickLoop::WearsUsableElytra()
+{
+    constexpr size_t CHEST = 1;
+    std::lock_guard<std::mutex> lock(state->inventory.mutex);
+    const ItemStack& stack = state->inventory.armor.Get(CHEST);
+    if (stack.IsEmpty()) return false;
+    const ItemRegistry::ItemTypeInfo* item = ItemRegistry::Lookup(stack.itemId);
+    if (item == nullptr || item->name != "elytra") return false;
+
+    // One point of durability is always left: at that the elytra is broken.
+    const int32_t maxDamage = stack.maxDamage > 0 ? stack.maxDamage : item->maxDurability;
+    return maxDamage <= 0 || std::max(stack.damage, 0) < maxDamage - 1;
+}
+
+void TickLoop::TryStartGliding(bool jumpPressed, bool inWater)
+{
+    if (!jumpPressed || gliding.load() || grounded.load(std::memory_order_relaxed) || inWater) return;
+    if (flying.load() || state->ridingEntityId.load() >= 0 || state->levitationAmplifier.load() >= 0) return;
+    if (ClimbableQuery(state->world).At(currentPosition, false) || !WearsUsableElytra()) return;
+
+    gliding.store(true);
+
+    const int32_t localEntityId = state->localEntityId.load();
+    std::shared_ptr<Connection> connection = state->activeConnection.load();
+    if (connection == nullptr || localEntityId < 0) return;
+    constexpr int32_t START_FALL_FLYING = 6;
+    PacketWriter writer;
+    writer.WriteVarInt(localEntityId);
+    writer.WriteVarInt(START_FALL_FLYING);
+    writer.WriteVarInt(0); // jumpBoost
+    connection->QueuePacket(PlayC2S::PlayerCommand, writer.Data());
+}
+
+float TickLoop::VanillaPitch() const { return -state->player->camera.GetPitch(); }
+float TickLoop::VanillaYaw() const { return -state->player->camera.GetYaw(); }
+
+glm::dvec3 TickLoop::PreciseVelocity() const
+{
+    const bool current = static_cast<float>(preciseVelocity.x) == velocity.x
+        && static_cast<float>(preciseVelocity.y) == velocity.y && static_cast<float>(preciseVelocity.z) == velocity.z;
+    return current ? preciseVelocity : glm::dvec3(velocity);
+}
+
+void TickLoop::SetPreciseVelocity(const glm::dvec3& value)
+{
+    preciseVelocity = value;
+    velocity = glm::vec3(value);
+}
+
+double TickLoop::EffectiveGravity(double velocityY) const
+{
+    return ElytraFlight::EffectiveGravity(state->attributes->GetDouble("generic.gravity", 0.08), velocityY,
+        state->slowFallingAmplifier.load() >= 0);
+}
+
+void TickLoop::FixedStepGlide(glm::vec3 horizontalDir)
+{
+    moveMode = MoveMode::Glide;
+    swimming = false;
+    swimAmount += std::clamp(0.0f - swimAmount, -SWIM_AMOUNT_STEP, SWIM_AMOUNT_STEP);
+    lastHorizontalDir = horizontalDir;
+
+    const float yaw = VanillaYaw(), pitch = VanillaPitch();
+    glm::dvec3 v = ElytraFlight::DropTinyVelocity(PreciseVelocity());
+
+    // Landed, with the server yet to fold the elytra: jumping goes on as on foot.
+    if (jumpQueued && grounded)
+    {
+        const float jumpVelocity = static_cast<float>(state->attributes->GetDouble("generic.jump_strength", 0.42));
+        v.y = std::max(static_cast<double>(jumpVelocity), v.y);
+        if (sprinting)
+        {
+            const double turn = static_cast<double>(yaw * ElytraFlight::DEG_TO_RAD);
+            v.x += static_cast<double>(-ElytraFlight::Sin(turn)) * 0.2;
+            v.z += static_cast<double>(ElytraFlight::Cos(turn)) * 0.2;
+        }
+        grounded = false;
+    }
+    jumpQueued = false;
+
+    const double speedBefore = std::sqrt(v.x * v.x + v.z * v.z);
+    v = ElytraFlight::GlideStep(v, pitch, yaw, EffectiveGravity(v.y));
+    SetPreciseVelocity(v);
+
+    // Entity.collide: the vertical move first, then the longer horizontal one.
+    glm::vec3 pos = currentPosition;
+    horizontalCollisionAxes = 0;
+    majorHorizontalCollision = false;
+    const int first = std::fabs(v.x) < std::fabs(v.z) ? 2 : 0, second = 2 - first;
+    MoveAxis(pos, velocity, 1, velocity.y);
+    MoveAxis(pos, velocity, first, velocity[first]);
+    MoveAxis(pos, velocity, second, velocity[second]);
+    currentPosition = pos;
+    LogIfNotFinite("position after glide MoveAxis", currentPosition, velocity, grounded);
+    state->player->SetPosition(currentPosition);
+
+    // What stopped an axis stopped it in full precision too.
+    if (velocity.x == 0.0f) v.x = 0.0;
+    if (velocity.y == 0.0f) v.y = 0.0;
+    if (velocity.z == 0.0f) v.z = 0.0;
+    SetPreciseVelocity(v);
+
+    if (horizontalCollision.load(std::memory_order_relaxed))
+    {
+        elytraSounds.PlayWallHit(ElytraFlight::WallHitDamage(speedBefore, std::sqrt(v.x * v.x + v.z * v.z)));
+    }
+
+    if (grounded) fallDistance = 0.0f;
+    else if (currentPosition.y < previousPosition.y) fallDistance += previousPosition.y - currentPosition.y;
+}
+
+void TickLoop::ApplyRocketBoosts()
+{
+    const int32_t localEntityId = state->localEntityId.load();
+    if (!gliding.load() || localEntityId < 0) return;
+
+    int rockets = 0;
+    {
+        std::lock_guard<std::mutex> lock(state->entitiesMutex);
+        for (const auto& [id, entity] : state->entities)
+        {
+            if (entity.attachedEntityId == localEntityId) rockets++;
+        }
+    }
+    for (int i = 0; i < rockets; i++)
+    {
+        SetPreciseVelocity(ElytraFlight::RocketBoost(PreciseVelocity(), VanillaPitch(), VanillaYaw()));
+    }
 }
 
 void TickLoop::FixedStepFly(float forwardInput, float rightInput, bool inputAllowedNow)
