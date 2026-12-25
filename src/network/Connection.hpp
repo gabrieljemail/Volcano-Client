@@ -95,6 +95,7 @@ public:
     // Returns true once data is ready (call ReadPacket() next); false if
     // timeout elapsed with nothing arriving.
     bool WaitForReadable(std::chrono::milliseconds timeout);
+    bool HasIncoming(); // Whether a read would return at once.
 
     // Called once, after receiving the server's Set Compression packet.
     // From this point on, every packet in both directions is framed as

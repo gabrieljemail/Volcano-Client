@@ -9,7 +9,6 @@
 #include "PistonSimulator.hpp"
 #include "RideController.hpp"
 #include "TickLoop.hpp"
-#include "TickThread.hpp"
 #include "interaction/InteractionManager.hpp"
 #include "inventory/ItemRegistry.hpp"
 #include "network/NetworkThread.hpp"
@@ -405,9 +404,6 @@ int RunHeadless(Application& state, const std::string& autoJoin)
     state.rideController = &rideController;
     PistonSimulator pistonSimulator(&state);
     state.pistons = &pistonSimulator;
-
-    TickThread tickThread(&state);
-    tickThread.Start();
 
     Session session(state);
     ControlServer control([&session](const std::string& line, Reply reply)

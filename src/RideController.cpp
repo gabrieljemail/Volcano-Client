@@ -15,11 +15,11 @@ namespace Volcano {
 namespace {
 
 constexpr float DEG_TO_RAD = 0.017453292f;
-constexpr float GRAVITY = 0.08f;
+constexpr double GRAVITY = 0.08;
 constexpr float STEP_SECONDS = 1.0f / 20.0f;
 
 // Vanilla's boat floats (AbstractBoat.floatBoat) and steers (controlBoat).
-constexpr float BOAT_GRAVITY = -0.04f;
+constexpr double BOAT_GRAVITY = -0.04f; // Vanilla widens the float.
 constexpr float BOAT_BUOYANCY = 0.06153846f;
 constexpr float BOAT_FORWARD = 0.04f;
 constexpr float BOAT_TURN_ONLY = 0.005f;
@@ -36,17 +36,6 @@ constexpr float PIG_RIDDEN_SPEED = 0.225f;
 constexpr float DEFAULT_HORSE_SPEED = 0.225f;
 constexpr float DEFAULT_PIG_SPEED = 0.25f;
 constexpr float DEFAULT_JUMP_STRENGTH = 0.7f;
-
-// A float nudged to never land past the contact surface, as TickLoop does.
-float RoundTowardOrigin(double target, bool movingPositive)
-{
-    float f = static_cast<float>(target);
-    if (movingPositive && static_cast<double>(f) > target)
-        f = std::nextafter(f, std::numeric_limits<float>::lowest());
-    else if (!movingPositive && static_cast<double>(f) < target)
-        f = std::nextafter(f, std::numeric_limits<float>::max());
-    return f;
-}
 
 float WrapDegrees(float degrees)
 {
@@ -78,7 +67,7 @@ bool RideController::HoldsSteeringItem() const
 
 void RideController::Begin(const Entity& vehicle)
 {
-    activeId = static_cast<int32_t>(vehicle.id);
+    activeId = static_cast<int64_t>(vehicle.id);
     kind = EntitySeat::KindOf(vehicle);
     position = vehicle.position;
     velocity = glm::vec3(0.0f);
@@ -111,7 +100,7 @@ void RideController::Release()
 RideController::Result RideController::Step(const Input& input)
 {
     Result result;
-    int32_t id = state->ridingEntityId.load();
+    int64_t id = state->ridingEntityId.load();
     if (id < 0)
     {
         if (activeId >= 0) Release();
@@ -132,7 +121,11 @@ RideController::Result RideController::Step(const Input& input)
         Entity* vehicle = state->FindEntity(static_cast<uint32_t>(id));
         if (vehicle == nullptr) return result;
 
-        if (id != activeId) Begin(*vehicle);
+        // A server may give a new vehicle the id of one it just removed.
+        if (id != activeId || kind != EntitySeat::KindOf(*vehicle))
+        {
+            Begin(*vehicle);
+        }
         halfWidth = vehicle->boundingBox.x * 0.5f;
         height = vehicle->boundingBox.y;
         movementSpeed = vehicle->movementSpeed;
@@ -235,9 +228,9 @@ bool RideController::QueueTickPackets(PacketSink& sink)
     if (snapshot.steered)
     {
         PacketWriter writer;
-        writer.WriteDouble(static_cast<double>(snapshot.position.x));
-        writer.WriteDouble(static_cast<double>(snapshot.position.y));
-        writer.WriteDouble(static_cast<double>(snapshot.position.z));
+        writer.WriteDouble(snapshot.position.x);
+        writer.WriteDouble(snapshot.position.y);
+        writer.WriteDouble(snapshot.position.z);
         writer.WriteFloat(snapshot.yawDeg);
         writer.WriteFloat(snapshot.pitchDeg);
         writer.WriteBool(snapshot.onGround);
@@ -293,7 +286,7 @@ void RideController::StepBoat(const Input& input)
             }
         }
     }
-    bool underWater = fluids.Contains(position + glm::vec3(0.0f, height + SHRINK, 0.0f));
+    bool underWater = fluids.Contains(position + glm::dvec3(0.0, height + SHRINK, 0.0));
     bool onLand = !inWater && !underWater && Sweep(position, 1, -0.001) > -0.001;
 
     // floatBoat: gravity, buoyancy, and the drag that also damps the turn.
@@ -438,7 +431,7 @@ void RideController::StepMount(const Input& input)
 }
 
 // Same sweep as TickLoop::SweepAxis, against this vehicle's box.
-double RideController::Sweep(glm::vec3 at, int axis, double delta) const
+double RideController::Sweep(glm::dvec3 at, int axis, double delta) const
 {
     constexpr double TOUCH = 1e-7;
     if (delta == 0.0) return 0.0;
@@ -498,7 +491,7 @@ double RideController::Sweep(glm::vec3 at, int axis, double delta) const
     return delta;
 }
 
-void RideController::MoveAxis(glm::vec3& at, glm::vec3& vel, int axis, float delta)
+void RideController::MoveAxis(glm::dvec3& at, glm::dvec3& vel, int axis, double delta)
 {
     if (delta == 0.0f) return;
 
@@ -508,7 +501,7 @@ void RideController::MoveAxis(glm::vec3& at, glm::vec3& vel, int axis, float del
 
     if (axis == 1)
     {
-        at.y = RoundTowardOrigin(static_cast<double>(at.y) + allowed, delta > 0.0f);
+        at.y = at.y + allowed;
         if (blocked)
         {
             if (delta < 0.0f) grounded = true;
@@ -521,23 +514,23 @@ void RideController::MoveAxis(glm::vec3& at, glm::vec3& vel, int axis, float del
         return;
     }
 
-    glm::vec3 result = at;
-    result[axis] = RoundTowardOrigin(static_cast<double>(at[axis]) + allowed, delta > 0.0f);
+    glm::dvec3 result = at;
+    result[axis] = at[axis] + allowed;
     double moved = allowed;
 
     if (blocked && grounded && stepHeight > 0.0f)
     {
         // Step up, move, drop back down; kept only if it got further.
         const double up = Sweep(at, 1, stepHeight);
-        glm::vec3 stepped = at;
-        stepped.y = RoundTowardOrigin(static_cast<double>(at.y) + up, true);
+        glm::dvec3 stepped = at;
+        stepped.y = at.y + up;
 
         const double steppedAllowed = Sweep(stepped, axis, requested);
         if (std::fabs(steppedAllowed) > std::fabs(allowed))
         {
-            stepped[axis] = RoundTowardOrigin(static_cast<double>(at[axis]) + steppedAllowed, delta > 0.0f);
+            stepped[axis] = at[axis] + steppedAllowed;
             const double down = Sweep(stepped, 1, -static_cast<double>(stepped.y - at.y));
-            stepped.y = RoundTowardOrigin(static_cast<double>(stepped.y) + down, false);
+            stepped.y = stepped.y + down;
             result = stepped;
             moved = steppedAllowed;
         }
@@ -551,7 +544,7 @@ void RideController::MoveAxis(glm::vec3& at, glm::vec3& vel, int axis, float del
     }
 }
 
-void RideController::Move(glm::vec3& at, glm::vec3& vel)
+void RideController::Move(glm::dvec3& at, glm::dvec3& vel)
 {
     horizontalCollision = false;
     MoveAxis(at, vel, 1, vel.y);

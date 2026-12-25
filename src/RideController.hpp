@@ -25,7 +25,7 @@ class PacketSink;
 // else (minecarts, striders, unknown mounts) is only followed.
 //
 // Threads: Step runs on RenderThread (from TickLoop::FixedStep, once per
-// fixed step). QueueTickPackets runs on TickThread. ApplyServerMove runs on
+// fixed step). QueueTickPackets (from TickSender) on the same thread. ApplyServerMove runs on
 // NetworkThread. Step locks entitiesMutex briefly; nothing else here holds
 // two locks at once.
 class RideController {
@@ -43,7 +43,7 @@ public:
     struct Result
     {
         bool riding = false;                // False: ridingEntityId is -1, run normal physics.
-        glm::vec3 playerPosition{0.0f};     // Where the rider's feet sit this tick (the seat).
+        glm::dvec3 playerPosition{0.0};     // Where the rider's feet sit this tick (the seat).
         float yawDelta = 0.0f;              // Degrees to add to the camera yaw (boats turn the rider with them).
     };
 
@@ -66,11 +66,11 @@ private:
 
     // RenderThread-only simulation state. yawDeg is Minecraft's yaw (the
     // camera's, negated); Entity::yaw radians equals -radians(yawDeg).
-    int32_t activeId = -1;
+    int64_t activeId = -1;
     EntitySeat::Kind kind = EntitySeat::Kind::None;
     bool controlled = false;
-    glm::vec3 position{0.0f};
-    glm::vec3 velocity{0.0f};
+    glm::dvec3 position{0.0};
+    glm::dvec3 velocity{0.0};
     float yawDeg = 0.0f;
     float pitchDeg = 0.0f;
     float deltaRotation = 0.0f;
@@ -90,12 +90,12 @@ private:
     float pendingJump = 0.0f;
     int queuedJumpBoost = -1;
 
-    // What TickThread reports; written by Step, read by QueueTickPackets.
+    // What TickSender reports; written by Step, read by QueueTickPackets.
     struct Packet
     {
         bool steered = false;
         bool boat = false;
-        glm::vec3 position{0.0f};
+        glm::dvec3 position{0.0};
         float yawDeg = 0.0f;
         float pitchDeg = 0.0f;
         bool onGround = false;
@@ -109,7 +109,7 @@ private:
 
     struct Correction
     {
-        glm::vec3 position{0.0f};
+        glm::dvec3 position{0.0};
         float yawDeg = 0.0f;
     };
     std::mutex correctionMutex;
@@ -121,9 +121,9 @@ private:
     void StepBoat(const Input& input);
     void StepMount(const Input& input);
     void UpdateJumpCharge(const Input& input);
-    double Sweep(glm::vec3 at, int axis, double delta) const;
-    void MoveAxis(glm::vec3& at, glm::vec3& vel, int axis, float delta);
-    void Move(glm::vec3& at, glm::vec3& vel);
+    double Sweep(glm::dvec3 at, int axis, double delta) const;
+    void MoveAxis(glm::dvec3& at, glm::dvec3& vel, int axis, double delta);
+    void Move(glm::dvec3& at, glm::dvec3& vel);
 };
 
 } // namespace Volcano

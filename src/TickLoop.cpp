@@ -38,7 +38,7 @@ namespace {
     // Exponential ease rate applied per-tick below
     constexpr float EYE_HEIGHT_EASE_RATE = 10.0f;
 
-    bool IsFinite(glm::vec3 v)
+    bool IsFinite(glm::dvec3 v)
     {
         return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
     }
@@ -51,7 +51,7 @@ namespace {
     // value. Logged once per occurrence rather than guarded/clamped: a NaN
     // here means a real bug upstream, and silently clamping it would only
     // hide that bug behind a still-wrong position.
-    void LogIfNotFinite(const char* what, glm::vec3 v, glm::vec3 velocity, bool grounded)
+    void LogIfNotFinite(const char* what, glm::dvec3 v, glm::dvec3 velocity, bool grounded)
     {
         if (IsFinite(v)) return;
         std::ostringstream oss;
@@ -87,7 +87,7 @@ namespace {
     constexpr float SWIM_STRIDE_DISTANCE = 1.5f;
 } // namespace
 
-TickLoop::TickLoop(Application* stateIn) : state(stateIn)
+TickLoop::TickLoop(Application* stateIn) : state(stateIn), sender(stateIn)
 {
     previousPosition = currentPosition = state->player->GetPosition();
     renderPreviousPosition = renderCurrentPosition = currentPosition;
@@ -114,7 +114,11 @@ void TickLoop::Tick()
     // safe once this becomes true.
     //
     // Must come before the lastTickTime read/write below
-    if (!state->worldReady.load()) return;
+    if (!state->worldReady.load())
+    {
+        sender.Idle();
+        return;
+    }
 
     // Self-timed rather than fed a frame delta: measuring elapsed wall time
     // here keeps this correct even across an unusually long frame.
@@ -129,8 +133,14 @@ void TickLoop::Tick()
         std::lock_guard<std::mutex> lock(teleportMutex);
         if (pendingTeleport.has_value())
         {
-            previousPosition = currentPosition = *pendingTeleport;
+            previousPosition = currentPosition = pendingTeleport->position;
             state->player->SetPosition(currentPosition);
+            for (int axis = 0; axis < 3; axis++)
+            {
+                const bool relative = pendingTeleport->relativeVelocity >> axis & 1;
+                velocity[axis] = pendingTeleport->velocity[axis]
+                        + (relative ? velocity[axis] : 0.0);
+            }
             grounded = false;
             accumulator = 0.0f;
             pendingTeleport.reset();
@@ -141,29 +151,18 @@ void TickLoop::Tick()
 
     bool inputAllowedNow = inputAllowed.load();
 
-    // The jumpRequested edge case: a tap that lands in a call which runs
-    // zero FixedStep()s must not be lost, so it latches here and stays true
-    // until a FixedStep() actually consumes it (see jumpQueued's comment).
-    // jumpHeldActive adds vanilla's repeat-jump-on-landing on top of that:
-    // as long as Space is physically down, this re-latches every single
-    // call regardless of whether the previous latch was already consumed -
-    // so even though FixedStep() unconditionally clears jumpQueued after
-    // checking it (discarding a jump attempt made while airborne), holding
-    // the key means the very next call queues another attempt, and the
-    // first FixedStep() where the player is grounded again actually jumps.
-    // Both stay gated behind inputAllowedNow
-    if (inputAllowedNow) {
-        if (jumpRequested.exchange(false)) jumpQueued = true;
-        if (jumpHeldActive.load()) jumpQueued = true;
-    }
-
     accumulator += dt;
     if (accumulator > MAX_ACCUMULATED_TIME) accumulator = MAX_ACCUMULATED_TIME;
 
     while (accumulator >= FIXED_DT)
     {
+        // A tap that lands between ticks stays latched until one takes it.
+        jumpQueued = inputAllowedNow
+                && (jumpRequested.exchange(false) || jumpHeldActive.load());
         FixedStep(inputAllowedNow);
         StepViewBob();
+        PublishMovementSnapshot();
+        sender.Send();
         accumulator -= FIXED_DT;
     }
 
@@ -179,19 +178,20 @@ void TickLoop::Tick()
         lastFixedStepTime = now - std::chrono::duration_cast<std::chrono::steady_clock::duration>(
             std::chrono::duration<float>(accumulator));
     }
+}
 
-    {
-        std::lock_guard<std::mutex> lock(movementSnapshotMutex);
-        movementSnapshot.sprinting = sprinting;
-        movementSnapshot.grounded = grounded;
-        movementSnapshot.mode = moveMode;
-        movementSnapshot.swimAmount = swimAmount;
-        movementSnapshot.eyeInWater = eyeInWater;
-        movementSnapshot.fallDistance = fallDistance;
-        movementSnapshot.intendedDirection = glm::vec2(lastHorizontalDir.x, lastHorizontalDir.z);
-        movementSnapshot.horizontalSpeed = glm::length(glm::vec2(
-            currentPosition.x - previousPosition.x, currentPosition.z - previousPosition.z));
-    }
+void TickLoop::PublishMovementSnapshot()
+{
+    std::lock_guard<std::mutex> lock(movementSnapshotMutex);
+    movementSnapshot.sprinting = sprinting;
+    movementSnapshot.grounded = grounded;
+    movementSnapshot.mode = moveMode;
+    movementSnapshot.swimAmount = swimAmount;
+    movementSnapshot.eyeInWater = eyeInWater;
+    movementSnapshot.fallDistance = fallDistance;
+    movementSnapshot.intendedDirection = glm::vec2(lastHorizontalDir.x, lastHorizontalDir.z);
+    movementSnapshot.horizontalSpeed = glm::length(glm::vec2(
+        currentPosition.x - previousPosition.x, currentPosition.z - previousPosition.z));
 }
 
 TickLoop::MovementSnapshot TickLoop::GetMovementSnapshot() const
@@ -233,10 +233,10 @@ void TickLoop::DrainLocalMotion()
         switch (event.kind)
         {
         case LocalMotionEvent::Kind::SetVelocity:
-            velocity = event.vector;
+            velocity = glm::dvec3(event.vector);
             break;
         case LocalMotionEvent::Kind::AddVelocity:
-            velocity += event.vector;
+            velocity += glm::dvec3(event.vector);
             break;
         case LocalMotionEvent::Kind::AttackSlowdown:
             velocity.x *= event.vector.x;
@@ -355,10 +355,18 @@ void TickLoop::SyncToPlayerPosition()
     }
 }
 
-void TickLoop::QueueTeleport(glm::vec3 position)
+void TickLoop::QueueTeleport(glm::dvec3 position, glm::dvec3 newVelocity,
+        uint8_t relativeVelocity)
 {
     std::lock_guard<std::mutex> lock(teleportMutex);
-    pendingTeleport = position;
+    pendingTeleport = Teleport{ position, newVelocity, relativeVelocity };
+}
+
+std::optional<glm::dvec3> TickLoop::QueuedTeleport()
+{
+    std::lock_guard<std::mutex> lock(teleportMutex);
+    if (!pendingTeleport.has_value()) return std::nullopt;
+    return pendingTeleport->position;
 }
 
 void TickLoop::PlayStepSound()
@@ -374,14 +382,15 @@ void TickLoop::PlayStepSound()
     state->blockSounds->PlayStep(block);
 }
 
-void TickLoop::UpdateWaterSounds(bool inWater, glm::vec3 enterVelocity)
+void TickLoop::UpdateWaterSounds(bool inWater, glm::dvec3 enterVelocity)
 {
     BlockSounds* sounds = state->blockSounds;
     if (sounds == nullptr) return;
 
     // Vanilla's splash scale; the entry velocity is the pre-move one.
-    float speed = std::min(1.0f, std::sqrt(enterVelocity.x * enterVelocity.x * 0.2f
-        + enterVelocity.y * enterVelocity.y + enterVelocity.z * enterVelocity.z * 0.2f) * 0.2f);
+    const glm::vec3 entry(enterVelocity);
+    float speed = std::min(1.0f, std::sqrt(entry.x * entry.x * 0.2f
+        + entry.y * entry.y + entry.z * entry.z * 0.2f) * 0.2f);
 
     if (inWater && !inWaterLast) sounds->PlaySplash(speed);
     else if (!inWater && inWaterLast) sounds->PlayWaterExit();
@@ -615,7 +624,7 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     }
     bool inFluid = inWater || inLava;
     const uint8_t fluidKind = inLava ? FluidQuery::LAVA : FluidQuery::WATER;
-    eyeInWater = fluids.Contains(currentPosition + glm::vec3(0.0f, currentEyeHeightNow, 0.0f));
+    eyeInWater = fluids.Contains(currentPosition + glm::dvec3(0.0, currentEyeHeightNow, 0.0));
     float waterDepth = submerged * collisionHeight;
     constexpr float WADE_DEPTH = 0.4f; // Vanilla's fluid jump threshold: shallower than this you still walk-jump.
     bool wading = grounded && waterDepth <= WADE_DEPTH;
@@ -674,11 +683,13 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     // jumpFromGround(). It has to land before this tick's move below, not
     // before gravity/drag, or the jump gets decayed before it ever displaces
     // anything
+    if (noJumpDelay > 0) noJumpDelay--;
     if (jumpQueued)
     {
-        if (grounded)
+        if (grounded && noJumpDelay == 0)
         {
-            float jumpVelocity = static_cast<float>(state->attributes->GetDouble("generic.jump_strength", 0.42));
+            // Vanilla narrows these to float before using them.
+            double jumpVelocity = static_cast<float>(state->attributes->GetDouble("generic.jump_strength", 0.42));
             velocity.y = jumpVelocity;
             // Sprint-jumping adds a forward push on top
             if (sprinting)
@@ -687,17 +698,22 @@ void TickLoop::FixedStep(bool inputAllowedNow)
                 velocity.z += forward.z * SPRINT_JUMP_BOOST;
             }
             grounded = false;
+            noJumpDelay = 10;
         }
         jumpQueued = false;
+    }
+    else
+    {
+        noJumpDelay = 0;
     }
 
     // velocity is in blocks/tick (matching vanilla) and FIXED_DT is exactly
     // one Minecraft tick, so each component IS this tick's displacement -
     // no further dt scaling needed.
     if (grounded && sneaking && !inFluid) BackOffFromEdge(currentPosition, velocity);
-    glm::vec3 pos = currentPosition;
-    const float startY = pos.y;
-    const glm::vec3 enterVelocity = velocity;
+    glm::dvec3 pos = currentPosition;
+    const double startY = pos.y;
+    const glm::dvec3 enterVelocity = velocity;
     horizontalCollisionAxes = 0;
     majorHorizontalCollision = false;
     MoveAxis(pos, velocity, 1, velocity.y); // Y first: settles grounded state before horizontal collision.
@@ -706,8 +722,8 @@ void TickLoop::FixedStep(bool inputAllowedNow)
 
     // Climb-out hop: pushed against a wall with open air 0.6 up means the surface is near.
     if (inFluid && horizontalCollision.load(std::memory_order_relaxed)
-        && !IntersectsCollision(glm::vec3(pos.x + velocity.x, startY + velocity.y + 0.6f, pos.z + velocity.z), collisionHeight)
-        && fluids.SubmergedFraction(glm::vec3(pos.x + velocity.x, startY + velocity.y + 0.6f, pos.z + velocity.z), collisionHeight, fluidKind) == 0.0f)
+        && !IntersectsCollision(glm::dvec3(pos.x + velocity.x, startY + velocity.y + 0.6, pos.z + velocity.z), collisionHeight)
+        && fluids.SubmergedFraction(glm::dvec3(pos.x + velocity.x, startY + velocity.y + 0.6, pos.z + velocity.z), collisionHeight, fluidKind) == 0.0f)
     {
         velocity.y = WATER_CLIMB_OUT_SPEED;
     }
@@ -734,7 +750,7 @@ void TickLoop::FixedStep(bool inputAllowedNow)
 
     UpdateWaterSounds(inWater, enterVelocity);
 
-    float gravity = static_cast<float>(state->attributes->GetDouble("generic.gravity", 0.08));
+    double gravity = state->attributes->GetDouble("generic.gravity", 0.08);
     if (inLava)
     {
         // Vanilla's travelInLava: shallow lava keeps more vertical speed, deep lava halves everything.
@@ -803,7 +819,7 @@ void TickLoop::FixedStep(bool inputAllowedNow)
     // AFTER this tick's move
     constexpr float VERTICAL_DRAG = 0.98f;
     if (!inFluid && !flying.load()) velocity.y = (velocity.y - gravity) * VERTICAL_DRAG;
-    if (std::fabs(velocity.y) < 0.005f && !inFluid) velocity.y = 0.0f;
+    if (std::fabs(velocity.y) < 0.003 && !inFluid) velocity.y = 0.0;
     LogIfNotFinite("velocity after gravity", velocity, velocity, grounded);
 }
 
@@ -847,7 +863,7 @@ void TickLoop::FixedStepFly(float forwardInput, float rightInput, bool inputAllo
     grounded = false; // Re-derived by MoveAxis below if this step lands.
     jumpQueued = false; // Space rises via jumpHeldActive instead.
 
-    glm::vec3 pos = currentPosition;
+    glm::dvec3 pos = currentPosition;
     MoveAxis(pos, velocity, 1, velocity.y);
     MoveAxis(pos, velocity, 0, velocity.x);
     MoveAxis(pos, velocity, 2, velocity.z);
@@ -859,7 +875,7 @@ void TickLoop::FixedStepFly(float forwardInput, float rightInput, bool inputAllo
     // flight itself skips the water physics and UpdateWaterSounds.
     FluidQuery fluids(state->world);
     bool inWater = fluids.SubmergedFraction(currentPosition, collisionHeight) > 0.0f;
-    eyeInWater = fluids.Contains(currentPosition + glm::vec3(0.0f,
+    eyeInWater = fluids.Contains(currentPosition + glm::dvec3(0.0,
         state->player->camera.eyeHeight.load(std::memory_order_relaxed), 0.0f));
     inWaterLast = inWater;
     eyeInWaterLast = eyeInWater;
@@ -873,7 +889,7 @@ void TickLoop::FixedStepFly(float forwardInput, float rightInput, bool inputAllo
 // are ignored (so a player inside a block can walk out), and gaps under
 // 1e-7 count as touching, same as vanilla. Done in double so a float ulp at
 // large coordinates can't read as penetration.
-double TickLoop::SweepAxis(glm::vec3 position, int axis, double delta) const
+double TickLoop::SweepAxis(glm::dvec3 position, int axis, double delta) const
 {
     constexpr double TOUCH = 1e-7;
     if (delta == 0.0) return 0.0;
@@ -938,14 +954,14 @@ double TickLoop::SweepAxis(glm::vec3 position, int axis, double delta) const
 
 // Vanilla's Player.maybeBackOffFromEdge: sneaking on the ground, each horizontal component of the
 // velocity is cut back in 0.05 steps until the box, one block lower, still has something under it.
-void TickLoop::BackOffFromEdge(glm::vec3 position, glm::vec3& velocity) const
+void TickLoop::BackOffFromEdge(glm::dvec3 position, glm::dvec3& velocity) const
 {
-    constexpr float EDGE_STEP = 0.05f;
-    auto fallsAt = [&](float dx, float dz) {
-        return !IntersectsCollision(glm::vec3(position.x + dx, position.y - 1.0f, position.z + dz), collisionHeight);
+    constexpr double EDGE_STEP = 0.05;
+    auto fallsAt = [&](double dx, double dz) {
+        return !IntersectsCollision(glm::dvec3(position.x + dx, position.y - 1.0, position.z + dz), collisionHeight);
     };
-    auto backOff = [](float& component) {
-        if (std::fabs(component) < EDGE_STEP) component = 0.0f;
+    auto backOff = [](double& component) {
+        if (std::fabs(component) < EDGE_STEP) component = 0.0;
         else component += component > 0.0f ? -EDGE_STEP : EDGE_STEP;
     };
 
@@ -958,7 +974,7 @@ void TickLoop::BackOffFromEdge(glm::vec3 position, glm::vec3& velocity) const
     }
 }
 
-bool TickLoop::IntersectsCollision(glm::vec3 position, float height) const
+bool TickLoop::IntersectsCollision(glm::dvec3 position, float height) const
 {
     const double boxMin[3] = { position.x - PLAYER_HALF_WIDTH, position.y, position.z - PLAYER_HALF_WIDTH };
     const double boxMax[3] = { position.x + PLAYER_HALF_WIDTH, position.y + height, position.z + PLAYER_HALF_WIDTH };
@@ -984,28 +1000,9 @@ bool TickLoop::IntersectsCollision(glm::vec3 position, float height) const
     return false;
 }
 
-// Positions are stored as floats, but SweepAxis resolves in double. Rounding
-// to nearest can land one ulp past the contact surface, which the next sweep
-// would then read as already inside the block. Round toward the side the
-// player came from instead.
-float TickLoop::RoundTowardOrigin(double target, bool movingPositive)
+void TickLoop::MoveAxis(glm::dvec3& position, glm::dvec3& vel, int axis, double delta)
 {
-    // The step direction is a large finite float, not infinity: this project
-    // builds with -ffast-math (-ffinite-math-only), under which an infinity
-    // operand is undefined behavior and the optimizer may drop the nudge -
-    // leaving the player an ulp (~1e-4 at x~1400) inside the block face,
-    // which the server reads as being stuck in it.
-    float f = static_cast<float>(target);
-    if (movingPositive && static_cast<double>(f) > target)
-        f = std::nextafter(f, std::numeric_limits<float>::lowest());
-    else if (!movingPositive && static_cast<double>(f) < target)
-        f = std::nextafter(f, std::numeric_limits<float>::max());
-    return f;
-}
-
-void TickLoop::MoveAxis(glm::vec3& position, glm::vec3& vel, int axis, float delta)
-{
-    if (delta == 0.0f) return;
+    if (delta == 0.0) return;
 
     const double requested = delta;
     const double allowed = SweepAxis(position, axis, requested);
@@ -1013,7 +1010,7 @@ void TickLoop::MoveAxis(glm::vec3& position, glm::vec3& vel, int axis, float del
 
     if (axis == 1)
     {
-        position.y = RoundTowardOrigin(static_cast<double>(position.y) + allowed, delta > 0.0f);
+        position.y += allowed;
         if (blocked)
         {
             if (delta < 0.0f) grounded = true; // Vanilla: onGround = moving down and got stopped.
@@ -1026,8 +1023,8 @@ void TickLoop::MoveAxis(glm::vec3& position, glm::vec3& vel, int axis, float del
         return;
     }
 
-    glm::vec3 result = position;
-    result[axis] = RoundTowardOrigin(static_cast<double>(position[axis]) + allowed, delta > 0.0f);
+    glm::dvec3 result = position;
+    result[axis] += allowed;
     double moved = allowed;
 
     if (blocked && grounded)
@@ -1037,15 +1034,15 @@ void TickLoop::MoveAxis(glm::vec3& position, glm::vec3& vel, int axis, float del
         // onto whatever was stepped on. Kept only if it got further than
         // the flat attempt.
         const double up = SweepAxis(position, 1, STEP_HEIGHT);
-        glm::vec3 stepped = position;
-        stepped.y = RoundTowardOrigin(static_cast<double>(position.y) + up, true);
+        glm::dvec3 stepped = position;
+        stepped.y += up;
 
         const double steppedAllowed = SweepAxis(stepped, axis, requested);
         if (std::fabs(steppedAllowed) > std::fabs(allowed))
         {
-            stepped[axis] = RoundTowardOrigin(static_cast<double>(position[axis]) + steppedAllowed, delta > 0.0f);
-            const double down = SweepAxis(stepped, 1, -static_cast<double>(stepped.y - position.y));
-            stepped.y = RoundTowardOrigin(static_cast<double>(stepped.y) + down, false);
+            stepped[axis] += steppedAllowed;
+            const double down = SweepAxis(stepped, 1, -(stepped.y - position.y));
+            stepped.y += down;
             result = stepped;
             moved = steppedAllowed;
         }

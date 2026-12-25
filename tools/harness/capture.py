@@ -9,9 +9,9 @@ import zlib
 SERVERBOUND = {
     0x00: "accept_teleport", 0x0D: "tick_end", 0x1E: "pos", 0x1F: "pos_rot",
     0x20: "rot", 0x21: "status", 0x2A: "player_command", 0x2B: "player_input",
-    0x2D: "pong",
+    0x2D: "pong", 0x35: "set_carried_item", 0x3F: "swing", 0x22: "vehicle_move", 0x23: "steer_boat", 0x1C: "keep_alive",
 }
-CLIENTBOUND = {0x3D: "ping", 0x48: "teleport", 0x65: "set_velocity"}
+CLIENTBOUND = {0x2C: "keep_alive", 0x6B: "set_passengers", 0x01: "spawn_entity", 0x02: "animate", 0x3D: "ping", 0x69: "set_held_slot", 0x48: "teleport", 0x65: "set_velocity"}
 INPUT_BITS = ["forward", "backward", "left", "right", "jump", "sneak", "sprint"]
 
 

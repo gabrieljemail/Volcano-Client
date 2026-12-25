@@ -49,6 +49,14 @@ public:
         pitch.store(newPitch, std::memory_order_relaxed);
     }
 
+    // A server teleport may turn the player; 90 degrees is its own limit.
+    void SetRotation(float newYaw, float newPitch)
+    {
+        yaw.store(newYaw, std::memory_order_relaxed);
+        pitch.store(std::clamp(newPitch, -90.0f, 90.0f),
+                std::memory_order_relaxed);
+    }
+
     // Yaw only (no pitch): the horizontal-plane heading used to project
     // WASD-style movement input into world-space forward/right vectors.
     float GetYaw() const { return yaw.load(std::memory_order_relaxed); }

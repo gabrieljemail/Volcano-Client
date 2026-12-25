@@ -68,7 +68,6 @@ import Volcano;
 #include "network/ServerPing.hpp"
 #include "PlayerAttributes.hpp"
 #include "TickLoop.hpp"
-#include "TickThread.hpp"
 #include "interaction/InteractionManager.hpp"
 #include "interaction/CombatSounds.hpp"
 #include "audio/AudioManager.hpp"
@@ -419,9 +418,6 @@ int main(int argc, char** argv)
     // F3+T / settings GUI reload (see ResourceReloader.hpp). Startup above
     // keeps calling the same per-subsystem Init functions in its own order.
     Volcano::ResourceReloader::Attach(&textureManager, &meshingThread);
-
-    Volcano::TickThread tickThread(&state);
-    tickThread.Start();
 
     std::unique_ptr<Volcano::NetworkThread> network;
 

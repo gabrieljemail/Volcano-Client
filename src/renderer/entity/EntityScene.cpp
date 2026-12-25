@@ -97,7 +97,7 @@ float DeathRoll(float ticks)
 // The local player's vehicle kind, from the vehicle they ride.
 RideInfo LocalRideInfo(Application* state)
 {
-    int32_t vehicleId = state->ridingEntityId.load();
+    int64_t vehicleId = state->ridingEntityId.load();
     if (vehicleId < 0) return RideInfo{};
     std::lock_guard<std::mutex> lock(state->entitiesMutex);
     const Entity* vehicle = state->FindEntity(static_cast<uint32_t>(vehicleId));

@@ -2,6 +2,7 @@
 #ifndef VOLCANO_INVENTORY_MANAGER_H
 #define VOLCANO_INVENTORY_MANAGER_H
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
@@ -81,6 +82,8 @@ struct InventoryManager {
     bool closeWindowPending = false;
 
     uint8_t selectedHotbarSlot = 0;
+    // The slot the server was last told of. Each tick sends a change.
+    std::atomic<uint8_t> reportedHotbarSlot{0};
 
     // Helper to get mutable reference by protocol slot index
     ItemStack* GetSlot(int32_t protocolIndex)
