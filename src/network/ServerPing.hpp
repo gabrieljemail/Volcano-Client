@@ -10,8 +10,9 @@ namespace Volcano {
 
 struct ServerStatus {
     bool online = false;
-    std::string motd;     // Plain text, first line only.
+    std::string motd;     // Plain text, up to two lines.
     std::string version;  // The server's version name, e.g. "26.1".
+    int protocol = 0;     // The protocol number it speaks.
     int playersOnline = 0;
     int playersMax = 0;
     int latencyMs = 0;
