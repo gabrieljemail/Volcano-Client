@@ -275,7 +275,8 @@ bool ControlRenderer::LoadLayout(const Screen& screen)
             + std::string(Pincel::LastError()));
         return false;
     }
-    canvas->Root().SetFontFamily(LoadMenuFont());
+    canvas->Root().SetFontFamily(screen.pixelFont ? LoadUiFont()
+            : LoadMenuFont());
     return true;
 }
 

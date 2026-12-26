@@ -570,3 +570,4 @@ Idle, walk and sprint pass; that does not clear the two-clock bug, which needs f
 [x] `tools/harness/sonar.py`: the headless client passes Sonar 2.1.55 (Velocity 4.1.0), 8 runs of 8.
 [x] `WaitForReadable` could return on a stale wake, leaving the network thread blocked in a read with every queued packet unsent until the server spoke. It now peeks first. Possible cause of the Grim Timer flags; not confirmed on a live server.
 [x] Vehicle ids with the top bit set counted as "not riding"; a reused vehicle id kept the old vehicle's kind.
+[x] Multiplayer list: both MOTD lines, the Minecraft Seven font (`Screen::pixelFont`), and a ping-icon tooltip with latency, players, brand, version and protocol. Brand is the words ahead of the version number, since status replies have no brand field. MOTD colors are still stripped. Checked in a Linux window against a fake status server.

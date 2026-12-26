@@ -32,13 +32,14 @@ void AppendText(const json& node, std::string& out)
     }
 }
 
-// Drops the legacy section-sign color codes ("§a") and everything after the first newline.
+// Drops the legacy section-sign color codes ("§a") and everything after the second line.
 std::string CleanMotd(const std::string& raw)
 {
     std::string text;
+    int lines = 1;
     for (size_t i = 0; i < raw.size(); i++)
     {
-        if (raw[i] == '\n') break;
+        if (raw[i] == '\n' && ++lines > 2) break;
         if (static_cast<unsigned char>(raw[i]) == 0xC2 && i + 2 < raw.size() && static_cast<unsigned char>(raw[i + 1]) == 0xA7)
         {
             i += 2;
@@ -192,7 +193,11 @@ ServerStatus PingServer(const std::string& address, int timeoutMs)
         if (root.contains("description")) AppendText(root["description"], status.motd);
         status.motd = CleanMotd(status.motd);
         if (root.contains("favicon") && root["favicon"].is_string()) DecodeIcon(root["favicon"].get<std::string>(), status);
-        if (root.contains("version")) status.version = root["version"].value("name", std::string());
+        if (root.contains("version"))
+        {
+            status.version = root["version"].value("name", std::string());
+            status.protocol = root["version"].value("protocol", 0);
+        }
         if (root.contains("players"))
         {
             status.playersOnline = root["players"].value("online", 0);

@@ -31,6 +31,8 @@ struct Screen {
     // Text size; 0 is the standard one. In UI units, or in art pixels (see Theme::SMALL_FONT_SIZE) if fontInArtPixels.
     float fontSize = 0.0f;
     bool fontInArtPixels = false;
+    // Draw this screen's layout in the Minecraft font instead of the menu font.
+    bool pixelFont = false;
 
     // A Pincel XML layout in layouts/ (e.g. "MainMenu.xml") that is drawn instead of the components above, set by
     // GUIController::CreateScreen(layoutPath). The layout's sizes are in UI units. `build` runs after each load

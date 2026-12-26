@@ -39,6 +39,8 @@ std::string Trim(const std::string& text)
 
 // The screen's data, shared by its callbacks, and the elements of the current build that update reacts to.
 struct ListState {
+    static constexpr size_t TIP_LINES = 5;
+
     struct Row {
         Pincel::Element card;
         Pincel::Element icon;
@@ -86,7 +88,7 @@ struct ListState {
     Pincel::Element barRemoveButton;
 
     Pincel::Element tip;         // The ping tooltip, over everything.
-    Pincel::Element tipLines[3];
+    Pincel::Element tipLines[TIP_LINES];
     std::string tipShown;
 
     // The add/edit form, shown in place of the list while `editing` is not NOT_EDITING.
@@ -549,14 +551,35 @@ void UpdateEdit(ControlRenderer& ui, ListState& list)
     }
 }
 
-// What the ping tooltip says for a server's status.
-std::array<std::string, 3> PingTipLines(const std::optional<ServerStatus>& status)
+// What the ping tooltip says for a server's status; unused lines are empty.
+// The status reply has no brand field: servers put it ahead of the version, as
+// in "Paper 26.1.2".
+std::array<std::string, ListState::TIP_LINES> PingTipLines(
+        const std::optional<ServerStatus>& status)
 {
-    if (!status) return { "Pinging...", "", "" };
-    if (!status->online) return { "No response", status->error, "" };
-    return { "Latency: " + std::to_string(status->latencyMs) + " ms",
-             "Players: " + std::to_string(status->playersOnline) + "/" + std::to_string(status->playersMax),
-             "Version: " + status->version };
+    if (!status) return { "Pinging..." };
+    if (!status->online) return { "No response", status->error };
+
+    const std::string name = StripFormatting(status->version);
+    size_t split = 0; // Where the first word starting with a digit begins.
+    while (split < name.size()
+            && !(std::isdigit(static_cast<unsigned char>(name[split]))
+                    && (split == 0 || name[split - 1] == ' ')))
+    {
+        split++;
+    }
+    std::string brand = Trim(name.substr(0, split));
+    std::string version = name.substr(split);
+    if (version.empty()) std::swap(brand, version); // No number at all.
+
+    return {
+        "Latency: " + std::to_string(status->latencyMs) + " ms",
+        "Players: " + std::to_string(status->playersOnline) + "/"
+                + std::to_string(status->playersMax),
+        brand.empty() ? "" : "Brand: " + brand,
+        "Version: " + version,
+        "Protocol: " + std::to_string(status->protocol),
+    };
 }
 
 void UpdateList(ControlRenderer& ui, ListState& list, const ServerListActions& actions)
@@ -610,11 +633,12 @@ void UpdateList(ControlRenderer& ui, ListState& list, const ServerListActions& a
     if (hoveredPing >= 0 && !std::isnan(ui.Mouse().x))
     {
         const size_t server = list.order[static_cast<size_t>(hoveredPing)];
-        std::array<std::string, 3> lines = PingTipLines(GetPing(list, list.servers[server].address));
-        const std::string joined = lines[0] + "\n" + lines[1] + "\n" + lines[2];
+        const auto lines = PingTipLines(GetPing(list, list.servers[server].address));
+        std::string joined;
+        for (const std::string& line : lines) joined += line + "\n";
         if (joined != list.tipShown)
         {
-            for (size_t n = 0; n < 3; n++)
+            for (size_t n = 0; n < ListState::TIP_LINES; n++)
             {
                 list.tipLines[n].SetText(lines[n]);
                 list.tipLines[n].SetVisible(!lines[n].empty());
@@ -781,6 +805,7 @@ Screen* CreateServerList(ServerListActions actions)
 {
     Screen* screen = GUIController::CreateScreen("ServerList.xml");
     screen->title = "Multiplayer";
+    screen->pixelFont = true;
 
     // Used instead of the layout if layouts/ServerList.xml can't be loaded, so the screen can still be left.
     auto* back = new Button("Back");
